@@ -1,4 +1,0 @@
-(:step :op write :path a :content :raw)
-```
-w
-```

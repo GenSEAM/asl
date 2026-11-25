@@ -242,11 +242,11 @@ fn protoName callee: String -> String
 fn wrappedCallee f: ty/SsaFunction -> (Option String)
   (if (or (listEmpty? f.params) (not (listAll? (fn [(p ty/SsaParam)] -> Bool (stringStartsWith? p.name "@")) f.params)))
     (none)
-    (listHead (fold (fn [(acc (List String)) (b ty/SsaBlock)] -> (List String)
-                      (listAppend acc (fold (fn [(found (List String)) (i ty/SsaInstr)] -> (List String)
+    (listHead (listFlatMap (fn [(b ty/SsaBlock)] -> (List String)
+                      (fold (fn [(found (List String)) (i ty/SsaInstr)] -> (List String)
                                               (match i.op ((ty/opCall callee _) (if (stringStartsWith? callee "aslRc") found (listAppend found (list callee)))) (_ found)))
-                                            (list) b.instrs)))
-                    (list) f.blocks)))
+                                            (list) b.instrs))
+                       f.blocks)))
 
 fn protoNameIn functions: (NameIndex ty/SsaFunction) callee: String -> String
   (if (stringEndsWith? callee "@rc")
@@ -404,7 +404,7 @@ fn termOperands t: ty/SsaTerm -> (List String)
       ((ty/termBranch c _ _) (list c))
       ((ty/termSwitch s _ _ _) (list s))
       (_ (list)))
-    (fold (fn [(acc (List String)) (e ty/SsaEdge)] -> (List String) (listAppend acc e.args)) (list) (ty/termEdges t)))
+    (listFlatMap (fn [(e ty/SsaEdge)] -> (List String) e.args) (ty/termEdges t)))
 
 fn allInstrs f: ty/SsaFunction -> (List ty/SsaInstr)
   (listReverse (fold (fn [(acc (List ty/SsaInstr)) (b ty/SsaBlock)] -> (List ty/SsaInstr) (fold (fn [(a (List ty/SsaInstr)) (ins ty/SsaInstr)] -> (List ty/SsaInstr) (cons ins a)) acc b.instrs)) (list) f.blocks))
@@ -438,7 +438,7 @@ fn fusedFieldNamesIn f: ty/SsaFunction -> (List String)
   (listReverse (fold (fn [(acc (List String)) (ins ty/SsaInstr)] -> (List String) (match ins.op ((ty/opField _ field) (cons field acc)) (_ acc))) (list) (fusedInstrs f)))
 
 fn fusedFieldNames m: ty/SsaModule -> (List String)
-  (distinct (fold (fn [(acc (List String)) (f ty/SsaFunction)] -> (List String) (listAppend acc (fusedFieldNamesIn f))) (list) m.functions))
+  (distinct (listFlatMap (fn [(f ty/SsaFunction)] -> (List String) (fusedFieldNamesIn f)) m.functions))
 
 fn typedFieldNamesIn menv: ModEnv f: ty/SsaFunction -> (List String)
   (let [(recs (recordMap f)) (defs (functionDefs f)) (fused (fusedMap f))]
@@ -452,7 +452,7 @@ fn typedFieldNamesIn menv: ModEnv f: ty/SsaFunction -> (List String)
 
 fn fieldIdNames m: ty/SsaModule -> (List String)
   (let [(menv (moduleEnv m))]
-    (distinct (fold (fn [(acc (List String)) (f ty/SsaFunction)] -> (List String) (listAppend acc (typedFieldNamesIn menv f))) (fusedFieldNames m) m.functions)))
+    (distinct (listAppend (fusedFieldNames m) (listFlatMap (fn [(f ty/SsaFunction)] -> (List String) (typedFieldNamesIn menv f)) m.functions))))
 
 ; (:m :do "record literals by dest, and boxes by dest so a record field store can take the raw source")
 fn recordMap f: ty/SsaFunction -> (NameIndex ty/SsaOp)
@@ -2597,9 +2597,9 @@ fn moduleNames m: ty/SsaModule -> (List String)
     (distinct (listAppend
                 (listAppend
                   (gather opNames (allOps m))
-                  (fold (fn [(acc (List String)) (r ty/SsaRecordDecl)] -> (List String) (listAppend acc (cons r.name r.fields))) (list) m.records))
+                  (listFlatMap (fn [(r ty/SsaRecordDecl)] -> (List String) (cons r.name r.fields)) m.records))
                 (listAppend
-                  (fold (fn [(acc (List String)) (t String)] -> (List String) (listAppend acc (typeVariants menv t))) (list) (switchTypes m))
+                  (listFlatMap (fn [(t String)] -> (List String) (typeVariants menv t)) (switchTypes m))
                   (trappingFunctions m)))))
 
 fn hasStaticFieldRead? f: ty/SsaFunction -> Bool
@@ -3905,7 +3905,7 @@ fn overwideCDecls -> (List String)
 
 fn spillDiags m: ty/SsaModule -> (List ty/IrDiag)
   (listAppend
-    (listAppend (fold (fn [(acc (List ty/IrDiag)) (f ty/SsaFunction)] -> (List ty/IrDiag) (listAppend acc (spillDiag f.name (signatureTypes f)))) (list) m.functions)
+    (listAppend (listFlatMap (fn [(f ty/SsaFunction)] -> (List ty/IrDiag) (spillDiag f.name (signatureTypes f))) m.functions)
                 (fold (fn [(acc (List ty/IrDiag)) (e ty/SsaExtern)] -> (List ty/IrDiag) (if (and e.typed (not (nativeExtern? e))) (listAppend acc (spillDiag e.name e.params)) acc)) (list) m.externs))
     (map (fn [(d String)] -> ty/IrDiag (ty/makeIrDiag "ERR_LLVM_ABI" (str "runtime declaration needs stack arguments: " d) (declSymbol d))) (overwideCDecls)))
 

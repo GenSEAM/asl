@@ -116,9 +116,7 @@ fn arrayFresh? name: String -> Bool
 
 ; (:m :ref RCCOST2 :do "arrayFresh? runs per call instruction; the kernel names are all under the arrays. prefix, so any other callee is rejected before the 21 names are built")
 fn arrayKernel? name: String -> Bool
-  (listContains? (fold (fn [(acc (List String)) (k String)] -> (List String)
-                         (listAppend acc (map (fn [(op String)] -> String (str "asl-target-llvm/arrays." k "Array" op)) (list "Len" "Get" "Slice" "Concat" "Generate" "Sum" "CountEq"))))
-                       (list) (list "f64" "i64" "i8"))
+  (listContains? (listFlatMap (fn [(k String)] -> (List String) (map (fn [(op String)] -> String (str "asl-target-llvm/arrays." k "Array" op)) (list "Len" "Get" "Slice" "Concat" "Generate" "Sum" "CountEq"))) (list "f64" "i64" "i8"))
                  (optionOr (listHead (stringSplit name "$cs")) name))
 
 ; (:m :ref RC-UNPIN :do "runtime externs the system routes call that read their Val arguments without keeping them and return a fresh value, a raw pointer to a malloc copy or a tag word (abs, the route's tag read)")
@@ -215,13 +213,11 @@ fn resultKind ctx: Ctx ins: ty/SsaInstr -> String
       (_ "owned")))
 
 fn functionInstrs f: ty/SsaFunction -> (List ty/SsaInstr)
-  (fold (fn [(acc (List ty/SsaInstr)) (b ty/SsaBlock)] -> (List ty/SsaInstr) (listAppend acc b.instrs)) (list) f.blocks)
+  (listFlatMap (fn [(b ty/SsaBlock)] -> (List ty/SsaInstr) b.instrs) f.blocks)
 
 fn heapNames f: ty/SsaFunction -> (Map String Bool)
   (let [(params (map (fn [(p ty/SsaParam)] -> String p.name) (filter (fn [(p ty/SsaParam)] -> Bool (heapTy? p.ty)) (listAppend f.captures f.params))))
-        (blockParams (fold (fn [(acc (List String)) (b ty/SsaBlock)] -> (List String)
-                             (listAppend acc (map (fn [(p ty/SsaParam)] -> String p.name) (filter (fn [(p ty/SsaParam)] -> Bool (heapTy? p.ty)) b.params))))
-                           (list) f.blocks))
+        (blockParams (listFlatMap (fn [(b ty/SsaBlock)] -> (List String) (map (fn [(p ty/SsaParam)] -> String p.name) (filter (fn [(p ty/SsaParam)] -> Bool (heapTy? p.ty)) b.params))) f.blocks))
         (dests (map (fn [(i ty/SsaInstr)] -> String i.dest) (filter (fn [(i ty/SsaInstr)] -> Bool (heapTy? i.ty)) (functionInstrs f))))]
     (setOf (listAppend params (listAppend blockParams dests))))
 
@@ -256,7 +252,7 @@ fn immortalBase? ctx: Ctx defs: (Map String ty/SsaOp) immortal: (Map String Bool
 ; (:m :ref RC-PERF :do "a raw i64, f64 or i1 boxed into a Val is an immediate, never a heap object, so its box needs no RC")
 fn rawNames f: ty/SsaFunction instrs: (List ty/SsaInstr) -> (Map String Bool)
   (let [(params (map (fn [(p ty/SsaParam)] -> String p.name) (filter (fn [(p ty/SsaParam)] -> Bool (ty/ssaIsRaw? p.ty)) (listAppend f.captures f.params))))
-        (blockParams (fold (fn [(acc (List String)) (b ty/SsaBlock)] -> (List String) (listAppend acc (map (fn [(p ty/SsaParam)] -> String p.name) (filter (fn [(p ty/SsaParam)] -> Bool (ty/ssaIsRaw? p.ty)) b.params)))) (list) f.blocks))
+        (blockParams (listFlatMap (fn [(b ty/SsaBlock)] -> (List String) (map (fn [(p ty/SsaParam)] -> String p.name) (filter (fn [(p ty/SsaParam)] -> Bool (ty/ssaIsRaw? p.ty)) b.params))) f.blocks))
         (dests (map (fn [(i ty/SsaInstr)] -> String i.dest) (filter (fn [(i ty/SsaInstr)] -> Bool (ty/ssaIsRaw? i.ty)) instrs)))]
     (setOf (listAppend params (listAppend blockParams dests))))
 
@@ -279,8 +275,8 @@ fn functionFacts ctx: Ctx f: ty/SsaFunction -> Facts
                       :takes (mapEmpty) :guards (mapEmpty) :rawSet (mapEmpty) :known (mapEmpty)))
         (consumeSet (consumedNames ctx probe f))
         (borrowOnly (fn [(n String)] -> Bool (not (mapHas? consumeSet n))))
-        (termConsumed (setOf (fold (fn [(acc (List String)) (b ty/SsaBlock)] -> (List String) (listAppend acc (map (fn [(u Use)] -> String u.name) (filter (fn [(u Use)] -> Bool (= u.kind "consume")) (termUses probe b.term))))) (list) f.blocks)))
-        (tailArgs (setOf (fold (fn [(acc (List String)) (c (Pair String (List String)))] -> (List String) (listAppend acc (pairSecond c))) (list) (tailCalls f))))
+        (termConsumed (setOf (listFlatMap (fn [(b ty/SsaBlock)] -> (List String) (map (fn [(u Use)] -> String u.name) (filter (fn [(u Use)] -> Bool (= u.kind "consume")) (termUses probe b.term)))) f.blocks)))
+        (tailArgs (setOf (listFlatMap (fn [(c (Pair String (List String)))] -> (List String) (pairSecond c)) (tailCalls f))))
         (sinkable (fn [(n String)] -> Bool (and (not (mapHas? termConsumed n)) (not (mapHas? tailArgs n)))))
         (derived (setOf (filter (fn [(n String)] -> Bool (and (not (mapHas? immortal n)) (and (or (borrowOnly n) (sinkable n)) (= (optionOr (mapGet kinds n) "") "source")))) sources)))
         (anchors (fold (fn [(acc (Map String String)) (n String)] -> (Map String String)
@@ -907,9 +903,7 @@ fn rcModule m: ty/SsaModule user: (Map String Bool) -> ty/SsaModule
         (routed (setOf (filter (fn [(n String)] -> Bool (and (not (mapHas? user n)) (countedRoute? n))) (mapKeys names))))
         (ctx0 (Ctx :user (union (union user singletons) routed) :opaque builders :builders builders :borrows (mapEmpty) :scc (mapEmpty) :proj (mapEmpty) :cache (mapEmpty) :arity (variantArity m.types)))
         (targets (setOf (filter (fn [(n String)] -> Bool (mapHas? names n))
-                                (distinctNames (fold (fn [(acc (List String)) (f ty/SsaFunction)] -> (List String)
-                                                       (listAppend acc (fold (fn [(a (List String)) (ins ty/SsaInstr)] -> (List String) (match (closureCallee ins.op) ((some c) (cons c a)) ((none) a))) (list) (functionInstrs f))))
-                                                     (list) m.functions)))))
+                                (distinctNames (listFlatMap (fn [(f ty/SsaFunction)] -> (List String) (fold (fn [(a (List String)) (ins ty/SsaInstr)] -> (List String) (match (closureCallee ins.op) ((some c) (cons c a)) ((none) a))) (list) (functionInstrs f))) m.functions)))))
         (counted (fn [(f ty/SsaFunction)] -> Bool (not (opaqueFunction? ctx0 f.name))))
         (countedFns (filter counted m.functions))
         (ctxS (Ctx :user ctx0.user :opaque ctx0.opaque :builders ctx0.builders :borrows ctx0.borrows :scc (sccOf m.functions targets) :proj (mapEmpty) :cache (mapEmpty) :arity ctx0.arity))
@@ -1740,8 +1734,7 @@ fn runtimeDecls section: String asan: Bool rooted: Bool -> (List String)
   (listAppend
     (if (and rooted (not (declared? section "@asl_rt_global_root"))) (list "declare void @asl_rt_global_root(ptr)") (list))
   (listAppend
-    (fold (fn [(acc (List String)) (d (Pair String String))] -> (List String) (listAppend acc (declIfAbsent section (pairFirst d) (pairSecond d))))
-          (list)
+    (listFlatMap (fn [(d (Pair String String))] -> (List String) (declIfAbsent section (pairFirst d) (pairSecond d)))
           (list (pair "@realloc" "declare ptr @realloc(ptr, i64)") (pair "@llvm.trap" "declare void @llvm.trap()") (pair "@llvm.memset.p0.i64" "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)")
                 (pair "@getenv" "declare ptr @getenv(ptr)") (pair "@free" "declare void @free(ptr)")
                 (pair "@atexit" "declare i32 @atexit(ptr)") (pair "@dprintf" "declare i32 @dprintf(i32, ptr, ...)")))
@@ -3484,7 +3477,7 @@ fn borrowable? targets: (Map String Bool) f: ty/SsaFunction -> Bool
 
 ; (:m :ref PERF-FREECHAIN :do "a parameter walked as a list starts owned, not borrowed, when one block both builds a cons and passes the parameter's rest to a call, as a reverse or a map onto an accumulator does: a unique cell of it then dies into a reset and becomes that cons, relinking the list in place instead of freeing the cell after the call while the cons takes a fresh one; a walk whose cons sits apart from its recursion keeps the borrow")
 fn listReuseParams f: ty/SsaFunction -> (Map String Bool)
-  (let [(instrs (fold (fn [(acc (List ty/SsaInstr)) (b ty/SsaBlock)] -> (List ty/SsaInstr) (listAppend acc b.instrs)) (list) f.blocks))
+  (let [(instrs (listFlatMap (fn [(b ty/SsaBlock)] -> (List ty/SsaInstr) b.instrs) f.blocks))
         (rests (fold (fn [(acc (Map String String)) (i ty/SsaInstr)] -> (Map String String)
                        (match i.op
                          ((ty/opEntry name args) (if (= name "@listRest") (match (listHead args) ((some p) (mapSet acc i.dest p)) ((none) acc)) acc))
@@ -3805,7 +3798,7 @@ fn settleProj ctx: Ctx counted: (List ty/SsaFunction) readers: (Map String (List
                       (if (and (mapHas? ctx.proj f.name) (projOk? c f)) (mapSet acc f.name (optionOr (mapGet ctx.proj f.name) -1)) acc))
                     (mapEmpty) counted))
         (dropped (filter (fn [(n String)] -> Bool (not (mapHas? kept n))) (mapKeys ctx.proj)))
-        (affected (setOf (fold (fn [(acc (List String)) (n String)] -> (List String) (listAppend acc (optionOr (mapGet readers n) (list)))) (list) dropped)))]
+        (affected (setOf (listFlatMap (fn [(n String)] -> (List String) (optionOr (mapGet readers n) (list))) dropped)))]
     (cond
       ((= (mapSize kept) (mapSize ctx.proj)) c)
       ((<= fuel 0) (let [(none0 (withProj c (mapEmpty)))

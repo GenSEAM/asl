@@ -313,7 +313,7 @@ fn callNamesIn f: ty/SsaFunction -> (List String)
         (list) f.blocks)
 
 fn moduleCallNames fs: (List ty/SsaFunction) -> (List String)
-  (fold (fn [(acc (List String)) (f ty/SsaFunction)] -> (List String) (listAppend acc (callNamesIn f))) (list) fs)
+  (listFlatMap (fn [(f ty/SsaFunction)] -> (List String) (callNamesIn f)) fs)
 
 fn growReachable toVisit: (List String) fnByName: (Map String ty/SsaFunction) seen: (Map String Bool) -> (Map String Bool)
   (match (listHead toVisit)
@@ -330,12 +330,12 @@ fn reachableFrom seed: (List String) fnByName: (Map String ty/SsaFunction) -> (M
   (growReachable seed fnByName (mapEmpty))
 
 fn routeTablesInto facts: libc/TripleFacts m: ty/SsaModule tables: (List RouteTable) -> (Result Routed (List ty/IrDiag))
-  (let [(pooled (poolWith m.strings (fold (fn [(acc (List String)) (t RouteTable)] -> (List String) (listAppend acc (tableStrings t))) (list) tables)))
-        (names (fold (fn [(acc (List String)) (t RouteTable)] -> (List String) (listAppend acc (tableBuiltins t))) (list) tables))
-        (types (fold (fn [(acc (List ty/SsaTypeDecl)) (t RouteTable)] -> (List ty/SsaTypeDecl) (listAppend acc (tableTypes t))) (list) tables))
-        (records (fold (fn [(acc (List ty/SsaRecordDecl)) (t RouteTable)] -> (List ty/SsaRecordDecl) (listAppend acc (tableRecords t))) (list) tables))
-        (globals (fold (fn [(acc (List ty/SsaGlobal)) (t RouteTable)] -> (List ty/SsaGlobal) (listAppend acc (tableGlobals t))) (list) tables))
-        (externs (dedupeExterns (fold (fn [(acc (List ty/SsaExtern)) (t RouteTable)] -> (List ty/SsaExtern) (listAppend acc (tableExterns facts t))) (list) tables)))]
+  (let [(pooled (poolWith m.strings (listFlatMap (fn [(t RouteTable)] -> (List String) (tableStrings t)) tables)))
+        (names (listFlatMap (fn [(t RouteTable)] -> (List String) (tableBuiltins t)) tables))
+        (types (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaTypeDecl) (tableTypes t)) tables))
+        (records (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaRecordDecl) (tableRecords t)) tables))
+        (globals (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaGlobal) (tableGlobals t)) tables))
+        (externs (dedupeExterns (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaExtern) (tableExterns facts t)) tables)))]
     (match (tablesFunctions facts tables (pairSecond pooled))
       ((err e) (err (list (routeDiag "ERR_LLVM_SYSROUTE_FACTS" e m.name))))
       ((ok fns)
@@ -370,7 +370,7 @@ fn wasmImportArity name: String -> (Option Int64)
     (optionMap pairSecond (listHead matches)))
 
 fn wasmSystemNames -> (List String)
-  (fold (fn [(acc (List String)) (t RouteTable)] -> (List String) (listAppend acc (tableBuiltins t))) (list) (routeTables))
+  (listFlatMap (fn [(t RouteTable)] -> (List String) (tableBuiltins t)) (routeTables))
 
 fn wasmPrintImportInstrs dest: String args: (List String) index: Int64 spaceIndex: Int64 -> (List ty/SsaInstr)
   (if (= (listLength args) 0)
@@ -406,9 +406,7 @@ fn rewriteImports names: (List String) f: ty/SsaFunction spaceIndex: Int64 -> ty
   (ty/ssaFunction f.name f.captures f.params f.retTy
     (map (fn [(b ty/SsaBlock)] -> ty/SsaBlock
            (ty/ssaBlock b.label b.params
-             (fold (fn [(out (List ty/SsaInstr)) (i ty/SsaInstr)] -> (List ty/SsaInstr)
-                     (listAppend out (rewriteImportInstr names i spaceIndex)))
-                   (list) b.instrs)
+             (listFlatMap (fn [(i ty/SsaInstr)] -> (List ty/SsaInstr) (rewriteImportInstr names i spaceIndex)) b.instrs)
              b.term))
          f.blocks))
 

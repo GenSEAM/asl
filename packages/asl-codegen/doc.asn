@@ -1,4 +1,0 @@
-(:doc :symbol "asl/packages/asl-codegen/src/c99Emit.asl#" :text "Translation unit assembly, multi-lens projection, and dual execution presets for ISO C99.")
-(:doc :symbol "asl/packages/asl-codegen/src/c99Emit.asl#emitCStandalone" :text "Emits a complete self-contained standalone C source file from AST forms.")
-(:doc :symbol "asl/packages/asl-codegen/src/c99Mangle.asl#" :text "ISO C99 identifier hygiene, keyword collision avoidance, and module prefix mangling.")
-(:doc :symbol "asl/packages/asl-codegen/src/c99Mangle.asl#mangleCIdent" :text "Mangles an ASL identifier into a valid C identifier.")
