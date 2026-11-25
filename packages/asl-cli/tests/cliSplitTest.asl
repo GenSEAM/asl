@@ -5,7 +5,7 @@
       (asl-parser/ast :a a)
       (asl-checker/resolve :a r)])
 
-; (:m :ref CLI-MODULE-OBJECTS :do "the CLI's cached link recompiles the bucket of every module an edit changes, so the modules sharing a bucket are compiled with it; over the real closure of native.asl, split the way a CLI build splits it, a one-module edit must reach few other modules, as a per-module object store would")
+; (:m :ref CLI-PARTS-STABLE :do "the cached CLI link keeps one object per module part and runs the misses of one bucket in one clang process; over the real closure of native.asl a cold link must start far fewer clang processes than it has modules while no process carries a large share of them")
 fn entry -> String
   "asl/packages/asl-cli/src/native.asl"
 
@@ -48,9 +48,9 @@ fn ! testClosureSplit root: String -> Bool
       (do (println (str "(:cliSplit :groups " (stringFromInt64 (listLength groups)) " :buckets " (stringFromInt64 n) " :meanMatesX100 " (stringFromInt64 mean) " :meanMatesX100At16 " (stringFromInt64 (meanMatesX100 groups 16)) " :irSplitMates " (stringFromInt64 (mates groups n edited)) ")"))
           (assert (> (listLength groups) 200) (str "the CLI closure holds its module groups: " (stringFromInt64 (listLength groups))))
           (assert (listContains? groups edited) "irSplit is in the CLI closure")
-          (assert (<= mean 500) (str "a one-module edit recompiles at most 5 modules on average, not a large share of cli.ll: mean x100 " (stringFromInt64 mean) " over " (stringFromInt64 (listLength groups)) " groups in " (stringFromInt64 n) " buckets"))
-          (assert (<= (mates groups n edited) 8) (str "an irSplit edit compiles a part shared with few modules: " (stringFromInt64 (mates groups n edited))))
-          (assert (= (meanMatesX100 groups 0) 100) "one part per module recompiles the edited module alone")
+          (assert (<= mean 500) (str "a clang run of a cold link compiles at most 5 modules on average: mean x100 " (stringFromInt64 mean) " over " (stringFromInt64 (listLength groups)) " groups in " (stringFromInt64 n) " buckets"))
+          (assert (<= (mates groups n edited) 8) (str "irSplit shares its clang run with few modules: " (stringFromInt64 (mates groups n edited))))
+          (assert (= (meanMatesX100 groups 0) 100) "zero buckets runs one clang per module")
           true))))
 
 fn ! testConfigured root: String -> Bool

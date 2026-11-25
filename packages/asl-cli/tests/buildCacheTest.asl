@@ -119,20 +119,37 @@ fn ! testCycle env: Env -> Bool
         (assert (= healed.out (want "2" "x")) (str "the binary over the rebuilt object runs correctly: " healed.out healed.err))
         true))
 
-; (:m :ref BUILD-CACHE :do "with 16 buckets (the CLI default is 128, nb/defaultBuckets) the three modules land in buckets; a body edit in main compiles exactly one bucket part and the binary follows the edit")
+; (:m :ref CLI-PARTS-STABLE :do "in a store of its own, a cold link at 16 buckets (the CLI default is 128, nb/defaultBuckets) compiles one object per module part in fewer clang runs than parts; a body edit in main compiles main's part alone in one run; the same IR linked at 4 and at 0 buckets compiles nothing, since the bucket count only batches misses, and every binary follows its source")
+fn runsOf s: Step -> Int64
+  (match s.receipt ((some r) r.runs) ((none) -1))
+
 fn ! testBuckets env: Env -> Bool
-  (let [(_ (write! env "2" "x"))
-        (cold (buildIn! env 11 16))
-        (_ (write! env "2" "z"))
-        (edited (buildIn! env 12 16))
-        (_ (write! env "2" "x"))
-        (back (buildIn! env 13 16))]
-    (do (assert (= cold.out (want "2" "x")) (str "the bucketed cold binary prints the program output: " cold.out cold.err))
-        (assert (listAll? (fn [(p String)] -> Bool (or (stringStartsWith? p "bucket") (stringStartsWith? p "@"))) (compiledOf cold)) (str "every part is a bucket, @globals or @entry: " (stringJoin (compiledOf cold) " ")))
-        (assert (= (listLength (compiledOf edited)) 1) (str "a body edit in main compiles exactly one bucket: " (stringJoin (compiledOf edited) " ")))
-        (assert (= (compiledOf edited) (list (ir/bucketOf "bcfx$2Fmain" 16))) (str "the compiled bucket is main's: " (stringJoin (compiledOf edited) " ")))
+  (let [(own (with env :store (str env.store "/buckets")))
+        (_ (dirCreate own.store))
+        (_ (write! own "2" "x"))
+        (cold (buildIn! own 11 16))
+        (_ (write! own "2" "z"))
+        (edited (buildIn! own 12 16))
+        (_ (write! own "2" "x"))
+        (back (buildIn! own 13 16))
+        (fewer (buildIn! own 14 4))
+        (_ (write! own "2" "z"))
+        (none0 (buildIn! own 15 0))]
+    (do (println (str "(:bucketsCycle :coldCompiled " (stringFromInt64 (listLength (compiledOf cold))) " :coldRuns " (stringFromInt64 (runsOf cold)) " :editCompiled " (stringFromInt64 (listLength (compiledOf edited)))
+                      " :at4Compiled " (stringFromInt64 (listLength (compiledOf fewer))) " :at0Compiled " (stringFromInt64 (listLength (compiledOf none0))) ")"))
+        (assert (= cold.out (want "2" "x")) (str "the bucketed cold binary prints the program output: " cold.out cold.err))
+        (assert (= (listSort (compiledOf cold)) (listSort (list "@entry" "@globals" "bcfx$2Flib" "bcfx$2Fmain" "bcfx$2Fmid" "rt"))) (str "a cold link compiles one object per module part, not per bucket: " (stringJoin (compiledOf cold) " ")))
+        (assert (= (runsOf cold) (listLength (nb/batchNames (compiledOf cold) 16))) (str "the cold misses run in their bucket batches: " (stringFromInt64 (runsOf cold))))
+        (assert (= (compiledOf edited) (list "bcfx$2Fmain")) (str "a body edit in main compiles main's part alone: " (stringJoin (compiledOf edited) " ")))
+        (assert (= (runsOf edited) 1) (str "in one clang run: " (stringFromInt64 (runsOf edited))))
         (assert (= edited.out (want "2" "z")) (str "the bucketed binary follows the edit: " edited.out))
-        (assert (listEmpty? (compiledOf back)) (str "switching back compiles no bucket: " (stringJoin (compiledOf back) " ")))
+        (assert (listEmpty? (compiledOf back)) (str "switching back compiles no part: " (stringJoin (compiledOf back) " ")))
+        (assert (listEmpty? (compiledOf fewer)) (str "the same IR at 4 buckets reuses every object: " (stringJoin (compiledOf fewer) " ")))
+        (assert (= (runsOf fewer) 0) (str "and runs no clang -c: " (stringFromInt64 (runsOf fewer))))
+        (assert (= fewer.out (want "2" "x")) (str "the binary linked at 4 buckets prints the program output: " fewer.out fewer.err))
+        (assert (listEmpty? (compiledOf none0)) (str "the edited IR at 0 buckets reuses the edit's objects: " (stringJoin (compiledOf none0) " ")))
+        (assert (= none0.out (want "2" "z")) (str "the binary linked at 0 buckets follows the edit: " none0.out none0.err))
+        (assert (listEmpty? (filter (fn [(n String)] -> Bool (stringStartsWith? n "batch")) (resultOr (dirList (nb/objDirOf own.store)) (list "batch?")))) "no batch directory is left in the store")
         true))
 
 fn ! fieldOf out: String key: String -> Int64
@@ -225,6 +242,56 @@ fn ! testSweep env: Env -> Bool
         (assert (= afterSwept 0) "the store is empty after the sweep")
         true))
 
+; (:m :ref CLI-PARTS-STABLE :do "a program of 40 modules, one body each, and main calling them all; the edit changes the body of one module")
+fn modName i: Int64 -> String
+  (str "app$2Fm" (stringFromInt64 i))
+
+fn modBody i: Int64 add: Int64 -> String
+  (stringJoin (list (str "define i64 @" (modName i) "$2Ef(i64 %x) {") "bb.entry:" (str "  %r = add i64 %x, " (stringFromInt64 add)) "  ret i64 %r" "}" "") "\n")
+
+fn manyModules edited: Int64 -> String
+  (str "source_filename = \"cps\"\n\n"
+       (stringJoin (map (fn [(i Int64)] -> String (modBody i (if (= i edited) 1000 i))) (range 0 40)) "\n")
+       "\ndefine i32 @main(i32 %argc, ptr %argv) {\nbb.entry:\n"
+       (stringJoin (map (fn [(i Int64)] -> String (str "  %c" (stringFromInt64 i) " = call i64 @" (modName i) "$2Ef(i64 1)")) (range 0 40)) "\n")
+       "\n  ret i32 0\n}\n")
+
+fn keysOf r: (Result (List nb/Keyed) String) -> (List String)
+  (match r ((ok ks) (map (fn [(k nb/Keyed)] -> String k.key) ks)) ((err e) (list (str "<" e ">"))))
+
+fn shared xs: (List String) ys: (List String) -> Int64
+  (listLength (filter (fn [(x String)] -> Bool (listContains? ys x)) xs))
+
+; (:m :ref CLI-PARTS-STABLE :do "the keys the link took before, one object per bucket of n, printed beside the per-part keys for comparison")
+fn bucketKeys text: String n: Int64 -> (List String)
+  (match (ir/splitBuckets text (ir/inlineLimit) n) ((ok ps) (map (fn [(p ir/Named)] -> String (nb/objKey "ident" (list "-O2") p.text)) ps)) ((err e) (list)))
+
+fn mates batches: (List (List String)) name: String -> (List String)
+  (optionOr (listHead (filter (fn [(b (List String))] -> Bool (listContains? b name)) batches)) (list))
+
+; (:m :ref CLI-PARTS-STABLE :do "the parts linkCached! keys: one per module, so two IR texts that differ in one body share every key but that module's, and the bucket count, which only batches misses into clang processes, enters no key; a module's batch mates do not depend on which other modules come before it")
+fn ! testStableParts -> Bool
+  (let [(base (nb/cacheParts "ident" (list "-O2") (manyModules -1) (ir/inlineLimit)))
+        (edit (nb/cacheParts "ident" (list "-O2") (manyModules 7) (ir/inlineLimit)))
+        (names (match base ((ok ks) (map (fn [(k nb/Keyed)] -> String k.name) ks)) ((err _) (list))))
+        (changed (match edit ((ok ks) (map (fn [(k nb/Keyed)] -> String k.name) (filter (fn [(k nb/Keyed)] -> Bool (not (listContains? (keysOf base) k.key))) ks))) ((err _) (list))))
+        (at16 (nb/batchNames names 16))
+        (at128 (nb/batchNames names 128))
+        (later (nb/batchNames (cons "app$2Fzz" names) 16))
+        (moved (filter (fn [(n String)] -> Bool (!= (mates at16 n) (filter (fn [(m String)] -> Bool (!= m "app$2Fzz")) (mates later n)))) names))]
+    (do (println (str "(:bucketKeys :at16 " (stringFromInt64 (listLength (bucketKeys (manyModules -1) 16))) " :sharedAt128 " (stringFromInt64 (shared (bucketKeys (manyModules -1) 128) (bucketKeys (manyModules -1) 16))) " :sharedAfterEditAt16 " (stringFromInt64 (shared (bucketKeys (manyModules 7) 16) (bucketKeys (manyModules -1) 16))) ")"))
+        (println (str "(:stableParts :parts " (stringFromInt64 (listLength names)) " :sharedAfterEdit " (stringFromInt64 (shared (keysOf edit) (keysOf base))) " :changed (" (stringJoin changed " ") ") :runsAt16 " (stringFromInt64 (listLength at16)) " :runsAt128 " (stringFromInt64 (listLength at128)) ")"))
+        (assert (ok? base) (str "the fixture splits: " (stringJoin (keysOf base) " ")))
+        (assert (= (listLength names) 42) (str "40 modules, @globals and @entry are 42 parts: " (stringFromInt64 (listLength names))))
+        (assert (= (shared (keysOf edit) (keysOf base)) 41) (str "a one-body edit shares all but one part key: " (stringFromInt64 (shared (keysOf edit) (keysOf base)))))
+        (assert (= changed (list (modName 7))) (str "the one changed key is the edited module's part: " (stringJoin changed " ")))
+        (assert (= (listSort (listFlatMap (fn [(b (List String))] -> (List String) b) at16)) (listSort names)) "the batches at 16 compile every part once")
+        (assert (= (listSort (listFlatMap (fn [(b (List String))] -> (List String) b) at128)) (listSort names)) "the batches at 128 compile every part once")
+        (assert (and (<= (listLength at16) 18) (> (listLength at128) (listLength at16))) (str "the bucket count sets the clang runs of a cold link: " (stringFromInt64 (listLength at16)) " at 16, " (stringFromInt64 (listLength at128)) " at 128"))
+        (assert (= (listLength (nb/batchNames names 0)) 42) "zero buckets runs one clang per part")
+        (assert (listEmpty? moved) (str "a module added in front moves no other module to another batch: " (stringJoin moved " ")))
+        true))
+
 fn ! testSplitNames -> Bool
   (do (assert (= (ir/groupOf "bcfx$2Flib$2Egreet") "bcfx$2Flib") "a body's group is its module")
       (assert (= (ir/groupOf "prelude$2Efold$24cs0$24asl$2Dchecker$2Fresolve$2EcollectSummary") "asl$2Dchecker$2Fresolve") "a prelude clone goes with its caller's module")
@@ -248,6 +315,7 @@ fn ! runTests -> Bool
         (asl1 (cache/nativeAsl1! (sys/Context :root root :scriptDir "" :argv0 "" :hostBin "") lib clang))
         (env (Env :root root :dir dir :store store :asl1 (resultOr asl1 "") :clang clang :lib lib))
         (names (testSplitNames))
+        (stable (testStableParts))
         (cycle (if (and made (ok? asl1)) (testCycle env) false))
         (buckets (if (and made (ok? asl1)) (testBuckets env) false))
         (race (if (and made (ok? asl1)) (testRace env) false))
@@ -258,6 +326,7 @@ fn ! runTests -> Bool
     (do (assert made (str "the work directory " work " was created"))
         (assert (ok? asl1) (str "a native asl1 is available: " (match asl1 ((err e) e) ((ok p) p))))
         (assert names "module groups and local names")
+        (assert stable "part keys are per module and independent of the bucket count")
         (assert cycle "the cached build cycle")
         (assert buckets "the bucketed build cycle")
         (assert race "the multi-process store race")

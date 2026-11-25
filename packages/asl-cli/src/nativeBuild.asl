@@ -1,5 +1,5 @@
 (module asl-cli/nativeBuild
-  :x [Build setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? ObjLink linkCached! objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
+  :x [Build setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/nativeRefresh :a nr) (asl/prelude/native/sha256 :a sh) (asl/packages/asl-cli/src/objStore :a os) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/irSplit :a ir) (asl-parser/ast :a a) (asl-parser/reader :a rd) (asl-checker/resolve :a r) (asl-tools/fleet/jobserver :a js)])
 
 (schema Build
@@ -410,7 +410,7 @@ fn ! suiteWorkersFor! dir: String -> Int64
     ((some word) (optionOr (suiteWorkersValue word) (defaultSuiteWorkers)))
     ((none) (defaultSuiteWorkers)))
 
-; (:m :ref CLI-MODULE-OBJECTS :do "the CLI IR splits into this many module buckets; at 16 (about 9 MB of IR each) an edit of irSplit.asl recompiled 6.5 MB and one of system.asl baseName, a small body copied into its callers, 60 MB of 157; at 128 it is 0.8 MB and 27 MB of 170, near one part per module (0.8 and 25 MB of 180), 2026-11-25 on 66c698f7f. :native :buckets N in the nearest config, 0 meaning one part per module")
+; (:m :ref CLI-MODULE-OBJECTS :do "the compile misses of a CLI link share this many clang processes, by module bucket; objects stay one per module part (CLI-PARTS-STABLE). When buckets were the cached unit, at 16 (about 9 MB of IR each) an edit of irSplit.asl recompiled 6.5 MB and one of system.asl baseName, a small body copied into its callers, 60 MB of 157; at 128 it is 0.8 MB and 27 MB of 170, near one part per module (0.8 and 25 MB of 180), 2026-11-25 on 66c698f7f. :native :buckets N in the nearest config, 0 meaning one clang per part")
 fn defaultBuckets -> Int64
   128
 
@@ -853,7 +853,8 @@ fn ! main args: (List String) -> (Result Int64 String)
   (:f objects (List String))
   (:f compiled (List String))
   (:f reused (List String))
-  (:f corrupt (List String)))
+  (:f corrupt (List String))
+  (:f runs Int64 :default 0))
 
 fn objFormat -> String
   "obj/1"
@@ -905,32 +906,75 @@ fn kKey p: (Pair Int64 Keyed) -> String
 fn kText p: (Pair Int64 Keyed) -> String
   (let [(k (kOf p))] k.text)
 
-fn ! compileMisses! b: Build clang: String flags: (List String) objs: String misses: (List (Pair Int64 Keyed)) n: Int64 -> (Result (List String) String)
-  (match (collect! (map (fn [(p (Pair Int64 Keyed))] -> (Result String String)
-                          (let [(ll (str b.tmp "/mp" (stringFromInt64 (pairFirst p)) ".ll"))]
-                            (match (fileWrite ll (kText p)) ((err e) (err (str "cannot write " ll ": " e))) ((ok _) (ok ll)))))
-                        misses))
+; (:m :ref CLI-PARTS-STABLE :do "objects are cached per module part, keyed by its text alone, so :native :buckets only decides how the misses share clang processes: the misses of one bucket go to one clang -c of several inputs. Keyed by bucket text, a change of the bucket count lost every object (node2 long4 18 parts, long5 122, link 230-403 s); per part it reuses all of them")
+fn batchesOf misses: (List (Pair Int64 Keyed)) n: Int64 -> (List (List (Pair Int64 Keyed)))
+  (let [(grouped (fold (fn [(acc (Pair (Map String (List (Pair Int64 Keyed))) (List String))) (p (Pair Int64 Keyed))] -> (Pair (Map String (List (Pair Int64 Keyed))) (List String))
+                         (let [(m (pairFirst acc)) (k (ir/bucketOf (kName p) n))]
+                           (pair (mapSet m k (cons p (mapGetOr m k (list)))) (if (mapHas? m k) (pairSecond acc) (cons k (pairSecond acc))))))
+                       (pair (mapEmpty) (list)) misses))
+        (batches (map (fn [(k String)] -> (List (Pair Int64 Keyed)) (listReverse (mapGetOr (pairFirst grouped) k (list)))) (listReverse (pairSecond grouped))))]
+    (listSortBy (fn [(xs (List (Pair Int64 Keyed)))] -> Int64 (- 0 (listSum (map (fn [(p (Pair Int64 Keyed))] -> Int64 (stringLength (kText p))) xs)))) batches))
+
+fn batchNames names: (List String) n: Int64 -> (List (List String))
+  (map (fn [(xs (List (Pair Int64 Keyed)))] -> (List String) (map kName xs))
+       (batchesOf (enumerate (map (fn [(s String)] -> Keyed (Keyed :name s :key "" :text "")) names)) n))
+
+fn cacheParts ident: String flags: (List String) text: String limit: Int64 -> (Result (List Keyed) String)
+  (match (ir/splitBuckets text limit 0)
     ((err e) (err e))
-    ((ok lls) (let [(tmps (map (fn [(p (Pair Int64 Keyed))] -> String (os/objTmpPath objs (kKey p) (procSelf))) misses))
-                    (jobs (map (fn [(q (Pair String String))] -> run/Job (run/job (objCompileArgv clang flags (pairFirst q) (pairSecond q)) b.root (run/childEnv (list)))) (zip lls tmps)))
+    ((ok parts) (ok (map (fn [(p ir/Named)] -> Keyed (Keyed :name p.name :key (objKey ident flags p.text) :text p.text)) parts))))
+
+fn batchDir objs: String k: Int64 -> String
+  (str objs "/batch" (stringFromInt64 k) ".o.tmp." (stringFromInt64 (procSelf)))
+
+fn llName p: (Pair Int64 Keyed) -> String
+  (str "p" (stringFromInt64 (pairFirst p)) ".ll")
+
+fn oName p: (Pair Int64 Keyed) -> String
+  (str "p" (stringFromInt64 (pairFirst p)) ".o")
+
+fn batchArgv clang: String flags: (List String) batch: (List (Pair Int64 Keyed)) -> (List String)
+  (listAppend (cons clang flags) (listAppend (list "-Wno-override-module" "-x" "ir") (listAppend (map llName batch) (list "-c"))))
+
+fn ! writeBatch! dir: String batch: (List (Pair Int64 Keyed)) -> (Result (List String) String)
+  (match (dirCreate dir)
+    ((err e) (err (str "cannot create " dir ": " e)))
+    ((ok _) (collect! (map (fn [(p (Pair Int64 Keyed))] -> (Result String String)
+                             (let [(ll (str dir "/" (llName p)))]
+                               (match (fileWrite ll (kText p)) ((err e) (err (str "cannot write " ll ": " e))) ((ok _) (ok ll)))))
+                           batch))))
+
+; (:m :ref CLI-PARTS-STABLE :do "clang writes each object of a batch under a temp name and renames it when that input compiled, so an object present in the batch directory is whole even when another input of the same clang failed; those objects still land in the store, so the next build compiles only what failed")
+fn ! installBatch! objs: String dir: String batch: (List (Pair Int64 Keyed)) -> (List (Result String String))
+  (map (fn [(p (Pair Int64 Keyed))] -> (Result String String)
+         (let [(o (str dir "/" (oName p)))]
+           (if (fileExists? o) (os/installObj! objs (kKey p) o) (err (str "clang -c wrote no object for part " (kName p))))))
+       batch)
+
+fn ! dropBatch! dir: String batch: (List (Pair Int64 Keyed)) -> Bool
+  (let [(_ (map (fn [(p (Pair Int64 Keyed))] -> Bool (let [(_ (pathRemove (str dir "/" (llName p)))) (_ (pathRemove (str dir "/" (oName p))))] true)) batch))]
+    (ok? (pathRemove dir)))
+
+fn ! dropBatches! qs: (List (Pair String (List (Pair Int64 Keyed)))) -> Bool
+  (listAll? (fn [(b Bool)] -> Bool b) (map (fn [(q (Pair String (List (Pair Int64 Keyed))))] -> Bool (dropBatch! (pairFirst q) (pairSecond q))) qs))
+
+fn ! compileMisses! b: Build clang: String flags: (List String) objs: String batches: (List (List (Pair Int64 Keyed))) n: Int64 -> (Result (List String) String)
+  (let [(qs (zip (map (fn [(k Int64)] -> String (batchDir objs k)) (range 0 (listLength batches))) batches))]
+    (match (collect! (map (fn [(q (Pair String (List (Pair Int64 Keyed))))] -> (Result String String)
+                            (match (writeBatch! (pairFirst q) (pairSecond q)) ((err e) (err e)) ((ok _) (ok (pairFirst q)))))
+                          qs))
+      ((err e) (do (dropBatches! qs) (err e)))
+      ((ok _) (let [(jobs (map (fn [(q (Pair String (List (Pair Int64 Keyed))))] -> run/Job (run/job (batchArgv clang flags (pairSecond q)) (pairFirst q) (run/childEnv (list)))) qs))
                     (done (if (or (listEmpty? jobs) (or (<= b.deadlineNs (monotonicNs)) (not (ownerAlive? b)))) (list)
                             (withSlots! b (max 1 (min n (listLength jobs))) (fn [(slots Int64)] -> (List run/Done) (run/runPoolLimited jobs slots (ownedLimits b))))))
-                    (bad (filter (fn [(d run/Done)] -> Bool (not (passed? d))) done))
-                    (_ (map (fn [(l String)] -> Bool (ok? (pathRemove l))) lls))]
-                (cond
-                  ((!= (listLength done) (listLength jobs)) (do (map (fn [(t String)] -> Bool (ok? (pathRemove t))) tmps) (err (str "clang -c of the module parts did not run: " (if (ownerAlive? b) "deadline" "owner-gone")))))
-                  ((not (listEmpty? bad)) (do (keepPassed! objs misses tmps done)
-                                              (err (match (listHead bad) ((some d) (failure (str "clang -c of part " (match (listGet misses d.idx) ((some p) (kName p)) ((none) "?"))) d)) ((none) "clang -c of a module part failed")))))
-                  (else (collect! (map (fn [(p (Pair (Pair Int64 Keyed) String))] -> (Result String String) (os/installObj! objs (kKey (pairFirst p)) (pairSecond p))) (zip misses tmps))))))))
-
-; (:m :ref BUILD-CACHE :do "when some parts fail to compile, the ones that compiled still land in the store, so the next build after a fix compiles only what failed")
-fn ! keepPassed! objs: String misses: (List (Pair Int64 Keyed)) tmps: (List String) done: (List run/Done) -> Int64
-  (fold (fn [(acc Int64) (d run/Done)] -> Int64
-          (let [(tmp (optionOr (listGet tmps d.idx) ""))]
-            (if (passed? d)
-              (match (listGet misses d.idx) ((some p) (if (ok? (os/installObj! objs (kKey p) tmp)) (+ acc 1) acc)) ((none) acc))
-              (do (pathRemove tmp) acc))))
-        0 done)
+                    (bad (filter (fn [(d run/Done)] -> Bool (not (passed? d))) done))]
+                (if (!= (listLength done) (listLength jobs))
+                  (do (dropBatches! qs) (err (str "clang -c of the module parts did not run: " (if (ownerAlive? b) "deadline" "owner-gone"))))
+                  (let [(installed (listFlatMap (fn [(q (Pair String (List (Pair Int64 Keyed))))] -> (List (Result String String)) (installBatch! objs (pairFirst q) (pairSecond q))) qs))
+                        (_ (dropBatches! qs))]
+                    (match (listHead bad)
+                      ((some d) (err (failure (str "clang -c of part " (stringJoin (map kName (optionOr (listGet batches d.idx) (list))) " ")) d)))
+                      ((none) (collect! installed)))))))))
 
 fn collectFrom xs: (List (Result String String)) acc: (List String) -> (Result (List String) String)
   (match (listHead xs)
@@ -942,29 +986,28 @@ fn ! collect! xs: (List (Result String String)) -> (Result (List String) String)
 
 fn receiptLine r: ObjLink -> String
   (str "(:build :objects " (stringFromInt64 (listLength r.objects)) " :compiled " (stringFromInt64 (listLength r.compiled)) " :reused " (stringFromInt64 (listLength r.reused))
-       " :corrupt " (stringFromInt64 (listLength r.corrupt)) " :parts (" (stringJoin (map (fn [(n String)] -> String (str "\"" n "\"")) (listTake r.compiled 12)) " ") "))")
+       " :corrupt " (stringFromInt64 (listLength r.corrupt)) " :runs " (stringFromInt64 r.runs) " :parts (" (stringJoin (map (fn [(n String)] -> String (str "\"" n "\"")) (listTake r.compiled 12)) " ") "))")
 
-; (:m :ref BUILD-CACHE :do "misses are compiled largest part first, so with the two tokens of the build pool the biggest bucket never starts last and leaves one token idle")
+; (:m :ref BUILD-CACHE :do "miss batches are compiled largest first, so with the two tokens of the build pool the biggest batch never starts last and leaves one token idle")
 ; (:m :ref BUILD-CACHE :do "the cached link: split the program's IR into module parts, take every part whose key the store holds verified, compile only the others through the build pool straight into the store, then link the objects in part order (the same IR always links the same objects in the same order). Returns the receipt: objects linked and which parts were compiled, reused or found corrupt")
 fn ! linkCached! b: Build clang: String flags: (List String) ll: String out: String n: Int64 -> (Result ObjLink String)
   (match (fileReadString ll)
     ((err e) (err (str "cannot read " ll ": " e)))
-    ((ok text) (match (ir/splitBuckets text (inlineFor flags) b.buckets)
+    ((ok text) (match (cacheParts (clangIdent! b clang) flags text (inlineFor flags))
       ((err e) (err (str "cannot split " ll " by module: " e)))
-      ((ok parts) (match (dirCreate b.objs)
+      ((ok keyed) (match (dirCreate b.objs)
         ((err e) (err (str "cannot create " b.objs ": " e)))
-        ((ok _) (let [(ident (clangIdent! b clang))
-                      (keyed (map (fn [(p ir/Named)] -> Keyed (Keyed :name p.name :key (objKey ident flags p.text) :text p.text)) parts))
-                      (state (map (fn [(k Keyed)] -> Int64 (os/partState! b.objs k.key)) keyed))
+        ((ok _) (let [(state (map (fn [(k Keyed)] -> Int64 (os/partState! b.objs k.key)) keyed))
                       (tagged (zip state keyed))
                       (misses (filter (fn [(p (Pair Int64 (Pair Int64 Keyed)))] -> Bool (> (pairFirst (pairSecond p)) 0)) (enumerate tagged)))
                       (missKeyed (listSortBy (fn [(p (Pair Int64 Keyed))] -> Int64 (- 0 (stringLength (kText p))))
-                                             (map (fn [(p (Pair Int64 (Pair Int64 Keyed)))] -> (Pair Int64 Keyed) (pair (pairFirst p) (pairSecond (pairSecond p)))) misses)))]
-                  (match (compileMisses! b clang flags b.objs missKeyed n)
+                                             (map (fn [(p (Pair Int64 (Pair Int64 Keyed)))] -> (Pair Int64 Keyed) (pair (pairFirst p) (pairSecond (pairSecond p)))) misses)))
+                      (batches (batchesOf missKeyed b.buckets))]
+                  (match (compileMisses! b clang flags b.objs batches n)
                     ((err e) (err e))
                     ((ok _) (let [(objects (map (fn [(k Keyed)] -> String (os/objPath b.objs k.key)) keyed))
                                   (r (ObjLink :objects objects
-                                              :compiled (map (fn [(p (Pair Int64 Keyed))] -> String (kName p)) missKeyed)
+                                              :compiled (map (fn [(p (Pair Int64 Keyed))] -> String (kName p)) missKeyed) :runs (listLength batches)
                                               :reused (map (fn [(p (Pair Int64 Keyed))] -> String (kName p)) (filter (fn [(p (Pair Int64 Keyed))] -> Bool (= (pairFirst p) 0)) tagged))
                                               :corrupt (map (fn [(p (Pair Int64 Keyed))] -> String (kName p)) (filter (fn [(p (Pair Int64 Keyed))] -> Bool (= (pairFirst p) 2)) tagged))))
                                   (_ (say! (receiptLine r)))]
