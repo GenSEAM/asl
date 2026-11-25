@@ -1,5 +1,5 @@
 (module aslAgent/jail
-  :x [Jail envKey secretName? passName? scrubEnv cacheNames jailHome jailCacheEnv! cacheSources! seedCaches! seedCachesWith! seedHow linkFree! CliSource resyncNeeded? pickSource resyncCli! cloneKind! cliHeadName cliCopyArgv currentHeads seedReportText childEnv! childEnvIn! jailOf! jailPlan! jailMode lexicalOptIn! jailTool! jailWrap! jailTmp envSignals! refusedArgv lexicalJail seatbeltProfile bwrapArgs denialText? sandboxNote absentNote]
+  :x [Jail envKey secretName? passName? scrubEnv cacheNames jailHome jailCacheEnv! cacheSources! seedCaches! seedCachesWith! upstreamText seedHow linkFree! CliSource resyncNeeded? pickSource resyncCli! cloneKind! cliHeadName cliCopyArgv currentHeads seedReportText childEnv! childEnvIn! jailOf! jailPlan! jailMode lexicalOptIn! jailTool! jailWrap! jailTmp envSignals! refusedArgv lexicalJail seatbeltProfile bwrapArgs denialText? sandboxNote absentNote]
   :i [(aslAgent/agentConfig :a ac)])
 
 ; (:m :ref LEON-RUN-HOME-JAIL :do "B-02: the lexical guard and the HOME swap are not a boundary. A unit child (run, manage, gate) now gets an allowlisted environment and runs under an OS sandbox: sandbox-exec on macOS, bwrap on Linux, writes only under :root, the jail home and the rebuildable caches, the root's own .git and the real HOME unreadable and unwritable, no network beyond loopback unless the unit declares :net true. Where no sandbox tool applies (none installed, or already inside a sandbox, which cannot nest) the child runs under the lexical guard only and the receipt says :sandbox lexical")
@@ -346,7 +346,24 @@ fn ! repoint! src: String tmp: String dst: String head: String dir: String -> Bo
 fn ! seedable? dst: String -> Bool
   (match (fileStat dst)
     ((err _) true)
-    ((ok _) (listEmpty? (resultOr (dirList dst) (list "x")))))
+    ((ok _) (listEmpty? (filter (fn [n] (!= n "upstream.asn")) (resultOr (dirList dst) (list "x"))))))
+
+
+; (:m :ref NODE-CLI-REBUILD-PER-TREE :do "the private native CLI cache of a jail holds only head pointers and the cli entries they name, no seed or asl1 stage, so lookup could not compute a key and every jailed bin/asl whose head did not fit built seed, asl1 and cli cold although the shared store held the entry under the same content key (88 of 103 private builds on node2 2026-11-20). CACHE/upstream.asn names the shared store read-only (:take seed rt asl1 cli), which nativeBuild adopts by copy before it compiles anything; a root whose sources fit no entry still builds. Written only where no symlink lies on the path, after the seed, kept out of the way of seedable?")
+fn upstreamText src: String -> String
+  (str "(:upstream :dir \"" src "\" :take (seed rt asl1 cli))\n")
+
+fn ! pinUpstream! home: String src: String dst: String -> Bool
+  (let [file (str dst "/upstream.asn")
+        want (upstreamText src)]
+    (cond
+      ((or (not (dir? src)) (= src dst)) false)
+      ((not (linkFree! home file)) false)
+      ((= (readPlain! file (depsCap)) want) true)
+      (else (and (ok? (dirCreate dst)) (ok? (fileWrite file want))))))
+
+fn ! clearUpstream! dst: String -> Bool
+  (if (and (dir? dst) (plainFile? (str dst "/upstream.asn"))) (ok? (pathRemove (str dst "/upstream.asn"))) true)
 
 ; (:m :ref LEON-JAIL-CLI-CACHE :do "why one head pointer of the shared cache names no cli directory, so a failed seed names the check that refused it: the pointer file is missing, a symlink, not a regular file or empty; or the path it holds is not a cli-* name, not a plain directory, or does not resolve directly inside the shared cache")
 fn ! headWhy! src: String head: String -> String
@@ -392,9 +409,11 @@ fn ! seedCachesWith! kind: String home: String sources: (List (Pair String Strin
               ((or (stringEmpty? src) (not (listContains? (seededNames) name))) acc)
               ((not (linkFree! home dst)) (listAppend acc (list (pair name "failed: a symlink in the private cache path"))))
               (else
-                (let [seededRows (if (seedable? dst) (list (pair name (seedOne! kind name src dst heads))) (list))
-                      again (if (and (= name "ASL_NATIVE_CLI_CACHE") (not (listAny? seedFailed? seededRows))) (map (fn [w] (pair name w)) (resyncCli! src dst heads root)) (list))]
-                  (listAppend acc (listAppend seededRows again)))))))
+                (let [cleared (if (and (= name "ASL_NATIVE_CLI_CACHE") (seedable? dst)) (clearUpstream! dst) true)
+                      seededRows (if (seedable? dst) (list (pair name (seedOne! kind name src dst heads))) (list))
+                      again (if (and (= name "ASL_NATIVE_CLI_CACHE") (not (listAny? seedFailed? seededRows))) (map (fn [w] (pair name w)) (resyncCli! src dst heads root)) (list))
+                      pinned (if (= name "ASL_NATIVE_CLI_CACHE") (if (and cleared (pinUpstream! home src dst)) (list) (list (pair name "failed: the upstream pointer was not written"))) (list))]
+                  (listAppend acc (listAppend seededRows (listAppend again pinned))))))))
     (list) (jailCacheRows))
 
 fn ! seedOne! kind: String name: String src: String dst: String heads: (List String) -> String

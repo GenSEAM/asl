@@ -266,15 +266,45 @@ fn ! partBase! tag: String -> String
         made (dirCreate p)]
     p)
 
+; (:m :ref NODE-CLI-REBUILD-PER-TREE :do "a jail's private CLI cache names the shared store as its read-only upstream, so nativeBuild adopts seed, asl1 and cli entries by content key instead of compiling them; the pointer survives a failed seed (no head) and an empty-but-pointed cache is still seeded later, a symlink on the path writes nothing, no shared store writes nothing")
+fn ! upstreamGates! base: String -> Bool
+  (let [shared (str base "/shared")
+        sources (list (pair "ASL_NATIVE_CLI_CACHE" shared))
+        made (ok? (dirCreate shared))
+        homeA (str base "/homeA")
+        cliA (str homeA "/.asl/run/nativeCli")
+        rowsA (cliRows (jl/seedCachesWith! "none" homeA sources (list "head_none") ""))
+        pointerA (readText! (str cliA "/upstream.asn"))
+        want (jl/upstreamText shared)
+        made2 (and (entry! (str shared "/cli-x") "bin\n") (pointer! (str shared "/head_own") (str shared "/cli-x") 1700000000000000000))
+        rowsA2 (cliRows (jl/seedCachesWith! "none" homeA sources (list "head_own") ""))
+        pointerA2 (readText! (str cliA "/upstream.asn"))
+        seededA (readText! (str cliA "/head_own"))
+        homeB (str base "/homeB")
+        rowsB (cliRows (jl/seedCachesWith! "none" homeB sources (list "head_own") ""))
+        pointerB (readText! (str homeB "/.asl/run/nativeCli/upstream.asn"))
+        seededB (readText! (str homeB "/.asl/run/nativeCli/head_own"))
+        homeC (str base "/homeC")
+        rowsC (cliRows (jl/seedCachesWith! "none" homeC (list (pair "ASL_NATIVE_CLI_CACHE" (str base "/absent"))) (list "head_own") ""))
+        cleaned (pathRemove base)]
+    (do
+      (assert (and made (and made2 (and (= pointerA want) (listAny? (fn [r] (stringStartsWith? r "failed")) rowsA)))) (str "a seed that found no head still pins the shared store as upstream: " pointerA))
+      (assert (and (= pointerA2 want) (and (= seededA (str cliA "/cli-x\n")) (= rowsA2 (list "cliEntry")))) (str "a cache holding only the upstream pointer is seeded when a head appears, and keeps the pointer: " (c/joinSep rowsA2 " ") " " seededA " " pointerA2))
+      (assert (and (= pointerB want) (= seededB (str homeB "/.asl/run/nativeCli/cli-x\n"))) "a first seed with a head writes the pointer beside the copied entry")
+      (assert (not (fileExists? (str homeC "/.asl/run/nativeCli/upstream.asn"))) "no shared store, no pointer")
+      (assert (ok? cleaned) "this part's fixture directory was removed")
+      true))
+
 fn ! runTests -> Bool
-  (let [typed (typeGates! (partBase! "t"))
+  (let [upstreamed (upstreamGates! (partBase! "r"))
+        typed (typeGates! (partBase! "t"))
         jailed (jailedGates! (partBase! "j"))
         decided (decisionGates!)
         resynced (resyncGates! (partBase! "u"))
         matched (matchGates! (partBase! "m"))
         refused (symlinkGates! (partBase! "s"))]
     (do
-      (assert (and decided (and resynced (and matched (and typed (and refused jailed))))) "every part ran")
+      (assert (and upstreamed (and decided (and resynced (and matched (and typed (and refused jailed)))))) "every part ran")
       true))
 
 fn ! cliDirs! cli: String -> (List String)
