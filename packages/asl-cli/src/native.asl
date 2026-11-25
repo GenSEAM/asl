@@ -620,9 +620,9 @@ fn ! cachedPass! ctx: sys/Context fp: String path: String rel: String buildRel: 
   (if (or opts.fresh (not (reusableRun? rel buildRel opts))) (none)
     (let [(key (verdictKeyOf! ctx fp rel binPath))]
       (if (stringEmpty? key) (none)
-        (match (nt/reusedExecuted! key rel)
+        (match (nt/reusedLine! key rel path)
           ((none) (none))
-          ((some n) (do (println (str path ": " n " assertion(s) executed (" n " passed) (cached)")) (some 0)))))))
+          ((some line) (do (println line) (some 0)))))))
 
 fn ! recordPass! ctx: sys/Context fp: String rel: String buildRel: String opts: TestOpts binPath: String errText: String code: Int64 -> Bool
   (if (or (!= code 0) (not (reusableRun? rel buildRel opts))) false
@@ -630,7 +630,7 @@ fn ! recordPass! ctx: sys/Context fp: String rel: String buildRel: String opts: 
       ((none) false)
       ((some c) (let [(n (+ (pairFirst c) (pairSecond c)))
                       (key (verdictKeyOf! ctx fp rel binPath))]
-                  (if (or (<= n 0) (stringEmpty? key)) false (nt/recordGreen! key n))))))
+                  (if (or (<= n 0) (stringEmpty? key)) false (nt/recordGreen! key (pairFirst c) (pairSecond c)))))))
 
 fn ! suiteBuiltFrom! ctx: sys/Context fp: String path: String rel: String buildRel: String opts: TestOpts -> Int64
   (let [(built (if (stringEmpty? opts.only) (nt/prepareTestSource (str ctx.root "/" buildRel) buildRel fp) (nt/prepareTestSelected (str ctx.root "/" buildRel) buildRel fp opts.only)))

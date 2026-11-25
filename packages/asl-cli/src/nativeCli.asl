@@ -1,5 +1,5 @@
 (module asl-cli/nativeCli
-  :x [kwPrev? plainArg? readOnly? readHeads toolchainMoved? kept? testPinned? testArgv? testPinOn? cacheDir! headPath toolchainRootPaths rootsText pinned? relayPinned? formsPinned? formsOnly? formsPinOn? underRoot clangFacts! clangCommand! clangFor! clangCandidates clangPick configClang configNative nearestConfigText! clangOnPathIn! fresh? probe? alive? nsId! nsFromLink statRestOf statStartField statPpidField startOf! ancestorsOf! idText! idField lockStaleWhy lockStale! claimLock! dropStale! writeId! verbKind nativeGate! hostEntry! pruneEntries! pruneNativeCache! StoreEntry storeEntry! sweepEntries! sweepEntriesWith! treeBytes! headRoot! sweepNativeCache! entryStamp! treeStamp! leaseEntry! dropLeases! sharedFloorNs storeBytes dropEntry!]
+  :x [probeCommand kwPrev? plainArg? readOnly? readHeads toolchainMoved? kept? testPinned? testArgv? testPinOn? cacheDir! headPath toolchainRootPaths rootsText pinned? relayPinned? formsPinned? formsOnly? formsPinOn? underRoot clangFacts! clangCommand! clangFor! clangCandidates clangPick configClang configNative nearestConfigText! clangOnPathIn! fresh? probe? alive? nsId! nsFromLink statRestOf statStartField statPpidField startOf! ancestorsOf! idText! idField lockStaleWhy lockStale! claimLock! dropStale! writeId! verbKind nativeGate! hostEntry! pruneEntries! pruneNativeCache! StoreEntry storeEntry! sweepEntries! sweepEntriesWith! treeBytes! headRoot! sweepNativeCache! entryStamp! treeStamp! leaseEntry! dropLeases! sharedFloorNs storeBytes dropEntry!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/cliClosure :a cc) (asl/packages/asl-remote/src/target :a rt) (asl-tools/fleet/run :a run) (asl-parser/reader :a rd)])
 
 fn ! cacheDir! -> String
@@ -183,8 +183,12 @@ fn ! fresh? root: String dir: String -> Bool
                            (if (listEmpty? paths) false (allSame? root dir paths)))))))))))
 
 ; (:m :ref INTEG9-F1 :do "the self-probe runs asl test with --jobserverDir none: an internal check of the binary takes no machine-wide token and so writes nothing under HOME, which a dry-run install of a fresh root must leave unchanged")
+; (:m :ref TEST-VERDICT-REUSE :do "the probe must execute the binary it checks, so it passes --fresh: a pass served from the verdict cache would neither exercise the new binary nor print the uncached line the probe matches")
+fn probeCommand root: String dir: String -> String
+  (str "cd " (shQuote root) " && ASL_CLI_ROOT=" (shQuote root) " ASL_CLI_SCRIPT_DIR=" (shQuote (str root "/bin")) " ASL_CLI_ARGV0=" (shQuote (str root "/bin/asl")) " ASL_CLI_ENTRY_PID=$$ ASL_NATIVE_CLI_DIR=" (shQuote dir) " ASL_NATIVE_QUIET_PID=$$ exec " (shQuote (str dir "/bin")) " test --fresh --jobserverDir none " (shQuote (str root "/asl/packages/asl-cli/tests/fixtures/sweep/passTest.asl")))
+
 fn ! probe? root: String dir: String -> Bool
-  (let [(cmd (str "cd " (shQuote root) " && ASL_CLI_ROOT=" (shQuote root) " ASL_CLI_SCRIPT_DIR=" (shQuote (str root "/bin")) " ASL_CLI_ARGV0=" (shQuote (str root "/bin/asl")) " ASL_CLI_ENTRY_PID=$$ ASL_NATIVE_CLI_DIR=" (shQuote dir) " ASL_NATIVE_QUIET_PID=$$ exec " (shQuote (str dir "/bin")) " test --jobserverDir none " (shQuote (str root "/asl/packages/asl-cli/tests/fixtures/sweep/passTest.asl"))))
+  (let [(cmd (probeCommand root dir))
         (result (boundedCapture! cmd 30000))]
     (if (and (= result.exitCode 0)
           (and (stringContains? result.stdout "passTest.asl: 1 assertion(s) executed") (not (stringContains? result.stdout "asl-host"))))
