@@ -1,6 +1,6 @@
 (module asl-tools/coord/tests/trialSetupTest
   :x [runTests]
-  :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
+  :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf) (asl-tools/coord/trial :a tl)])
 
 ; (:m :ref TRIAL-SETUP :do "trial.asl setup on a temp tree: a production source checkout on main and a production dev repo, a production lanes file with a commandCode lane, a gateway naming providers; --dry-run prints the command list and creates nothing, a setup aimed inside production or with a noCredit writer is refused, the real setup builds a trial source and dev repo with no remote and their own build, writes the panel lanes and a run spec whose heads pin production, passes check, leaves production unmoved and runs again idempotently")
 
@@ -74,6 +74,18 @@ fn buildCmd cwd: String script: String -> String
 fn ! trial! here: String args: (List String) sec: Int64 -> fr/Done
   (fr/runOneLimited (fr/job (listAppend (list (str here "/bin/asl") "run" (str here "/asl/tools/coord/trial.asl")) args) here (fr/childEnv (list))) (fr/limits sec 100))
 
+; (:m :ref BASE-REDS-20261125 :do "a trial store or worktree dir strictly inside <home>/.asl/run/conductor/admit/ID is an admission scratch tree, not the production store; the store dir, its wts and the admit dir itself stay refused, by the real store root and not a substring")
+fn ! testAdmitScratchNotProduction -> Bool
+  (let [(h "/zzNoHome/h")
+        (st (str h "/.asl/run/conductor"))
+        (probe (fn [(p String)] -> Bool (listEmpty? (tl/prodPathProblems! (with (tl/emptySpec) :home h :store p) ""))))]
+    (do (assert (probe (str st "/admit/U1/store")) "a store inside an admission scratch tree is no production store")
+        (refute (probe st) "the production store itself is refused")
+        (refute (probe (str st "/wts/U1")) "a worktree dir in the production store is refused")
+        (refute (probe (str st "/admit")) "the admit dir itself is refused")
+        (refute (probe (str st "/admitX/store")) "a sibling that only shares the admit prefix is refused")
+        true))
+
 fn ! runTests -> Bool
   (let [(here (pf/here))
         (root (pf/scratch "trialSetup" "s1"))
@@ -140,7 +152,8 @@ fn ! runTests -> Bool
         (_ (pf/cleanup root))
         (stubGone (fr/stubRemove!))
         (stubLeft (fr/stubDirsOwnedBy (procSelf)))]
-    (do (assert (and fx (and (ok? w1) (and (ok? w2) (and (not (stringEmpty? sha)) (not (stringEmpty? devSha)))))) "fixture: production stand-ins, lanes, gateway, seed, specs")
+    (do (assert (testAdmitScratchNotProduction) "admission scratch trees are not the production store")
+        (assert (and fx (and (ok? w1) (and (ok? w2) (and (not (stringEmpty? sha)) (not (stringEmpty? devSha)))))) "fixture: production stand-ins, lanes, gateway, seed, specs")
         (assert (and (= dry.exit 0) (and (stringContains? dry.out ":dryRun true") (and (stringContains? dry.out (buildCmd (str root "/trialSrc") (str root "/fakeBuild.sh"))) (stringContains? dry.out (str "\"fetch\" \"-q\" \"--no-tags\" \"" root "/pm/repo\" \"" sha "\""))))) (str "dry run prints the command list with the pinned source sha: " dry.out))
         (assert (and (stringContains? dry.out (str "(:vcs :op switch :repo \"" root "/trialSrc\" :args (\"main\" \"" sha "\"))")) (and (stringContains? dry.out (str "(:vcs :op switch :repo \"" root "/asexTrial\" :args (\"trialBase\" \"FETCH_HEAD\"))")) (stringContains? dry.out (str "(:vcs :op seedCommit :repo \"" root "/trialSrc\"")))) (str "branch switches and the seed commit go through the vcs layer: " dry.out))
         (assert (stringContains? dry.out (buildCmd (str root "/asexTrial") (str root "/fakeBuild.sh"))) (str "dry run includes the host build of the dev repo, the tree mergeCheck runs: " dry.out))

@@ -79,7 +79,7 @@ fn ! runTests -> Bool
       (assert noVault "a read creates no vault")
       (assert (match writeCtx ((ok o) (some? o)) ((err _) false)) "a write opens the vault")
       (assert vaultMade "the vault is created under the HOME given")
-      (assert (stringStartsWith? (loc/scopeOfCommon "/Users/x/projects/asex/.git") "asex-") "the scope is led by the name of the directory holding .git")
+      (assert (stringStartsWith? (loc/scopeOfCommon "/srv/x/projects/asex/.git") "asex-") "the scope is led by the name of the directory holding .git")
       (assert (and (not (= (loc/scopeOfCommon "/p1/seed/.git") (loc/scopeOfCommon "/p2/seed/.git"))) (= (loc/scopeOfCommon "/p1/seed/.git") (loc/scopeOfCommon "/p1/seed/.git/"))) "same-named repositories in different parents get different scopes, one path one scope")
       (assert (stringStartsWith? (loc/scopeOfCommon "/srv/git/asl.git/") "asl-") "a bare repository is named without .git")
       (assert (stringStartsWith? (loc/scopeOfCommon "/a/.hidden/.git") "hidden-") "a leading dot is dropped")

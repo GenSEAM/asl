@@ -1,5 +1,5 @@
 (module asl-tools/coord/trial
-  :x [Spec clip Head Model TTask Cell emptySpec parseSpec specLines! taskChunks cellsOf cellId devBranchOf specProblems! headProblems! trialMainMoved! stageArgv recordText leonFacts runsPath trialDir
+  :x [Spec clip Head Model TTask Cell emptySpec parseSpec specLines! taskChunks cellsOf cellId devBranchOf specProblems! headProblems! trialMainMoved! prodPathProblems! stageArgv recordText leonFacts runsPath trialDir
       check! run! collect! forgetAttempt! Setup Step setupOf setupSteps trialLanesText runSpecText setup! main]
   :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-syntax/asl/asn :a asn) (aslGateway/subPace :a sp) (asl-tools/vcs/git :a gv) (asl-text/string :a ts)])
 
@@ -213,6 +213,7 @@ fn ! inside? p: String root: String -> Bool
         (rr (canon! root))]
     (and (not (stringEmpty? rr)) (or (= rp rr) (stringStartsWith? rp (str rr "/")))))
 
+; (:m :ref BASE-REDS-20261125 :do "an admission scratch tree <home>/.asl/run/conductor/admit/ID/... lives inside the production store dir by construction yet is disposable and never read by the conductor, so a path strictly inside it is no production store (the admit dir itself, the store dir and its wts stay refused): trialSetupTest ran red in every admission because its scratch root was inside the store of the HOME it ran under")
 ; (:m :ref TRIAL-SETUP :do "the production conductor store and lanes of a home: <home>/.asl/run/conductor (also the conductor's default under this process's HOME) and <home>/.asl/conductor/lanes.asn; a trial store, worktree dir or spec out equal to or inside that store, or a trial lanes file equal to that lanes file, is a problem")
 fn ! prodHomes! s: Spec -> (List String)
   (distinct (filter (fn [(h String)] -> Bool (not (stringEmpty? h))) (list s.home (resultOr (getHomeDir) ""))))
@@ -222,7 +223,8 @@ fn ! prodPathProblems! s: Spec out: String -> (List String)
         (stores (map (fn [(h String)] -> String (str h "/.asl/run/conductor")) homes))
         (laneFiles (map (fn [(h String)] -> String (str h "/.asl/conductor/lanes.asn")) homes))
         (paths (filter (fn [(p String)] -> Bool (not (stringEmpty? p))) (list s.store s.worktrees out)))
-        (inStore (filter (fn [(p String)] -> Bool (listAny? (fn [(r String)] -> Bool (inside? p r)) stores)) paths))
+        (scratch (map (fn [(h String)] -> String (str h "/.asl/run/conductor/admit")) homes))
+        (inStore (filter (fn [(p String)] -> Bool (and (listAny? (fn [(r String)] -> Bool (inside? p r)) stores) (not (listAny? (fn [(r String)] -> Bool (and (inside? p r) (!= (canon! p) (canon! r)))) scratch)))) paths))
         (lanes (if (and (not (stringEmpty? s.lanes)) (listAny? (fn [(l String)] -> Bool (same? s.lanes l)) laneFiles)) (list (str "productionLanes:" s.lanes)) (list)))
         (dots (filter dotDot? (list s.repo s.toolRoot s.devRepo s.store s.worktrees s.lanes s.home s.keys out)))]
     (listAppend (listAppend (map (fn [(p String)] -> String (str "productionStore:" p)) (distinct inStore)) lanes) (map (fn [(p String)] -> String (str "dotDot:" p)) dots)))

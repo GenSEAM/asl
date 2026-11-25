@@ -5,7 +5,7 @@ fn runEnv! workspace: String env: String form: String -> ProcessOutput
   (let [(root (optionOr (envGet "ROOT_DIR") (resultOr (realPath ".") ".")))
         (forms (fd/formsBin! (resultOr (realPath ".") ".")))
         (payload (stringReplace form "\"" "\\\""))]
-    (processRun (str "cd " workspace " && ROOT_DIR=" root " ASL_LEASE_PID=0 HOME=" workspace "/../home " (stringJoin (fr/cacheEnv!) " ") " " env " ASL_VFS_DIR=" workspace "/.asl/vfs " forms " --root " workspace " \"" payload "\"")))
+    (processRun (str "cd " workspace " && ROOT_DIR=" root " ASL_LEASE_PID=0 HOME=" workspace "/../hm " (stringJoin (fr/cacheEnv!) " ") " " env " ASL_VFS_DIR=" workspace "/.asl/vfs " forms " --root " workspace " \"" payload "\"")))
 
 fn runAt! workspace: String unit: String form: String -> ProcessOutput
   (runEnv! workspace (str "ASL_UNIT=" unit " ASL_AGENT=" unit) form)
@@ -14,7 +14,7 @@ fn runAtBranch! workspace: String agent: String form: String -> ProcessOutput
   (runEnv! workspace (str "ASL_AGENT=" agent) form)
 
 fn rowPath tmp: String unit: String -> String
-  (let [(d (str tmp "/home/.asl/vault/kv/claims"))
+  (let [(d (str tmp "/hm/.asl/vault/kv/claims"))
         (names (filter (fn [(n String)] -> Bool (stringStartsWith? n "seed-")) (resultOr (dirList d) (list))))]
     (str d "/" (optionOr (listHead names) "seed") "/" unit ".row"))
 
@@ -41,7 +41,7 @@ fn ! runTests -> Bool
         (b (str tmp "/b"))
         (setup (processRun (str "mkdir -p " seed "/src/a " seed "/src/b && cd " seed " && git init -b main >/dev/null && git config user.email test@example.invalid && git config user.name test && printf 'before\\n' > src/a/y.asl && printf 'before\\n' > src/a/txn.asl && printf 'before\\n' > src/b/y.asl && git add src && git commit -m base >/dev/null && git worktree add -b sh/A " a " >/dev/null && git worktree add -b sh/B " b " >/dev/null")))
         (unclaimedEdit (runAt! b "B" "(:edit :file \"src/b/y.asl\" :old \"before\" :new \"free\") (:flush)"))
-        (claimsAbsentAfterEdit (and (match (dirList (str seed "/.git/asl/claims")) ((err _) true) ((ok _) false)) (not (fileExists? (str tmp "/home/.asl/vault")))))
+        (claimsAbsentAfterEdit (and (match (dirList (str seed "/.git/asl/claims")) ((err _) true) ((ok _) false)) (not (fileExists? (str tmp "/hm/.asl/vault")))))
         (commitA (processRun (str "cd " a " && git -c user.email=test@example.invalid -c user.name=test commit --allow-empty -m claimed >/dev/null")))
         (claimA (runAt! a "A" "(:claim :unit \"A\" :owns (\"src/a\" \"scripts/audit/foreignBaseline.asn\" \"scripts/audit/foreignAllowlist.asn\"))"))
         (leasePath (rowPath tmp "A"))

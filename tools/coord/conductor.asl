@@ -3828,12 +3828,16 @@ fn ! admitRedFix! ctx: Ctx c: CUnit res: Res -> CUnit
       (let [(_ (fileAppend (journalPath ctx.dir) (str "(:admission :unit " (st/q c.id) " :action escalate :verdict " res.verdict " :rounds " (n done) " :sig " (st/q (verdictSig res.sig)) " :at " (n (nowMs)) ")\n")))
             (c2 (escalate! ctx (with c :sig res.sig :epoch 0) res.sig (str "admission " res.verdict " after " (n done) " fix rounds")))]
         (move! ctx c2 "blocked" "admit" "" 0 0 (str "escalated: " (verdictSig res.sig)) res.ms))
-      (let [(round (+ done 1))
+      (admitFixRound! ctx c res done log)))
+
+; (:m :ref ADMIT-OWNRED-TO-WRITER :do "one admission fix round: the brief from the admission log, one (:admission :action fixRound) row, a debt on the branch head and the unit to ready at stage admit with the red suite and assert as signature; the lease is dropped by the caller")
+fn ! admitFixRound! ctx: Ctx c: CUnit res: Res done: Int64 log: String -> CUnit
+  (let [(round (+ done 1))
             (_ (fileWrite (admitRedPath ctx.dir c.id) (str (admitNote res.verdict round c.branch log) "\n")))
             (_ (fileAppend (journalPath ctx.dir) (str "(:admission :unit " (st/q c.id) " :action fixRound :verdict " res.verdict " :round " (n round) " :ms " (n res.ms) " :sig " (st/q (verdictSig res.sig)) " :at " (n (nowMs)) ")\n")))
             (_ (failHeadSave! ctx.dir c.id c.wt "admit" res.sig))
             (_ (priorWrite! ctx.dir c.id c.lane res.sig))]
-        (move! ctx (fixCounted! ctx (fixCredit (with c :fails 0 :sig res.sig :epoch 0 :waited 0 :owed 1))) "ready" "admit" "" 0 0 (str "admission " res.verdict " " (n round) ": " (verdictSig res.sig)) res.ms))))
+        (move! ctx (fixCounted! ctx (fixCredit (with c :fails 0 :esc 0 :sig res.sig :epoch 0 :waited 0 :owed 1))) "ready" "admit" "" 0 0 (str "admission " res.verdict " " (n round) ": " (verdictSig res.sig)) res.ms))
 
 ; (:m :ref MERGE-ADMISSION :do "one finished admission: admitted goes on to merging (a base red is journalled, never the unit's fault), refused and conflict are a fix round, an admission that could not judge the branch (unverified) lets it through to merging with the cause journalled, so a broken admission never stalls the queue; every outcome journals one (:admission :unit :verdict :ms) row and the next admission clears the last brief")
 fn ! admitFinish! ctx: Ctx u: st/Task c: CUnit res: Res -> Unit
@@ -6503,8 +6507,10 @@ fn gatesFactBlock? rows: (List String) c: CUnit -> Bool
 fn ! offerStrong! ctx: Ctx snapshot: (fn ! [] -> (List (Pair String Int64))) -> Int64
   (let [(allow (pairSecond (optionOr (listFind (fn [(p (Pair String Int64))] -> Bool (= (pairFirst p) "strong")) (snapshot)) (pair "strong" 0))))
         (rows (stringLines (readOr (escalationsPath ctx.dir))))
-        (cands (filter (fn [(c CUnit)] -> Bool (and (= c.st "blocked") (and (= c.esc 1) (and (not (stringStartsWith? c.await "witness")) (and (not (gatesFactBlock? rows c)) (stringStartsWith? (lastTiers rows c.id) "strong")))))) (readCUnits! ctx.dir)))]
-    (if (<= allow 0) 0
+        (cands (filter (fn [(c CUnit)] -> Bool (and (= c.st "blocked") (and (= c.esc 1) (and (not (stringStartsWith? c.await "witness")) (and (not (gatesFactBlock? rows c)) (and (not (admitOwnRed? c)) (stringStartsWith? (lastTiers rows c.id) "strong"))))))) (readCUnits! ctx.dir)))
+        (own (filter (fn [(c CUnit)] -> Bool (and (= c.st "blocked") (and (= c.esc 1) (admitOwnRed? c)))) (readCUnits! ctx.dir)))]
+    (if (and (<= allow 0) (listEmpty? own)) 0
+      (let [(_ (map (fn [(c CUnit)] -> Bool (admitOwnRedBack! ctx c)) own))]
       (fold (fn [(done Int64) (c CUnit)] -> Int64
               (if (>= done allow) done
                 (match (st/claim! ctx.dir c.id ctx.holder ctx.ttlMs)
@@ -6515,7 +6521,23 @@ fn ! offerStrong! ctx: Ctx snapshot: (fn ! [] -> (List (Pair String Int64))) -> 
                           (_ (fileWrite (offerPath ctx.dir c.id) (str "(:offer :unit " (st/q c.id) " :to strong :at " (n (nowMs)) ")\n")))
                           (_ (move! ctx (with c :esc 0 :fails 0 :sig "" :parked 0 :epoch epoch :await "") "awaitReview" "queue" "" 0 0 "offerStrong" 0))]
                       (+ done 1))))))
-            0 cands)))
+            0 cands))))
+
+; (:m :ref ADMIT-OWNRED-TO-WRITER :do "an admission red that is the branch's own (signature admitRed:, the escalation after maxSame fix rounds) is a failing suite a reviewer never runs and passes again, so the unit looped admitting, blocked, awaitReview; it goes back to a writer fix round carrying the failing suite and assert as its signature, as a train red does, and offerStrong! never offers it to review")
+fn admitOwnRed? c: CUnit -> Bool
+  (stringStartsWith? c.sig "admitRed: ")
+
+fn ! admitOwnRedBack! ctx: Ctx c: CUnit -> Bool
+  (match (st/claim! ctx.dir c.id ctx.holder ctx.ttlMs)
+    ((err _) false)
+    ((ok text)
+      (let [(epoch (match (st/parseLease text) ((ok l) l.epoch) ((err _) 0)))
+            (res (with (failRes c.sig) :verdict "refused" :sig c.sig))
+            (done (admitRounds! ctx.dir c.id))
+            (_ (dirCreate (runsDir ctx.dir)))
+            (_ (dropLease! ctx (with c :epoch epoch)))
+            (_ (admitFixRound! ctx (with c :epoch epoch) res done (readOr (admitLogPath ctx.dir c.id))))]
+        true)))
 
 ; (:m :ref COND5 :do "intake each service cycle: <store>/ledger.path (written by run from --ledger, line 1 the ledger, line 2 the base ref) names the plan ledger, which planImport reads and never writes; every parked row it leaves is written once as a (:need :unit :needs :do) escalation row, deduped by unit id, and status lists them")
 fn ledgerPath dir: String -> String

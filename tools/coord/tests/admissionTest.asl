@@ -240,9 +240,36 @@ fn ! testPreexisting root: String -> Bool
         (assert (= r.verdict "unverified") (str "a kill whose only red the last train found preexisting stays unverified: " (cd/renderRes r)))
         true))
 
+; (:m :ref ADMIT-OWNRED-TO-WRITER :do "an own red admission that exhausted its fix rounds and blocked goes back to a writer fix round carrying the failing suite and assert as signature, never to awaitReview through offerStrong!; a review pass would not run the suite")
+fn ! testOwnRedToWriter root: String -> Bool
+  (let [(dir (storeOf root "ownRed" (list "O1")))
+        (ctx (ctxOf dir))
+        (u (pf/unitIn "O1" "true"))
+        (res (cd/admitResOf 1 (refusedOut) 9))
+        (_ (dirCreate (cd/runsDir dir)))
+        (_ (fileWrite (cd/admitLogPath dir "O1") (refusedOut)))
+        (rounds (fn [(k Int64)] -> String (let [(_ (cd/writeCUnit! dir (unitAt "O1" "admitting"))) (_ (cd/finish! ctx u (unitAt "O1" "admitting") res))] (stOf dir "O1"))))
+        (_ (rounds 1))
+        (_ (rounds 2))
+        (_ (rounds 3))
+        (blocked (rounds 4))
+        (offered (cd/offerStrong! ctx (fn [] -> (List (Pair String Int64)) (list (pair "strong" 5)))))
+        (after (optionOr (cuOf dir "O1") (unitAt "O1" "")))
+        (note (readOr (cd/admitRedPath dir "O1")))
+        (journal (readOr (cd/journalPath dir)))
+        (tos (pf/tosOf dir "O1"))]
+    (do (assert (= blocked "blocked") (str "the fourth own red blocks: " blocked))
+        (assert (= after.st "ready") (str "an own red goes to a writer fix round: " after.st))
+        (assert (= offered 0) (str "it is not offered to review: " (stringFromInt64 offered)))
+        (assert (and (= after.owed 1) (stringStartsWith? after.sig "admitRed: ") (stringContains? after.sig "a/tests/aTest.asl")) (str "carrying the failing suite as signature: " (cd/renderCUnit after)))
+        (assert (stringContains? note "ERR_ASSERT lib value is 3") (str "and the failing assert in the brief: " note))
+        (assert (stringContains? journal ":action fixRound :verdict refused :round 4 ") (str "journalled as fix round 4: " journal))
+        (refute (listContains? tos "awaitReview") (str "never through awaitReview: " (stringJoin tos ",")))
+        true))
+
 fn ! runTests -> Bool
   (let [(root (pf/scratch "admissionTest" "root"))
         (_ (pf/cleanup root))
-        (r (and (testRows) (and (testResOf) (and (testRefusedNeverMerges root) (and (testBaseRedAdmits root) (and (testConflictBack root) (and (testParallel root) (and (testResWith) (and (testCapAndDeadline root) (and (testSweep root) (testPreexisting root)))))))))))
+        (r (and (testRows) (and (testResOf) (and (testRefusedNeverMerges root) (and (testBaseRedAdmits root) (and (testConflictBack root) (and (testOwnRedToWriter root) (and (testParallel root) (and (testResWith) (and (testCapAndDeadline root) (and (testSweep root) (testPreexisting root))))))))))))
         (_ (pf/cleanup root))]
     r)
