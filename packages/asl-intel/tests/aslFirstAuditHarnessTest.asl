@@ -39,8 +39,8 @@ fn testAslFirstPackageStructure! -> Bool
       (assert (stringContains? complexitySrc "schema ModuleComplexity") "complexity.asl defines ModuleComplexity schema")
       (assert (stringContains? stubsSrc "schema StubFinding") "stubs.asl defines StubFinding schema")
       (assert (stringContains? stubsSrc "schema StubSummary") "stubs.asl defines StubSummary schema")
-      (assert (stringContains? traceSrc "schema FunctionHit") "trace.asl defines FunctionHit schema")
-      (assert (stringContains? traceSrc "schema TraceSummary") "trace.asl defines TraceSummary schema")
+      (assert (stringContains? traceSrc "ERR_CAPABILITY_ABSENT") "trace.asl answers the absent capability, no fabricated summary")
+      (refute (stringContains? traceSrc "schema FunctionHit") "trace.asl no longer fakes function hits")
       (refute (stringContains? deadcodeSrc "import sys") "deadcode.asl refutes foreign python imports")
       (refute (stringContains? vacuitySrc "import sys") "vacuity.asl refutes foreign python imports")
       (refute (stringContains? graphSrc "import sys") "graph.asl refutes foreign python imports")
@@ -168,15 +168,12 @@ fn testHotTracing! -> Bool
   (let [(resTrace (run/runOneLimited (run/job (list "./bin/asl" "trace" "--summary" "--target" "asl/packages/asl-intel/tests/intelTest.asl") "." (run/childEnv (list))) (run/limits 180 8)))
         (resAgentTrace (run/runOneLimited (run/job (list "./bin/asl" "(:intel :op \"trace\" :target \"asl/packages/asl-intel/tests/intelTest.asl\")") "." (run/childEnv (list))) (run/limits 180 8)))]
     (do
-      (assert (= resTrace.exit 0) "asl trace must exit 0")
-      (assert (stringContains? resTrace.out "ASL RUNTIME HOT-PATH EXECUTION TRACE") "Trace header verified")
-      (assert (stringContains? resTrace.out "Branch Coverage:") "Trace reports branch coverage")
-      (assert (stringContains? resTrace.out "Hot Functions Heatmap") "Trace reports hot functions heatmap")
-
-      (assert (= resAgentTrace.exit 0) "(:intel :op \"trace\") must exit 0")
-      (assert (stringContains? resAgentTrace.out ":traceSummary") "Agent trace returns :traceSummary")
-      (assert (stringContains? resAgentTrace.out ":branchCoveragePct") "Agent trace contains :branchCoveragePct")
-      (assert (stringContains? resAgentTrace.out ":hotFunctions") "Agent trace contains :hotFunctions")
+      (assert (!= resTrace.exit 0) "asl trace exits non-zero: the capability is absent")
+      (assert (stringContains? resTrace.out "ERR_CAPABILITY_ABSENT") "Trace answers ERR_CAPABILITY_ABSENT")
+      (refute (stringContains? resTrace.out "Branch Coverage:") "Trace prints no fabricated coverage")
+      (refute (stringContains? resTrace.out "Hot Functions Heatmap") "Trace prints no fabricated heatmap")
+      (assert (stringContains? resAgentTrace.out "ERR_CAPABILITY_ABSENT") "(:intel :op \"trace\") answers ERR_CAPABILITY_ABSENT")
+      (refute (stringContains? resAgentTrace.out ":traceSummary") "Agent trace returns no :traceSummary")
       true))
 
 fn ! runTests -> Bool

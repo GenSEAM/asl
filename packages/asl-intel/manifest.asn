@@ -20,6 +20,7 @@
    "asl-intel/graph"
    "asl-intel/complexity"
    "asl-intel/trace"
+   "asl-intel/cost"
    "asl-intel/sweep"
    "asl-intel/vitality"
    "asl-intel/fixture"

@@ -12,7 +12,8 @@
       (asl-intel/trace :a tr)
       (asl-intel/sweep :a sw)
       (asl-intel/vitality :a vt)
-      (asl-intel/lintOp :a lo)])
+      (asl-intel/lintOp :a lo)
+      (asl-intel/cost :a co)])
 
 (schema Opts
   (:f fmt String)
@@ -78,6 +79,8 @@ fn parseOpts sub: String args: (List String) o: Opts -> Opts
               (parseOpts sub rest (with o :modF a))
               (parseOpts sub rest (with o :symF a))))
           ((and (= sub "complexity") (not (stringStartsWith? a "-")))
+            (parseOpts sub rest (with o :target a :hasTarget true)))
+          ((and (= sub "cost") (not (stringStartsWith? a "-")))
             (parseOpts sub rest (with o :target a :hasTarget true)))
           ((and (= sub "lint") (not (stringStartsWith? a "-")))
             (parseOpts sub rest (with o :target a :hasTarget true)))
@@ -147,6 +150,7 @@ fn runIntel! ctx: h/Ctx args: (List String) -> h/Outcome
       ((= sub "trace") (let [(o (parseOpts sub rest (opts0 "summary")))] (tr/runTrace! ctx o.fmt o.target)))
       ((= sub "stubs") (let [(o (parseOpts sub rest (opts0 "asn")))] (st/runStubs! ctx o.fmt o.strict)))
       ((= sub "deadcode") (let [(o (parseOpts sub rest (opts0 "asn")))] (dc/runDeadcode! ctx o.fmt o.pkg)))
+      ((= sub "cost") (let [(o (parseOpts sub rest (opts0 "asn")))] (co/runCost! ctx o.fmt o.target)))
       ((= sub "lint") (let [(o (parseOpts sub rest (opts0 "asn")))] (lo/runLint! ctx o.fmt o.target)))
       (else (h/outcome "" (str "Unknown intel subcommand: " sub "\n") 1))))
 

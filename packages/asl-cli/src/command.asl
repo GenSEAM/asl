@@ -400,7 +400,7 @@ fn ! testFiles! args: (List String) acc: (List String) -> (Result (List String) 
 
 fn ! trace! ctx: sys/Context extra: (List String) code: Int64 -> Int64
   (let [(rc (intel! ctx (cons "trace" (cons "--summary" extra))))]
-    (if (!= rc 0) rc code))
+    code)
 
 fn ! changedTest! ctx: sys/Context args: (List String) -> Int64
   (let [(restArgs (filter (fn [(a String)] -> Bool (and (!= a "--changed") (!= a "--dry-run"))) (optionOr (listTail args) (list))))

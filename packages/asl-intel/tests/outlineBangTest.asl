@@ -62,7 +62,6 @@ fn ! testOpsAgree -> Bool
         (queryB (agreeOn! "query" (list "spaced")))
         (stubs (agreeOn! "stubs" (list "--asn")))
         (graph (agreeOn! "graph" (list "--json")))
-        (trace (agreeOn! "trace" (list "--target" "asl/packages/fx")))
         (vac (agreeOn! "vacuity" (list "--asn")))]
     (do (assert (stringContains? outline ":name \"!report\"") (str "outline: !report: " outline))
         (assert (stringContains? outline ":name \"spaced\"") (str "outline: spaced: " outline))
@@ -76,9 +75,6 @@ fn ! testOpsAgree -> Bool
         (assert (stringContains? graph "\"symbol\": \"spaced\"") (str "graph: spaced: " graph))
         (assert (stringContains? graph "\"symbol\": \"!report\",\n      \"kind\": \"fn\",\n      \"isPure\": true") "graph: a glued !report is a pure fn named !report")
         (assert (stringContains? graph "\"symbol\": \"spaced\",\n      \"kind\": \"fn\",\n      \"isPure\": false") "graph: the lone marker of fn ! spaced makes it impure")
-        (assert (stringContains? trace "fx/bang:!report [") (str "trace: !report: " trace))
-        (assert (stringContains? trace "fx/bang:spaced [") (str "trace: spaced: " trace))
-        (assert (not (stringContains? trace "fx/bang:! spaced")) "trace: no spaced marker in the name")
         (assert (stringContains? vac "runTests") (str "vacuity: runTests: " vac))
         (assert (not (stringContains? vac "! runTests")) "vacuity: no marker in the name")
         true))
