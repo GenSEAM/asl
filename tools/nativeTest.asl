@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [reusedExecuted! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -12,6 +12,7 @@
       (asl-target-llvm/sysRoute :a route)
       (asl-syntax/asl/paren :a paren)
       (asl-tools/fleet/run :a fr)
+      (tools/fleet/cache :a fc)
       (asl-cli/nativeCli :a ncli)
       (asl/packages/asl-cli/src/system :a sys)
       (asl/packages/asl-cli/src/asl1Cache :a cache)
@@ -928,7 +929,16 @@ fn ! manifestStamp prev: (Map String (List String)) p: String -> String
                ((none) (loggedDigest "manifestStamp" (resolveIn (toolRoot) p)))))]
     (str sha " " curSize " " curMtime))
 
+; (:m :ref NATIVE-DIGEST-STAMP-RED :do "a variant is built in a temp dir beside its siblings (publishVariant!), so the temp dir has no manifest of its own: the stamps a rebuild may reuse are its own manifest and then those of the variants of the same key dir, so an edit of one dependency re-digests that file only and not the untouched suite")
 fn ! manifestPrevStamps slot: String -> (Map String (List String))
+  (let [(parent (stringJoin (listReverse (optionOr (listTail (listReverse (stringSplit slot "/"))) (list))) "/"))]
+    (fold (fn [(acc (Map String (List String))) (n String)] -> (Map String (List String))
+            (let [(sib (manifestStampsAt (str parent "/" n)))]
+              (fold (fn [(m (Map String (List String))) (k String)] -> (Map String (List String)) (if (mapHas? m k) m (mapSet m k (optionOr (mapGet sib k) (list)))))
+                    acc (mapKeys sib))))
+          (manifestStampsAt slot) (variantNames parent)))
+
+fn ! manifestStampsAt slot: String -> (Map String (List String))
   (match (fileReadString (str slot "/manifest"))
     ((err _) (mapEmpty))
     ((ok text) (fold (fn [(m (Map String (List String))) (e (Option (List String)))] -> (Map String (List String))
@@ -2549,6 +2559,27 @@ fn ! variantNames keyDir: String -> (List String)
 fn ! variantLookup keyDir: String mode: String -> (Option Built)
   (fold (fn [(acc (Option Built)) (n String)] -> (Option Built) (match acc ((some _) acc) ((none) (lookup (str keyDir "/" n) mode))))
         (none) (variantNames keyDir))
+
+; (:m :ref TEST-VERDICT-REUSE :do "the verdict-cache key of a built suite: what its binary was compiled from (the manifest digests of the slot beside the binary, with the toolchain fingerprint), what it reads at run time by path (fc/closureDigest of the suite), and the toolchain half of fc/cacheKey; a suite whose compiled files or reached sources can start a process also carries the running CLI binary digest. Empty when the slot manifest is unreadable, so a run is never reused on a guess. A suite reading an input no source names (an environment value, a file named by data) is covered only as far as these digests reach")
+fn ! suiteVerdictKey! bin: String rel: String fp: String -> String
+  (let [(slot (stringJoin (listReverse (optionOr (listTail (listReverse (stringSplit bin "/"))) (list))) "/"))
+        (manifest (resultOr (fileReadString (str slot "/manifest")) ""))]
+    (if (stringEmpty? manifest) ""
+      (let [(files (map (fn [(p String)] -> String (resolveIn (toolRoot) p)) (manifestFiles manifest)))
+            (cli (fc/fileDigest (resultOr (procExePath) "")))
+            (src (str fp "\n" (closureDigestOf manifest) "\n" (fc/closureDigest (toolRoot) rel)))]
+        (fc/testKey src (fc/spawnSalt (cons (resolveIn (toolRoot) rel) files) cli)))))
+
+; (:m :ref TEST-VERDICT-REUSE :do "the executed count of a reusable pass under key in the fleet verdict cache (touching the entry), none when there is none or it is not green; the asl package layer reaches the cache only through here")
+fn ! reusedExecuted! key: String rel: String -> (Option Int64)
+  (optionMap (fn [(v fc/Verdict)] -> Int64 v.executed) (fc/reuseVerdictIn! (fc/cacheDir) key rel))
+
+; (:m :ref TEST-VERDICT-REUSE :do "records a green run of n executed assertions under key and prunes the dir at most once an hour; false when nothing was written")
+fn ! recordGreen! key: String n: Int64 -> Bool
+  (let [(dir (fc/cacheDir))
+        (wrote (fc/writeVerdictIn dir key (fc/Verdict :exit 0 :executed n :errors (list))))
+        (_ (fc/pruneBounded! dir (fc/storeCap) (fc/storeFloorNs) (fc/pruneIntervalNs) (nowNs)))]
+    wrote)
 
 fn ! closureDigestOf manifest: String -> String
   (bytesSha256 (stringToBytes (stringJoin (map (fn [(e (Option (List String)))] -> String (match e ((some fs) (str (optionOr (listGet fs 0) "") " " (optionOr (listGet fs 3) ""))) ((none) ""))) (manifestEntries manifest)) "\n")))

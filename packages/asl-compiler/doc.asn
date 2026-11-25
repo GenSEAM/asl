@@ -1,0 +1,8 @@
+(:doc :symbol "asl/packages/asl-compiler/src/compactRewrite.asl#" :text "Automated token shrinking AST rewriter pass for 1-to-2 token modular aliases")
+(:doc :symbol "asl/packages/asl-compiler/src/compactRewrite.asl#rewriteAstTokens" :text "Rewrites verbose AST symbol tokens according to compaction rules.")
+(:doc :symbol "asl/packages/asl-compiler/src/salsa.asl#" :text "Pure ASL Salsa-Style Demand-Driven Reactive Compiler with Red-Green Backdating and Generational Epoch Eviction")
+(:doc :symbol "asl/packages/asl-compiler/src/salsa.asl#makeQueryKey" :text "Constructs a Salsa database query key from symbol and kind.")
+(:doc :symbol "asl/packages/asl-compiler/src/salsa.asl#makeSalsaDatabase" :text "Initializes a Salsa incremental database with epoch retention limit.")
+(:doc :symbol "asl/packages/asl-compiler/src/salsa.asl#invalidateQuery" :text "Marks a query and all its transitive reverse dependencies as stale.")
+(:doc :symbol "asl/packages/asl-compiler/src/salsa.asl#evictStaleEpochs" :text "Evicts cached query results older than the epoch retention window.")
+(:doc :symbol "asl/packages/asl-compiler/src/salsa.asl#executeQuery" :text "Executes a query computation function and records results in the database.")

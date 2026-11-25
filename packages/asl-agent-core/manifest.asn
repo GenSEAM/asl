@@ -1,0 +1,31 @@
+(:package aslAgentCore
+ :version "0.1.0"
+ :entry "src/core.asl"
+ :description "Autonomous AgentSlang execution core, onion middleware pipeline and state machine"
+ :aslFirst true
+ :modules [
+   "aslAgentCore/clarify"
+   "aslAgentCore/compose"
+   "aslAgentCore/core"
+   "aslAgentCore/dag"
+   "aslAgentCore/dagMerge"
+   "aslAgentCore/dispatch"
+   "aslAgentCore/fsm"
+   "aslAgentCore/onion"
+   "aslAgentCore/premise"
+   "aslAgentCore/promptTree"
+   "aslAgentCore/promptpool"
+   "aslAgentCore/protocol"
+   "aslAgentCore/scheduler"
+   "aslAgentCore/statemachine"
+   "aslAgentCore/taskstore"
+   "aslAgentCore/tasktypes"
+   "aslAgentCore/threads"
+   "aslAgentCore/types"
+   "aslAgentCore/promptAudit"
+   "aslAgentCore/fiberPool"
+   "aslAgentCore/fastKnowledgeCache"
+   "aslAgentCore/workerSupervisor"
+   "aslAgentCore/omniDaemon"
+ ]
+ :dependencies ["asl-text"])

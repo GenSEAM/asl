@@ -1,0 +1,1 @@
+(:doc :symbol "asl/packages/asl-cli/src/system.asl#" :text "process and file helpers of the asl command: the workspace context bin/asl passes, argv exec and spawn with relayed output, command lookup as bash find_cmd and command -v do")
