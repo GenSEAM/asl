@@ -1,9 +1,41 @@
 (module asl-target-llvm/rtValue
-  :x [rtValueLlvm rtValueDecls rtValueDefines? rtValueDefinedNames rtValueExportRoots valueShimNames shimHeaders]
+  :x [rtValueLlvm rtValueDecls rtValueDefines? rtValueDefinedNames rtValueExportRoots valueShimNames shimHeaders wellKnownId]
   :i [])
 
 fn valText sym: String text: String -> String
   (str sym " = private unnamed_addr constant [" (+ (stringLength text) 1) " x i8] c\"" text "\\00\"")
+
+; (:m :ref CTOR-TAG-CONST :do "the symbol table seeds these names first, in this order, the first time it is sized, so each has its index as id in every program and object built by one compiler; the keyword names lead in asl_rt_init order, then the prelude variants, so a match on a prelude enum compares against a constant")
+fn wellKnownNames -> (List String)
+  (list "some" "none" "ok" "err" "partial"
+        "pair" "notFound" "permissionDenied" "alreadyExists" "invalidPath" "interrupted" "other"
+        "preludeMapOf" "preludeLeaf" "preludeNode" "preludeHashOf")
+
+fn wellKnownAt names: (List String) name: String i: Int64 -> (Option Int64)
+  (match (listHead names)
+    ((none) (none))
+    ((some n) (if (= n name) (some i) (wellKnownAt (listDrop names 1) name (+ i 1)))))
+
+fn wellKnownId name: String -> (Option Int64)
+  (wellKnownAt (wellKnownNames) name 0)
+
+fn seedFunction -> (List String)
+  (let [(names (wellKnownNames))
+        (n (listLength names))]
+    (listAppend
+      (listAppend (list "define internal void @valrt.seed() {" "entry:" "  br label %s0")
+                  (listFlatMap (fn [(i Int64)] -> (List String)
+                                 (let [(name (optionOr (listGet names i) ""))]
+                                   (list (str "s" i ":")
+                                         (str "  %id" i " = call i32 @valrt.find(ptr @.valrt.wk." i ", i64 " (stringLength name) ")")
+                                         (str "  %at" i " = icmp eq i32 %id" i ", " i)
+                                         (str "  br i1 %at" i ", label %s" (+ i 1) ", label %bad"))))
+                               (range 0 n)))
+      (list (str "s" n ":") "  ret void" "bad:" "  call void @exit(i32 70)" "  unreachable" "}")))
+
+fn wellKnownConstants -> (List String)
+  (let [(names (wellKnownNames))]
+    (map (fn [(i Int64)] -> String (valText (str "@.valrt.wk." i) (optionOr (listGet names i) ""))) (range 0 (listLength names))))
 
 fn kwSymbols -> (List String)
   (list "@KW_SOME" "@KW_NONE" "@KW_OK" "@KW_ERR" "@KW_PARTIAL")
@@ -172,6 +204,9 @@ fn findFunction -> (List String)
         "  %doubled = shl i64 %capacity, 1"
         "  %bigger = select i1 %empty, i64 1024, i64 %doubled"
         "  call void @valrt.grow(i64 %bigger)"
+        "  br i1 %empty, label %seed, label %ready"
+        "seed:"
+        "  call void @valrt.seed()"
         "  br label %ready"
         "ready:"
         "  %slots = load ptr, ptr @valrt.slots"
@@ -411,11 +446,11 @@ fn kwGlobals -> (List String)
   (map (fn [(k String)] -> String (str k " = weak global i32 0")) (kwSymbols))
 
 fn rtValueLlvm -> (List String)
-  (listAppend (listAppend (listAppend (storage) (constants)) (kwGlobals))
+  (listAppend (listAppend (listAppend (storage) (listAppend (constants) (wellKnownConstants))) (kwGlobals))
     (listAppend
       (fold (fn [(acc (List String)) (f (List String))] -> (List String) (listAppend acc (listAppend f (list ""))))
             (list)
-            (list (hashFunction) (placeFunction) (growFunction) (addFunction) (findFunction) (internFunction)
+            (list (hashFunction) (placeFunction) (growFunction) (addFunction) (findFunction) (seedFunction) (internFunction)
                   (symNameFunction) (raiseStateFunctions) (strFunction) (argsFunction)))
       (shimFunctions)))
 

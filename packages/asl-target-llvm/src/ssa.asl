@@ -1009,19 +1009,27 @@ fn emitSchemaIdInit schema: String fields: (List String) keys: String desc: Stri
                           (range 0 n)) "")
          "  store i1 true, ptr " (schemaIdReadySym schema) "\n  ret void\n}\n"))
 
+; (:m :ref CTOR-TAG-CONST :do "a variant the symbol table seeds (valrt wellKnownId) has its seeded index as a constant id; any other is interned once behind its ready flag")
+fn ctorIdLoad p: String lbl: String variant: String -> String
+  (match (valrt/wellKnownId variant)
+    ((some id) (str "  br label %" lbl ".alloc\n"
+                    lbl ".alloc:\n"
+                    "  " p ".ctor = add i32 0, " id "\n"))
+    ((none) (str "  " p ".ready = load i1, ptr " (ctorIdReadySym variant) "\n"
+                 "  br i1 " p ".ready, label %" lbl ".alloc, label %" lbl ".resolve\n"
+                 lbl ".resolve:\n"
+                 "  call void " (ctorIdInitSym variant) "()\n"
+                 "  br label %" lbl ".alloc\n"
+                 lbl ".alloc:\n"
+                 "  " p ".ctor = load i32, ptr " (ctorIdSym variant) "\n")))
+
 fn emitCtorAlloc labelPrefix: String variant: String fieldVals: (List String) -> String
   (let [(p (str "%" labelPrefix)) (lbl labelPrefix) (n (listLength fieldVals)) (bytes (+ 16 (* n 16)))
         (stores (stringJoin (map (fn [(i Int64)] -> String
                                     (str "  " p ".f" i "p = getelementptr inbounds i8, ptr " p ".objp, i64 " (+ 16 (* i 16)) "\n"
                                          "  store %Val " (optionOr (listGet fieldVals i) "") ", ptr " p ".f" i "p\n"))
                                   (range 0 n)) ""))]
-    (str "  " p ".ready = load i1, ptr " (ctorIdReadySym variant) "\n"
-         "  br i1 " p ".ready, label %" lbl ".alloc, label %" lbl ".resolve\n"
-         lbl ".resolve:\n"
-         "  call void " (ctorIdInitSym variant) "()\n"
-         "  br label %" lbl ".alloc\n"
-         lbl ".alloc:\n"
-         "  " p ".ctor = load i32, ptr " (ctorIdSym variant) "\n"
+    (str (ctorIdLoad p lbl variant)
          "  " p ".objp = " (gc/fastAllocCall 3 bytes) "\n"
          "  " p ".ctorp = getelementptr inbounds i8, ptr " p ".objp, i64 8\n"
          "  store i32 " p ".ctor, ptr " p ".ctorp\n"
@@ -2075,11 +2083,16 @@ fn patternArityCheck env: FnEnv p: String blk: String typeName: String armed: (L
 fn variantTagLookup env: FnEnv from: String s: String typeName: String armed: (List String) -> String
   (let [(p (str "%" (label from)))
         (blk (label from))
-        (n (listLength (typeVariants env.mod typeName)))
+        (names (typeVariants env.mod typeName))
+        (n (listLength names))
+        (known (map (fn [(v String)] -> (Option Int64) (valrt/wellKnownId v)) names))
+        (allKnown (listAll? (fn [(o (Option Int64))] -> Bool (some? o)) known))
         (scan (stringJoin (map (fn [(k Int64)] -> String
-                                 (str "  " p ".idp" k " = getelementptr inbounds [" n " x i32], ptr " (variantIdsSym typeName) ", i64 0, i64 " k "\n"
-                                      "  " p ".id" k " = load i32, ptr " p ".idp" k "\n"
-                                      "  " p ".eq" k " = icmp eq i32 " p ".ctor, " p ".id" k "\n"))
+                                 (match (optionOr (listGet known k) (none))
+                                   ((some id) (str "  " p ".eq" k " = icmp eq i32 " p ".ctor, " id "\n"))
+                                   ((none) (str "  " p ".idp" k " = getelementptr inbounds [" n " x i32], ptr " (variantIdsSym typeName) ", i64 0, i64 " k "\n"
+                                                "  " p ".id" k " = load i32, ptr " p ".idp" k "\n"
+                                                "  " p ".eq" k " = icmp eq i32 " p ".ctor, " p ".id" k "\n"))))
                                (range 0 n)) ""))
         (sels (if (= n 0)
                 (str "  " p ".tag = add i64 0, -1\n")
@@ -2094,11 +2107,13 @@ fn variantTagLookup env: FnEnv from: String s: String typeName: String armed: (L
          (valObj p s)
          "  " p ".ctorp = getelementptr inbounds i8, ptr " p ".obj, i64 8\n"
          "  " p ".ctor = load i32, ptr " p ".ctorp\n"
-         "  " p ".ready = load i1, ptr " (variantIdsReadySym typeName) "\n"
-         "  br i1 " p ".ready, label " p ".scan, label " p ".resolve\n"
-         blk ".resolve:\n"
-         "  call void " (variantIdsInitSym typeName) "()\n"
-         "  br label " p ".scan\n"
+         (if allKnown
+           (str "  br label " p ".scan\n")
+           (str "  " p ".ready = load i1, ptr " (variantIdsReadySym typeName) "\n"
+                "  br i1 " p ".ready, label " p ".scan, label " p ".resolve\n"
+                blk ".resolve:\n"
+                "  call void " (variantIdsInitSym typeName) "()\n"
+                "  br label " p ".scan\n"))
          blk ".scan:\n"
          scan sels
          "  " p ".found = icmp sge i64 " p ".tag, 0\n"

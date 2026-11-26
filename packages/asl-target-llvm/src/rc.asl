@@ -259,6 +259,17 @@ fn rawNames f: ty/SsaFunction instrs: (List ty/SsaInstr) -> (Map String Bool)
 fn rawBox? raws: (Map String Bool) ins: ty/SsaInstr -> Bool
   (match ins.op ((ty/opBox v) (mapHas? raws v)) (_ false))
 
+; (:m :ref CTOR-TAG-CONST :do "a part read from a borrowed parameter that leaves only by a return or a join edge (a tree get handing out the value of the node it found) stays anchored: it is duplicated on the edge or return that hands it out, not at its read, so the arms that do not return it touch no count")
+fn lentReturns ctx: Ctx defs: (Map String ty/SsaOp) immortal: (Map String Bool) borrowed: (Map String Bool) derived: (Map String Bool) tailArgs: (Map String Bool) kinds: (Map String String) flow: Flow sources: (List String) -> (Map String Bool)
+  (if (mapHas? flow.keys "$ret")
+    (mapEmpty)
+    (let [(extra (setOf (filter (fn [(n String)] -> Bool (and (not (mapHas? immortal n)) (and (not (mapHas? derived n)) (and (not (mapHas? tailArgs n)) (= (optionOr (mapGet kinds n) "") "source"))))) sources)))
+          (all (union derived extra))
+          (lent (fn [(n String)] -> Bool
+                  (let [(a (match (mapGet defs n) ((some op) (let [(b (sourceBase ctx op))] (if (= b "") "" (anchorOf ctx defs all immortal b 64)))) ((none) "")))]
+                    (and (!= a "") (mapHas? borrowed a)))))]
+      (setOf (filter lent (mapKeys extra)))))
+
 fn functionFacts ctx: Ctx f: ty/SsaFunction -> Facts
   (let [(instrs (functionInstrs f))
         (heap (heapNames f))
@@ -278,7 +289,8 @@ fn functionFacts ctx: Ctx f: ty/SsaFunction -> Facts
         (termConsumed (setOf (listFlatMap (fn [(b ty/SsaBlock)] -> (List String) (map (fn [(u Use)] -> String u.name) (filter (fn [(u Use)] -> Bool (= u.kind "consume")) (termUses probe b.term)))) f.blocks)))
         (tailArgs (setOf (listFlatMap (fn [(c (Pair String (List String)))] -> (List String) (pairSecond c)) (tailCalls f))))
         (sinkable (fn [(n String)] -> Bool (and (not (mapHas? termConsumed n)) (not (mapHas? tailArgs n)))))
-        (derived (setOf (filter (fn [(n String)] -> Bool (and (not (mapHas? immortal n)) (and (or (borrowOnly n) (sinkable n)) (= (optionOr (mapGet kinds n) "") "source")))) sources)))
+        (derived0 (setOf (filter (fn [(n String)] -> Bool (and (not (mapHas? immortal n)) (and (or (borrowOnly n) (sinkable n)) (= (optionOr (mapGet kinds n) "") "source")))) sources)))
+        (derived (union derived0 (lentReturns ctx defs immortal borrowed derived0 tailArgs kinds flow sources)))
         (anchors (fold (fn [(acc (Map String String)) (n String)] -> (Map String String)
                          (mapSet acc n (match (mapGet defs n) ((some op) (let [(b (sourceBase ctx op))] (if (= b "") "" (anchorOf ctx defs derived immortal b 64)))) ((none) ""))))
                        (mapEmpty) (mapKeys derived)))
@@ -729,7 +741,7 @@ fn edgeCalls facts: Facts liveIn: (Map String (Map String Bool)) atTerm: (Map St
                                     (cond
                                       ((flowEdge? facts e.target j) acc)
                                       ((not (tracked? facts a))
-                                        (if (mapHas? facts.borrowed a) (pair (pairFirst acc) (listAppend (pairSecond acc) (list (pair (dupName) a)))) acc))
+                                        (if (or (mapHas? facts.borrowed a) (lentPart? facts a)) (pair (pairFirst acc) (listAppend (pairSecond acc) (list (pair (dupName) a)))) acc))
                                       ((or (mapHas? target a) (mapHas? (pairFirst acc) a))
                                         (pair (mapSet (pairFirst acc) a true) (listAppend (pairSecond acc) (list (pair (dupName) a)))))
                                       (else (pair (mapSet (pairFirst acc) a true) (pairSecond acc))))))
@@ -775,8 +787,11 @@ fn placeEdges facts: Facts liveIn: (Map String (Map String Bool)) byLabel: (Map 
 fn jumpDups facts: Facts liveIn: (Map String (Map String Bool)) t: ty/SsaTerm -> (List (Pair String String))
   (match t
     ((ty/termJump e) (edgeCalls facts liveIn (mapEmpty) e))
-    ((ty/termReturn v) (if (and (mapHas? facts.borrowed v) (not (mapHas? facts.flow "$ret"))) (list (pair (dupName) v)) (list)))
+    ((ty/termReturn v) (if (and (or (mapHas? facts.borrowed v) (lentPart? facts v)) (not (mapHas? facts.flow "$ret"))) (list (pair (dupName) v)) (list)))
     (_ (list)))
+
+fn lentPart? facts: Facts v: String -> Bool
+  (and (mapHas? facts.anchors v) (and (not (mapHas? facts.immortal v)) (mapHas? facts.borrowed (optionOr (mapGet facts.anchors v) ""))))
 
 fn tailClosureDest b: ty/SsaBlock -> String
   (match b.term
