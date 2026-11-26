@@ -118,14 +118,49 @@ fn helperDefinitions -> (List (Pair String String))
 fn allocDecl -> String
   "declare ptr @asl_alloc(i32, i64)"
 
-fn finishLines lines: (List String) -> (Result (List String) String)
-  (let [(missing (filter (fn [(d (Pair String String))] -> Bool (!= (listLength (filter (fn [(l String)] -> Bool (= l (pairFirst d))) lines)) 1)) (helperDefinitions)))]
-    (if (not (listEmpty? missing))
-      (err (str "the emitted text does not declare exactly once: " (stringJoin (map (fn [(d (Pair String String))] -> String (pairFirst d)) missing) "; ")))
-      (let [(replaced (map (fn [(l String)] -> String
-                             (fold (fn [(acc String) (d (Pair String String))] -> String (if (= l (pairFirst d)) (pairSecond d) acc)) l (helperDefinitions)))
-                           lines))]
-        (ok (if (listContains? lines (allocDecl)) replaced (listAppend replaced (list (allocDecl))))))))
+; (:m :ref FINISHTEXT-ONEPASS :do "one split on the declare anchor (thousands of pieces) replaces the split into millions of lines, the per-helper filters and the rejoin")
+fn pieceLine piece: String -> String
+  (str "declare " (match (stringIndexOf piece "\n") ((some i) (optionOr (stringSlice piece 0 i) piece)) ((none) piece)))
+
+fn pieceTail piece: String -> String
+  (match (stringIndexOf piece "\n") ((some i) (optionOr (stringSlice piece i (stringLength piece)) "")) ((none) ""))
+
+fn lineExists text: String line: String -> Bool
+  (or (stringContains? text (str "\n" line "\n")) (= text line) (stringStartsWith? text (str line "\n")) (stringEndsWith? text (str "\n" line)))
+
+fn declaredOnce lines: (List String) helpers: (List (Pair String String)) -> (List String)
+  (map (fn [(d (Pair String String))] -> String (pairFirst d))
+       (filter (fn [(d (Pair String String))] -> Bool (!= (listLength (filter (fn [(l String)] -> Bool (= l (pairFirst d))) lines)) 1)) helpers))
+
+fn bodyOf line: String helpers: (List (Pair String String)) -> (Option String)
+  (fold (fn [(acc (Option String)) (d (Pair String String))] -> (Option String) (if (= line (pairFirst d)) (some (pairSecond d)) acc)) (none) helpers)
+
+fn spliceDeclares pieces: (List String) lines: (List String) helpers: (List (Pair String String)) -> String
+  (stringJoin (listAppend (list (optionOr (listHead pieces) ""))
+                          (listFlatMap (fn [(p String)] -> (List String)
+                                     (match (bodyOf (pieceLine p) helpers)
+                                       ((some body) (list "\n" body (pieceTail p)))
+                                       ((none) (list "\ndeclare " p))))
+                                   (listDrop pieces 1)))
+              "")
+
+fn finishDeclares text: String helpers: (List (Pair String String)) extras: (List String) check: (Fn String -> Bool) -> (Result String String)
+  (let [(lead (stringStartsWith? text "declare "))
+        (pieces (stringSplit (if lead (str "\n" text) text) "\ndeclare "))
+        (lines (map pieceLine (listDrop pieces 1)))
+        (missing (declaredOnce lines helpers))]
+    (cond
+      ((not (listEmpty? missing))
+        (err (str "the emitted text does not declare exactly once: " (stringJoin missing "; "))))
+      ((not (check text))
+        (err "the emitted text does not define rterr.raise, which aslArrRaise calls"))
+      (else
+        (let [(spliced (spliceDeclares pieces lines helpers))
+              (out (if lead (optionOr (stringSlice spliced 1 (stringLength spliced)) spliced) spliced))]
+          (ok (fold (fn [(acc String) (d String)] -> String (if (listContains? lines d) acc (str acc "\n" d))) out extras))))))
+
+fn finishLines text: String -> (Result String String)
+  (finishDeclares text (helperDefinitions) (list (allocDecl)) (fn [(t String)] -> Bool true))
 
 fn routedNames? internal: (List String) -> Bool
   (listAny? (fn [(n String)] -> Bool (stringStartsWith? n "asl-target-llvm/parallel.")) internal)
@@ -136,6 +171,6 @@ fn finishText routed: Bool res: (Result String (List ty/IrDiag)) -> (Result Stri
     ((ok text)
       (if (not routed)
         (ok text)
-        (match (finishLines (stringSplit text "\n"))
+        (match (finishLines text)
           ((err e) (err (list (diag "ERR_LLVM_PARROUTE_TEXT" e "asl-target-llvm/parRoute"))))
-          ((ok lines) (ok (stringJoin lines "\n")))))))
+          ((ok out) (ok out))))))
