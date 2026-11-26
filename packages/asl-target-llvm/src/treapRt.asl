@@ -17,10 +17,17 @@ fn refSym name: String -> String
   (str "@prelude$2E" name "$ref")
 
 fn names -> (List String)
-  (list "preludeTreeInsert" "preludeTreeReplace" "preludeTreeRemove" "preludeTreeMerge")
+  (list "preludeTreeInsert" "preludeTreeReplace" "preludeTreeRemove" "preludeTreeMerge" "mapSet" "mapRemove")
 
 fn arityOf name: String -> Int64
-  (if (or (= name "preludeTreeMerge") (= name "preludeTreeRemove")) 2 3)
+  (if (or (= name "preludeTreeMerge") (or (= name "preludeTreeRemove") (= name "mapRemove"))) 2 3)
+
+; (:m :ref MAPSET-ONE-WALK :do "a map front calls the tree fronts it needs by name, so it is spliced only when they are spliced too: mapSet needs insert and replace, mapRemove needs remove, whose front calls merge")
+fn needs name: String -> (List String)
+  (cond
+    ((= name "mapSet") (list "preludeTreeInsert" "preludeTreeReplace"))
+    ((= name "mapRemove") (list "preludeTreeRemove" "preludeTreeMerge"))
+    (else (list)))
 
 ; (:m :ref MAPREUSE :do "every parameter of a front is owned: a unique node is changed only when the callee holds the only reference, and a key or value it stores or passes on is consumed, as the reference bodies consume them")
 fn ownedFlags name: String flags: (List Bool) -> (List Bool)
@@ -66,6 +73,10 @@ fn slow name: String -> (List String)
 
 ; (:m :ref MAPREUSE :do "p.o is the node of Val v (a ctor of five fields), branching to yes, else (a leaf or any other value) to no; p.u is set when its count is 0, so the caller holds the only reference; under ASan the header read is checked live")
 fn nodeOf p: String v: String yes: String no: String -> (List String)
+  (nodeOfN p v 5 yes no)
+
+; (:m :ref MAPSET-ONE-WALK :do "nodeOf for a ctor of nb fields: the Map record preludeMapOf has two (size, root)")
+fn nodeOfN p: String v: String nb: Int64 yes: String no: String -> (List String)
   (list (str "  " p ".t0 = extractvalue %Val " v ", 0")
         (str "  " p ".t = and i64 " p ".t0, 4294967295")
         (str "  " p ".isC = icmp eq i64 " p ".t, 8")
@@ -83,7 +94,7 @@ fn nodeOf p: String v: String yes: String no: String -> (List String)
         (str "  " p ".u = icmp eq i64 " p ".c8, 0")
         (str "  " p ".nbp = getelementptr inbounds i8, ptr " p ".o, i64 12")
         (str "  " p ".nb = load i32, ptr " p ".nbp")
-        (str "  " p ".isN = icmp eq i32 " p ".nb, 5")
+        (str "  " p ".isN = icmp eq i32 " p ".nb, " nb)
         (str "  br i1 " p ".isN, label %" yes ", label %" no))
 
 fn slotAt d: String o: String i: Int64 -> String
@@ -115,11 +126,15 @@ fn header3 -> (List String)
 
 ; (:m :ref MAPREUSE :do "insert into a unique node: the child on the key's side is inserted into (owned, so its slot is overwritten after), then stored back, or rotated above the node in place when its rank is above: for the left side the reference builds (preludeNode ck cv cr cl (preludeNode nk nv r cg g)), so the node takes the child's slot 4 and the child's slot 4 takes the node; the right side mirrors it through slot 3; the child is the result of an insert, a node the reference built fresh or a unique one this front changed, so its count is 0 and a shared child traps (no program reaches it)")
 fn side s: String slot: String at: Int64 -> (List String)
+  (sideWith s slot at (self "preludeTreeInsert" (list (str "%" s "v") "%treapArg1" "%treapArg2")))
+
+; (:m :ref MAPSET-ONE-WALK :do "side with the recursive call given: the upsert recurses into treapRt.set; a replace below leaves the child's rank and key, so its rotation test stays false and only a fresh insert rotates")
+fn sideWith s: String slot: String at: Int64 call: String -> (List String)
   (let [(c (str "%" s "2"))]
     (listAppend
       (list (str s ":")
             (str "  %" s "v = load %Val, ptr " slot)
-            (str "  " c " = " (self "preludeTreeInsert" (list (str "%" s "v") "%treapArg1" "%treapArg2")))
+            (str "  " c " = " call)
             (str "  %" s ".cw = extractvalue %Val " c ", 1")
             (str "  %" s ".o = inttoptr i64 %" s ".cw to ptr"))
       (listAppend (rankOf (str "%" s ".cr") (str "%" s ".o"))
@@ -234,8 +249,54 @@ fn mergeBody -> (List String)
                             "  ret %Val %treapArg1")
                       (slow "preludeTreeMerge")))))))))))
 
+; (:m :ref MAPSET-ONE-WALK :do "mapSet on a unique Map record: one descent of treapRt.set inserts or replaces in the root slot, and the size grows by what set wrote to the out slot; a shared or stuck record goes to the reference (mapHas? then the copying replace or insert), so a map with a second reference keeps its contents")
+fn mapSetBody -> (List String)
+  (listAppend (list "  %grew = alloca i64")
+    (listAppend (nodeOfN "%m" "%treapArg0" 2 "mNode" "slow")
+      (listAppend
+        (list "mNode:" "  br i1 %m.u, label %own, label %slow" "own:" (inPlaceMarker)
+              (slotAt "%tp" "%m.o" 1)
+              "  %t = load %Val, ptr %tp"
+              "  %t2 = call fastcc %Val @treapRt.set(%Val %t, %Val %treapArg1, %Val %treapArg2, ptr %grew)"
+              "  store %Val %t2, ptr %tp"
+              (slotAt "%np" "%m.o" 0)
+              "  %nv = load %Val, ptr %np"
+              "  %n = extractvalue %Val %nv, 1"
+              "  %g = load i64, ptr %grew"
+              "  %n2 = add i64 %n, %g"
+              "  %nv2 = insertvalue %Val %nv, i64 %n2, 1"
+              "  store %Val %nv2, ptr %np"
+              "  ret %Val %treapArg0")
+        (slow "mapSet"))))
+
+; (:m :ref MAPSET-ONE-WALK :do "mapRemove on a unique Map record: a borrowed native walk finds the key; a miss drops the key and returns the map as the reference does, a hit removes through the remove front in the root slot and shrinks the size; a shared or stuck record goes to the reference")
+fn mapRemoveBody -> (List String)
+  (listAppend (nodeOfN "%m" "%treapArg0" 2 "mNode" "slow")
+    (listAppend
+      (list "mNode:" "  br i1 %m.u, label %own, label %slow" "own:" (inPlaceMarker)
+            (slotAt "%tp" "%m.o" 1)
+            "  %t = load %Val, ptr %tp"
+            "  %has = call i1 @treapRt.has(%Val %t, %Val %treapArg1)"
+            "  br i1 %has, label %hit, label %miss"
+            "miss:"
+            "  %dk = call tailcc i64 @aslRcDrop(%Val %treapArg1)"
+            "  ret %Val %treapArg0"
+            "hit:"
+            (str "  %t2 = " (self "preludeTreeRemove" (list "%t" "%treapArg1")))
+            "  store %Val %t2, ptr %tp"
+            (slotAt "%np" "%m.o" 0)
+            "  %nv = load %Val, ptr %np"
+            "  %n = extractvalue %Val %nv, 1"
+            "  %n2 = sub i64 %n, 1"
+            "  %nv2 = insertvalue %Val %nv, i64 %n2, 1"
+            "  store %Val %nv2, ptr %np"
+            "  ret %Val %treapArg0")
+      (slow "mapRemove")))
+
 fn bodyFor name: String -> (List String)
   (cond
+    ((= name "mapSet") (mapSetBody))
+    ((= name "mapRemove") (mapRemoveBody))
     ((= name "preludeTreeInsert") (insertBody))
     ((= name "preludeTreeReplace") (replaceBody))
     ((= name "preludeTreeRemove") (removeBody))
@@ -267,18 +328,144 @@ fn cmpText -> String
                "  ret i64 %cr"
                "}"))
 
+; (:m :ref MAPSET-ONE-WALK :do "membership on a borrowed tree as a loop: no count changes, no Option, the key compared by treapRt.cmp")
+fn hasText -> String
+  (lines (listAppend (list "define internal i1 @treapRt.has(%Val %h0, %Val %hk) {"
+                           "entry:"
+                           "  br label %loop"
+                           "loop:"
+                           "  %h = phi %Val [ %h0, %entry ], [ %hl, %goL ], [ %hg, %goG ]")
+           (listAppend (nodeOf "%c" "%h" "hNode" "hMiss")
+             (listAppend (list "hNode:")
+               (listAppend (field "%ck" "%c.o" 0)
+                 (list "  %hc = call i64 @treapRt.cmp(%Val %hk, %Val %ck)"
+                       "  switch i64 %hc, label %goG [ i64 0, label %hHit i64 -1, label %goL ]"
+                       "goL:"
+                       (slotAt "%hlp" "%c.o" 3)
+                       "  %hl = load %Val, ptr %hlp"
+                       "  br label %loop"
+                       "goG:"
+                       (slotAt "%hgp" "%c.o" 4)
+                       "  %hg = load %Val, ptr %hgp"
+                       "  br label %loop"
+                       "hHit:"
+                       "  ret i1 true"
+                       "hMiss:"
+                       "  ret i1 false"
+                       "}"))))))
+
+; (:m :ref MAPSET-ONE-WALK :do "insert-or-replace in one descent, grew through an out slot (an i64 the map front allocates on its stack: no Val, no allocation, the tree result stays one register pair): a unique node holding the key takes the new key and value as the replace front does and writes 0; a unique node above recurses into its key's side and rotates like the insert front; a leaf writes 1 and goes to the insert front, which builds the node with preludeRank; a shared or stuck node is walked once by treapRt.has, then copied by the replace (0) or insert (1) reference through their fronts")
+fn setText -> String
+  (lines (listAppend (list "define internal fastcc %Val @treapRt.set(%Val %treapArg0, %Val %treapArg1, %Val %treapArg2, ptr %grew) {" "entry:")
+           (listAppend (nodeOf "%t" "%treapArg0" "node" "leaf")
+             (listAppend (list "node:" "  br i1 %t.u, label %own, label %shared" "own:")
+               (listAppend (field "%nk" "%t.o" 0)
+                 (listAppend (list "  %cmp = call i64 @treapRt.cmp(%Val %treapArg1, %Val %nk)" (slotAt "%lp" "%t.o" 3) (slotAt "%gp" "%t.o" 4))
+                   (listAppend (rankOf "%r" "%t.o")
+                     (listAppend
+                       (list "  switch i64 %cmp, label %right [ i64 0, label %here i64 -1, label %left ]"
+                             "here:"
+                             "  store i64 0, ptr %grew"
+                             "  store %Val %treapArg1, ptr %nkp")
+                       (listAppend (field "%nv" "%t.o" 1)
+                         (listAppend
+                           (list "  store %Val %treapArg2, ptr %nvp"
+                                 "  %dk = call tailcc i64 @aslRcDrop(%Val %nk)"
+                                 "  %dv = call tailcc i64 @aslRcDrop(%Val %nv)"
+                                 "  ret %Val %treapArg0")
+                           (listAppend (sideWith "left" "%lp" 4 "call fastcc %Val @treapRt.set(%Val %leftv, %Val %treapArg1, %Val %treapArg2, ptr %grew)")
+                             (listAppend (sideWith "right" "%gp" 3 "call fastcc %Val @treapRt.set(%Val %rightv, %Val %treapArg1, %Val %treapArg2, ptr %grew)")
+                               (list "leaf:"
+                                     "  store i64 1, ptr %grew"
+                                     (str "  %ins = " (self "preludeTreeInsert" (list "%treapArg0" "%treapArg1" "%treapArg2")))
+                                     "  ret %Val %ins"
+                                     "shared:"
+                                     "  %has = call i1 @treapRt.has(%Val %treapArg0, %Val %treapArg1)"
+                                     "  br i1 %has, label %sharedRep, label %leaf"
+                                     "sharedRep:"
+                                     "  store i64 0, ptr %grew"
+                                     (str "  %rep = " (self "preludeTreeReplace" (list "%treapArg0" "%treapArg1" "%treapArg2")))
+                                     "  ret %Val %rep"
+                                     "}")))))))))))))
+
+; (:m :ref NATIVE-RANK :do "preludeRank formats the key as text and hashes its bytes in ASL, the costliest step of every insert; the front ranks an Int by a 64-bit mix of its bits and a String by FNV-1a over its bytes with a final mix, both masked to 62 bits, and sends any other key to the reference; a program gets the front for every call, so a key's rank is the same at every insert and one key set still has one shape; the rank values differ from the reference's, which only the tree shape can see, and the key order of every walk is unchanged")
+fn rankName -> String "preludeRank"
+
+fn rankShapeOk? header: String -> Bool
+  (let [(inside (beforeFirst (afterFirst header (mangled (rankName))) ")"))]
+    (and (stringContains? header (str "tailcc i64 " (mangled (rankName))))
+         (and (stringStartsWith? inside "%Val ") (not (stringContains? inside ",")))))
+
+; (:m :ref NATIVE-RANK :do "the compiled preludeRank owns its key (callers dup it first), so both native paths drop it, as the reference drops the list cell that holds it")
+fn rankBody -> (List String)
+  (list "  %tagw = extractvalue %Val %rankArg0, 0"
+        "  %tag = trunc i64 %tagw to i32"
+        "  %isStr = icmp eq i32 %tag, 5"
+        "  br i1 %isStr, label %str, label %chkInt"
+        "chkInt:"
+        "  %isInt = icmp eq i32 %tag, 2"
+        "  br i1 %isInt, label %int, label %slow"
+        "int:"
+        "  %x = extractvalue %Val %rankArg0, 1"
+        "  %m1 = mul i64 %x, -7046029254386353131"
+        "  %s1 = lshr i64 %m1, 29"
+        "  %x1 = xor i64 %m1, %s1"
+        "  %m2 = mul i64 %x1, -4658895280553007687"
+        "  %s2 = lshr i64 %m2, 32"
+        "  %x2 = xor i64 %m2, %s2"
+        "  %ri = and i64 %x2, 4611686018427387903"
+        "  ret i64 %ri"
+        "str:"
+        "  %objw = extractvalue %Val %rankArg0, 1"
+        "  %obj = inttoptr i64 %objw to ptr"
+        "  %lenp = getelementptr inbounds i8, ptr %obj, i64 8"
+        "  %len = load i64, ptr %lenp"
+        "  %txt = getelementptr inbounds i8, ptr %obj, i64 16"
+        "  br label %loop"
+        "loop:"
+        "  %i = phi i64 [ 0, %str ], [ %i1, %body ]"
+        "  %h = phi i64 [ -3750763034362895579, %str ], [ %h2, %body ]"
+        "  %more = icmp ult i64 %i, %len"
+        "  br i1 %more, label %body, label %fin"
+        "body:"
+        "  %p = getelementptr inbounds i8, ptr %txt, i64 %i"
+        "  %b = load i8, ptr %p"
+        "  %bz = zext i8 %b to i64"
+        "  %h1 = xor i64 %h, %bz"
+        "  %h2 = mul i64 %h1, 1099511628211"
+        "  %i1 = add i64 %i, 1"
+        "  br label %loop"
+        "fin:"
+        "  %f1 = lshr i64 %h, 31"
+        "  %f2 = xor i64 %h, %f1"
+        "  %f3 = mul i64 %f2, -7046029254386353131"
+        "  %f4 = lshr i64 %f3, 29"
+        "  %f5 = xor i64 %f3, %f4"
+        "  %rs = and i64 %f5, 4611686018427387903"
+        "  %dk = call tailcc i64 @aslRcDrop(%Val %rankArg0)"
+        "  ret i64 %rs"
+        "slow:"
+        (str "  %r = tail call tailcc i64 " (refSym (rankName)) "(%Val %rankArg0)")
+        "  ret i64 %r")
+
+fn rankChunk chunk: String -> String
+  (let [(header (beforeFirst chunk "\n"))]
+    (if (or (not (stringContains? header (mangled (rankName)))) (not (rankShapeOk? header))) chunk
+      (str (defineText (str (beforeFirst header (mangled (rankName))) (mangled (rankName)) "%Val %rankArg0) {") (rankBody))
+           "\ndefine " (stringReplace chunk header (stringReplace header (mangled (rankName)) (str (refSym (rankName)) "("))))))
+
 fn targetOf header: String -> (Option String)
   (listFind (fn [(n String)] -> Bool (stringContains? header (mangled n))) (names))
 
 fn defineText header: String body: (List String) -> String
   (str header "\nentry:\n" (lines (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) body)) "\n}\n")
 
-fn spliceChunk chunk: String -> String
+fn spliceChunk present: (List String) chunk: String -> String
   (let [(header (beforeFirst chunk "\n"))]
     (match (targetOf header)
       ((none) chunk)
       ((some n)
-        (if (not (shapeOk? header n)) chunk
+        (if (or (not (shapeOk? header n)) (not (listAll? (fn [(d String)] -> Bool (listContains? present d)) (needs n)))) chunk
           (str (defineText (headerOf header n) (bodyFor n))
                "\ndefine " (stringReplace chunk header (stringReplace header (mangled n) (str (refSym n) "("))))))))
 
@@ -289,5 +476,6 @@ fn treapSplice text: String notrace: Bool -> String
         (present (filter (fn [(n String)] -> Bool (listAny? (fn [(h String)] -> Bool (and (stringContains? h (mangled n)) (shapeOk? h n))) headers)) (names)))]
     (if (or (not notrace) (or (listEmpty? present) (not (stringContains? text "@opsrt.keyCmp(%Val %a, %Val %b) {"))))
       text
-      (str (stringJoin (cons (optionOr (listHead chunks) "") (map spliceChunk (optionOr (listTail chunks) (list)))) "\ndefine ")
-           "\n" (cmpText) "\n")))
+      (str (stringJoin (cons (optionOr (listHead chunks) "") (map (fn [(c String)] -> String (rankChunk (spliceChunk present c))) (optionOr (listTail chunks) (list)))) "\ndefine ")
+           "\n" (cmpText) "\n" (hasText) "\n"
+           (if (and (listContains? present "mapSet") (listAll? (fn [(d String)] -> Bool (listContains? present d)) (needs "mapSet"))) (str (setText) "\n") ""))))

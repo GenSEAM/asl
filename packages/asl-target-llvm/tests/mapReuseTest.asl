@@ -49,7 +49,7 @@ fn ! testMode libs: rc/Libs dir: String mode: String inPlace: Bool -> Bool
                   (refute (stringContains? code (refInsert)) (str mode " has no reference split"))))
             true))))
 
-; (:m :ref MAPREUSE :do "a unique map's 25000 writes (10000 inserts, 10000 replaces, 5000 removes) run in place: the only resets left are the one per write of the map record itself (25000), where the copying path resets every node on the path as well (base fc9f98caf: resets 441834, fbip 367628)")
+; (:m :ref MAPSET-ONE-WALK :do "a unique map's 25000 writes (10000 inserts, 10000 replaces, 5000 removes) run in place, the map record included: the mapSet and mapRemove fronts change its size and root slot, so no reset is left (MAPREUSE alone left 25000, one per record write; the copying path resets every node on the path, base fc9f98caf: resets 441834, fbip 367628)")
 fn ! testUnique libs: rc/Libs dir: String -> Bool
   (match (build! libs dir "mapUnique" "asanNotrace")
     ((err e) (do (assert false e) false))
@@ -57,7 +57,7 @@ fn ! testUnique libs: rc/Libs dir: String -> Bool
       (let [(run (pairSecond built)) (resets (rc/statOf run.stderr "resets")) (fbip (rc/statOf run.stderr "fbip"))]
         (do (assert (= run.stdout (wantUnique)) (str "asanNotrace prints the oracle for the unique map: " run.stdout))
             (refute (stringContains? run.stderr "Sanitizer") (str "the in-place writes read no released node: " run.stderr))
-            (assert (and (>= resets 25000) (<= resets 26000)) (str "a unique map is written in place, one reset per write for its record: resets " resets ", base 441834, in " run.stderr))
+            (assert (<= resets 100) (str "a unique map is written in place, its record too: resets " resets ", MAPREUSE alone 25000, base 441834, in " run.stderr))
             (assert (and (>= fbip 0) (<= fbip 26000)) (str "no tree node is reset and reused for a copy: fbip " fbip ", base 367628, in " run.stderr))
             true))))
 
