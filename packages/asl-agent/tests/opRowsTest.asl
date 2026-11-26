@@ -43,8 +43,9 @@ fn editReply -> String
 fn cap4 -> String
   "(:aslConfig :agentLoop (:specCheck false :readOnlyTurnCap 4))"
 
-fn readReply _i: Int64 -> String
-  "(:step :op \"read\" :file \"subject.txt\")"
+; (:m :ref LEON-CONTEXT-DEDUPE :do "the reads alternate two forms of one place (one with a call id): the same reply three turns in a row with nothing written is a repeat streak that takes a fresh look, and these scenarios are about the read streak")
+fn readReply i: Int64 -> String
+  (if (= (mod i 2) 0) "(:step :op \"read\" :file \"subject.txt\")" "(:step :op \"read\" :id \"r\" :file \"subject.txt\")")
 
 fn ! pureTests -> Bool
   (do

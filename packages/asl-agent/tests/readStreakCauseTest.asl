@@ -15,9 +15,13 @@ fn padded marker: String n: Int64 -> String
 fn readReply file: String -> String
   (str "(:step :op \"read\" :file \"" file "\")")
 
+; (:m :ref LEON-CONTEXT-DEDUPE :do "a streak of reads alternates two forms: the same reply three turns in a row with nothing written is a repeat streak that takes a fresh look, and these runs are about the read streak")
+fn altRead file: String i: Int64 -> String
+  (if (= (mod i 2) 0) (readReply file) (str "(:step :op \"read\" :file \"" file "\" :start 1 :end 1)"))
+
 fn replies -> (List String)
   (listAppend (list "(:step :op \"run\" :argv \"ls\")" (readReply "a.txt") (readReply "b.txt"))
-    (listAppend (map (fn [_] (readReply "b.txt")) (range 0 12)) (list "(:done)")))
+    (listAppend (map (fn [i] (altRead "b.txt" i)) (range 0 12)) (list "(:done)")))
 
 fn ! recordedRun! tag: String config: String -> rk/RecordedRun
   (recordedWith! tag config (replies))
@@ -56,8 +60,9 @@ fn sentOf run: rk/RecordedRun turn: Int64 -> String
 fn clip s: String n: Int64 -> String
   (c/sliceOf s 0 (min n (stringLength s)))
 
+; (:m :ref LEON-CONTEXT-DEDUPE :do "the big turns carry their marker mid-output: a clip keeps the head and the last tenth, so a marker at the very end would survive it")
 fn ! runTests -> Bool
-  (let [bigGot (padded "TAILMARK" 100)
+  (let [bigGot (str (padded "TAILMARK" 50) (padded "" 50))
         hist (list (histEntry 1 "s1" bigGot) (histEntry 2 "s2" bigGot) (histEntry 3 "s3" "small"))
         keptWhole (ctx/renderTranscriptKept hist 8 300 50 2000 2000)
         keptClipped (ctx/renderTranscriptKept hist 8 300 50 300 2000)
@@ -68,7 +73,7 @@ fn ! runTests -> Bool
         turn5 (sentOf run 5)
         turn2 (sentOf run 2)
         mixed (recordedWith! "mixed" "(:aslConfig :agentLoop (:specCheck false))" (mixedReplies))
-        pureReads (recordedWith! "pure" "(:aslConfig :agentLoop (:specCheck false))" (map (fn [_] (readReply "b.txt")) (range 0 16)))
+        pureReads (recordedWith! "pure" "(:aslConfig :agentLoop (:specCheck false))" (map (fn [i] (altRead "b.txt" i)) (range 0 16)))
         proseRun (recordedWith! "prose" "(:aslConfig :agentLoop (:specCheck false))" (proseReplies))
         endless (recordedWith! "endless" "(:aslConfig :agentLoop (:specCheck false))" (map (fn [n] (badEdit n)) (range 0 20)))]
     (do
