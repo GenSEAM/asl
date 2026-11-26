@@ -67,7 +67,7 @@ fn ! runTests -> Bool
                 (m1 (repairRun binary root env (list "--check" fix chk bad)))
                 (afterMulti (readFile chk))
                 (old (cliRun binary root env (list "fmt" fix)))
-                (helpOut (cliRun binary root env (list "help")))
+                (helpOut (cliRun binary root env (list "human" "help")))
                 (removed (pathRemove base))]
             (do
               (assert (= c1.exit 1) (str "--check on a misformatted file exits 1: " c1.out))
@@ -91,7 +91,7 @@ fn ! runTests -> Bool
               (assert (= (listLength (stringSplit (stringTrim m1.out) "\n")) 3) (str "exactly three receipt lines: " m1.out))
               (assert (= afterMulti seed) "multi-file --check writes nothing")
               (assert (and (!= old.exit 0) (stringContains? old.out "ERR_UNKNOWN_COMMAND")) (str "asl fmt is an unknown command: " old.out))
-              (assert (= helpOut.exit 0) (str "asl help exits 0: " helpOut.out))
-              (assert (stringContains? helpOut.out "repair <file...>") (str "help lists the fmt command: " helpOut.out))
+              (assert (= helpOut.exit 0) (str "asl human help exits 0: " helpOut.out))
+              (assert (stringContains? helpOut.out "repair <file...>") (str "human help lists the repair command: " helpOut.out))
               (assert (ok? removed) "scratch fixture tree removed")
               true))))))
