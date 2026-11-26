@@ -267,9 +267,53 @@ fn ! testOwnRedToWriter root: String -> Bool
         (refute (listContains? tos "awaitReview") (str "never through awaitReview: " (stringJoin tos ",")))
         true))
 
+; (:m :ref ADMIT-OWNRED-CAP :do "a unit that reds on every admission round gets exactly :maxFixRounds (4 without an attempts row) admission fix rounds from the journal, then stays blocked with an admitRedCapped signature and a witness row, and offerStrong! never sends it to review or to a fifth writer round; with (:attempts :maxWrites 3 :maxFixRounds 2) the cap is 2")
+fn asAdmitting c: cd/CUnit -> cd/CUnit
+  (with c :st "admitting" :epoch 0)
+
+fn ! ownRedStep! ctx: Ctx u: st/Task dir: String res: cd/Res k: Int64 -> Int64
+  (let [(c (optionOr (cuOf dir "L1") (unitAt "L1" "admitting")))
+        (_ (cond
+             ((= c.st "blocked") (let [(_ (cd/offerStrong! ctx (fn [] -> (List (Pair String Int64)) (list (pair "strong" 5)))))] ()))
+             ((= c.st "ready") (let [(a (asAdmitting c)) (_ (cd/writeCUnit! dir a)) (_ (cd/finish! ctx u a res))] ()))
+             (else ())))]
+    (+ k 1))
+
+fn ! testOwnRedCap root: String -> Bool
+  (let [(dir (storeOf root "ownCap" (list "L1")))
+        (ctx (ctxOf dir))
+        (u (pf/unitIn "L1" "true"))
+        (res (cd/admitResOf 1 (refusedOut) 9))
+        (_ (dirCreate (cd/runsDir dir)))
+        (_ (fileWrite (cd/admitLogPath dir "L1") (refusedOut)))
+        (_ (cd/writeCUnit! dir (unitAt "L1" "admitting")))
+        (_ (cd/finish! ctx u (unitAt "L1" "admitting") res))
+        (_ (fold (fn [(k Int64) (i Int64)] -> Int64 (ownRedStep! ctx u dir res k)) 0 (list 1 2 3 4 5 6 7 8 9 10 11 12)))
+        (c (optionOr (cuOf dir "L1") (unitAt "L1" "")))
+        (journal (readOr (cd/journalPath dir)))
+        (tos (pf/tosOf dir "L1"))
+        (dir2 (storeOf root "ownCap2" (list "L1")))
+        (ctx2 (ctxOf dir2))
+        (_ (fileWrite (str dir2 "/ladder.asn") "(:attempts :maxWrites 3 :maxFixRounds 2)\n"))
+        (_ (dirCreate (cd/runsDir dir2)))
+        (_ (fileWrite (cd/admitLogPath dir2 "L1") (refusedOut)))
+        (_ (cd/writeCUnit! dir2 (unitAt "L1" "admitting")))
+        (_ (cd/finish! ctx2 u (unitAt "L1" "admitting") res))
+        (_ (fold (fn [(k Int64) (i Int64)] -> Int64 (ownRedStep! ctx2 u dir2 res k)) 0 (list 1 2 3 4 5 6 7 8 9 10 11 12)))
+        (journal2 (readOr (cd/journalPath dir2)))]
+    (do (assert (= (count journal ":action fixRound ") 4) (str "default cap: exactly four fix rounds: " (stringFromInt64 (count journal ":action fixRound "))))
+        (assert (and (= c.st "blocked") (stringStartsWith? c.sig "admitRedCapped: ")) (str "then blocked with the capped signature: " (cd/renderCUnit c)))
+        (assert (stringContains? journal "(:witness :unit \"L1\" :kind admitRed :n 4 :max 4 ") (str "one witness row: " journal))
+        (refute (listContains? tos "awaitReview") (str "never through review: " (stringJoin tos ",")))
+        (assert (= (count journal2 ":action fixRound ") 2) (str "attempts :maxFixRounds 2 caps at two rounds: " (stringFromInt64 (count journal2 ":action fixRound "))))
+        true))
+
+fn count text: String needle: String -> Int64
+  (- (listLength (stringSplit text needle)) 1)
+
 fn ! runTests -> Bool
   (let [(root (pf/scratch "admissionTest" "root"))
         (_ (pf/cleanup root))
-        (r (and (testRows) (and (testResOf) (and (testRefusedNeverMerges root) (and (testBaseRedAdmits root) (and (testConflictBack root) (and (testOwnRedToWriter root) (and (testParallel root) (and (testResWith) (and (testCapAndDeadline root) (and (testSweep root) (testPreexisting root))))))))))))
+        (r (and (testRows) (and (testResOf) (and (testRefusedNeverMerges root) (and (testBaseRedAdmits root) (and (testConflictBack root) (and (testOwnRedToWriter root) (and (testOwnRedCap root) (and (testParallel root) (and (testResWith) (and (testCapAndDeadline root) (and (testSweep root) (testPreexisting root)))))))))))))
         (_ (pf/cleanup root))]
     r)

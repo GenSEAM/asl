@@ -3824,7 +3824,7 @@ fn ! admitRedFix! ctx: Ctx c: CUnit res: Res -> CUnit
         (_ (dropLease! ctx c))
         (_ (dirCreate (runsDir ctx.dir)))
         (log (readOr (admitLogPath ctx.dir c.id)))]
-    (if (>= done ctx.maxSame)
+    (if (>= done (let [(m (fixRoundsMax (attemptsRowOf ctx.dir)))] (if (> m 0) (min ctx.maxSame m) ctx.maxSame)))
       (let [(_ (fileAppend (journalPath ctx.dir) (str "(:admission :unit " (st/q c.id) " :action escalate :verdict " res.verdict " :rounds " (n done) " :sig " (st/q (verdictSig res.sig)) " :at " (n (nowMs)) ")\n")))
             (c2 (escalate! ctx (with c :sig res.sig :epoch 0) res.sig (str "admission " res.verdict " after " (n done) " fix rounds")))]
         (move! ctx c2 "blocked" "admit" "" 0 0 (str "escalated: " (verdictSig res.sig)) res.ms))
@@ -6527,17 +6527,24 @@ fn ! offerStrong! ctx: Ctx snapshot: (fn ! [] -> (List (Pair String Int64))) -> 
 fn admitOwnRed? c: CUnit -> Bool
   (stringStartsWith? c.sig "admitRed: ")
 
+; (:m :ref ADMIT-OWNRED-CAP :do "the own-red writer rounds are bounded: admission fix rounds counted from the journal since the last requeue (admitRounds!) reach the attempts row :maxFixRounds (4 when the row or key is absent) and the unit stays blocked with the signature admitRedCapped and one (:witness :kind admitRed) row, awaiting an operator; without it a unit that reds every round loops writer, admission, escalate, writer for ever (limitCycle)")
 fn ! admitOwnRedBack! ctx: Ctx c: CUnit -> Bool
-  (match (st/claim! ctx.dir c.id ctx.holder ctx.ttlMs)
-    ((err _) false)
-    ((ok text)
-      (let [(epoch (match (st/parseLease text) ((ok l) l.epoch) ((err _) 0)))
-            (res (with (failRes c.sig) :verdict "refused" :sig c.sig))
-            (done (admitRounds! ctx.dir c.id))
-            (_ (dirCreate (runsDir ctx.dir)))
-            (_ (dropLease! ctx (with c :epoch epoch)))
-            (_ (admitFixRound! ctx (with c :epoch epoch) res done (readOr (admitLogPath ctx.dir c.id))))]
-        true)))
+  (let [(done (admitRounds! ctx.dir c.id))
+        (mx (let [(m (fixRoundsMax (attemptsRowOf ctx.dir)))] (if (> m 0) m 4)))]
+    (if (>= done mx)
+      (let [(csig (str "admitRedCapped: " (n done) " fix rounds: " (verdictSig c.sig)))
+            (_ (fileAppend (journalPath ctx.dir) (str "(:witness :unit " (st/q c.id) " :kind admitRed :n " (n done) " :max " (n mx) " :sig " (st/q (verdictSig c.sig)) " :at " (n (nowMs)) ")\n")))
+            (_ (move! ctx (with c :sig csig :await "witness") "blocked" "admit" "" 0 0 csig 0))]
+        false)
+      (match (st/claim! ctx.dir c.id ctx.holder ctx.ttlMs)
+        ((err _) false)
+        ((ok text)
+          (let [(epoch (match (st/parseLease text) ((ok l) l.epoch) ((err _) 0)))
+                (res (with (failRes c.sig) :verdict "refused" :sig c.sig))
+                (_ (dirCreate (runsDir ctx.dir)))
+                (_ (dropLease! ctx (with c :epoch epoch)))
+                (_ (admitFixRound! ctx (with c :epoch epoch) res done (readOr (admitLogPath ctx.dir c.id))))]
+            true)))))
 
 ; (:m :ref COND5 :do "intake each service cycle: <store>/ledger.path (written by run from --ledger, line 1 the ledger, line 2 the base ref) names the plan ledger, which planImport reads and never writes; every parked row it leaves is written once as a (:need :unit :needs :do) escalation row, deduped by unit id, and status lists them")
 fn ledgerPath dir: String -> String
