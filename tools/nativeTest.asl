@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [evictVerdict! reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -2566,9 +2566,8 @@ fn ! suiteVerdictKey! bin: String rel: String fp: String -> String
         (manifest (resultOr (fileReadString (str slot "/manifest")) ""))]
     (if (stringEmpty? manifest) ""
       (let [(files (map (fn [(p String)] -> String (resolveIn (toolRoot) p)) (manifestFiles manifest)))
-            (cli (fc/fileDigest (resultOr (procExePath) "")))
             (src (str fp "\n" (closureDigestOf manifest) "\n" (fc/closureDigest (toolRoot) rel)))]
-        (fc/testKey src (fc/spawnSalt (cons (resolveIn (toolRoot) rel) files) cli)))))
+        (if (fc/reusableFiles? (cons (resolveIn (toolRoot) rel) files)) (fc/testKey src "") ""))))
 
 ; (:m :ref TEST-VERDICT-REUSE :do "the pass line of a reusable pass under key in the fleet verdict cache, as a run prints it plus (cached), touching the entry; none when there is none or it is not green; the asl package layer reaches the cache only through here")
 fn ! reusedLine! key: String rel: String path: String -> (Option String)
@@ -2579,6 +2578,9 @@ fn ! reusedLine! key: String rel: String path: String -> (Option String)
                 (some (if (> r 0)
                         (str path ": " a " assertion(s) executed, " r " refutation(s) executed (" v.executed " passed) (cached)")
                         (str path ": " a " assertion(s) executed (" a " passed) (cached)"))))))
+
+fn ! evictVerdict! key: String -> Bool
+  (fc/evictVerdictIn! (fc/cacheDir) key)
 
 ; (:m :ref TEST-VERDICT-REUSE :do "records a green run of a assertions and r refutations under key and prunes the dir at most once an hour; false when nothing was written")
 fn ! recordGreen! key: String a: Int64 r: Int64 -> Bool

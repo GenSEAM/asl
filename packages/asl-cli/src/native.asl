@@ -609,7 +609,7 @@ fn wallOf opts: TestOpts src: String -> (Pair Int64 String)
 fn runLabel path: String opts: TestOpts -> String
   (if (stringEmpty? opts.only) path (str path " --only " opts.only))
 
-; (:m :ref TEST-VERDICT-REUSE :do "asl test FILE reuses a pass: with no run option (--only, --keep-going, --wall, --max-rss, --stats), a suite whose key (nt/suiteVerdictKey!) holds a green verdict in the fleet verdict cache (exit 0, executed above 0, no error line, not in flakyCounts) is not run again and prints its pass line marked (cached); --fresh or --no-cache runs it. Only a green run is recorded, so a fail is never stored; the dir is pruned at most once an hour")
+; (:m :ref TEST-VERDICT-REUSE :do "asl test FILE --reuse reuses a pass (opt-in; train, compare, conductor and admission never pass it): with no run option (--only, --keep-going, --wall, --max-rss, --stats), a suite whose key (nt/suiteVerdictKey!) holds a green verdict in the fleet verdict cache (exit 0, executed above 0, no error line, not in flakyCounts) is not run again and prints its pass line marked (cached); --fresh or --no-cache runs it. Only a green run is recorded, so a fail is never stored; the dir is pruned at most once an hour")
 fn reusableRun? rel: String buildRel: String opts: TestOpts -> Bool
   (and (listEmpty? opts.flags) (= rel buildRel))
 
@@ -617,7 +617,7 @@ fn ! verdictKeyOf! ctx: sys/Context fp: String rel: String binPath: String -> St
   (nt/suiteVerdictKey! (if (stringStartsWith? binPath "/") binPath (str ctx.root "/" binPath)) rel fp)
 
 fn ! cachedPass! ctx: sys/Context fp: String path: String rel: String buildRel: String opts: TestOpts binPath: String -> (Option Int64)
-  (if (or opts.fresh (not (reusableRun? rel buildRel opts))) (none)
+  (if (or opts.fresh (or (not opts.reuse) (not (reusableRun? rel buildRel opts)))) (none)
     (let [(key (verdictKeyOf! ctx fp rel binPath))]
       (if (stringEmpty? key) (none)
         (match (nt/reusedLine! key rel path)
@@ -625,12 +625,16 @@ fn ! cachedPass! ctx: sys/Context fp: String path: String rel: String buildRel: 
           ((some line) (do (println line) (some 0)))))))
 
 fn ! recordPass! ctx: sys/Context fp: String rel: String buildRel: String opts: TestOpts binPath: String errText: String code: Int64 -> Bool
-  (if (or (!= code 0) (not (reusableRun? rel buildRel opts))) false
+  (cond
+    ((not (reusableRun? rel buildRel opts)) false)
+    ((!= code 0) (do (nt/evictVerdict! (verdictKeyOf! ctx fp rel binPath)) false))
+    ((not opts.reuse) false)
+    (else
     (match (nt/reportCounts errText)
       ((none) false)
       ((some c) (let [(n (+ (pairFirst c) (pairSecond c)))
                       (key (verdictKeyOf! ctx fp rel binPath))]
-                  (if (or (<= n 0) (stringEmpty? key)) false (nt/recordGreen! key (pairFirst c) (pairSecond c)))))))
+                  (if (or (<= n 0) (stringEmpty? key)) false (nt/recordGreen! key (pairFirst c) (pairSecond c))))))))
 
 fn ! suiteBuiltFrom! ctx: sys/Context fp: String path: String rel: String buildRel: String opts: TestOpts -> Int64
   (let [(built (if (stringEmpty? opts.only) (nt/prepareTestSource (str ctx.root "/" buildRel) buildRel fp) (nt/prepareTestSelected (str ctx.root "/" buildRel) buildRel fp opts.only)))
@@ -879,10 +883,10 @@ fn ! anyOutOfRoot? ctx: sys/Context args: (List String) -> Bool
   (listAny? (fn [(a String)] -> Bool (outOfRoot? ctx a)) (filter (fn [(a String)] -> Bool (not (stringStartsWith? a "--"))) args))
 
 ; (:m :ref TEST-RUNNER-SELECT :do "the options of asl test FILE: --only NAME runs one test function, --keep-going lets failed assertions pass on and lists them all; every other argument stays a file in its order, so a run without options sees exactly the arguments it was given; flags keeps the option words for a re-exec at the root and the FAIL line")
-(schema TestOpts (:f fresh Bool) (:f only String) (:f keepGoing Bool) (:f wallS Int64) (:f maxRssMb Int64) (:f stats Bool) (:f flags (List String)) (:f files (List String)) (:f error String))
+(schema TestOpts (:f reuse Bool) (:f fresh Bool) (:f only String) (:f keepGoing Bool) (:f wallS Int64) (:f maxRssMb Int64) (:f stats Bool) (:f flags (List String)) (:f files (List String)) (:f error String))
 
 fn noTestOpts -> TestOpts
-  (TestOpts :fresh false :only "" :keepGoing false :wallS 0 :maxRssMb 0 :stats false :flags (list) :files (list) :error "")
+  (TestOpts :reuse false :fresh false :only "" :keepGoing false :wallS 0 :maxRssMb 0 :stats false :flags (list) :files (list) :error "")
 
 fn testOptsStep acc: TestOpts args: (List String) -> TestOpts
   (match (listHead args)
@@ -903,6 +907,7 @@ fn testOptsStep acc: TestOpts args: (List String) -> TestOpts
               ((or (< n 1) (and (= a "--wall") (> n (nt/maxWallS)))) (with acc :error (str a " needs a whole number " (if (= a "--wall") "of seconds from 1 to 7200" "of megabytes above 0") ", got " v)))
               ((= a "--wall") (testOptsStep (with acc :wallS n :flags (listAppend acc.flags (list a v))) (listDrop args 2)))
               (else (testOptsStep (with acc :maxRssMb n :flags (listAppend acc.flags (list a v))) (listDrop args 2))))))
+        ((= a "--reuse") (testOptsStep (with acc :reuse true) (rest args)))
         ((or (= a "--fresh") (= a "--no-cache")) (testOptsStep (with acc :fresh true) (rest args)))
         ((= a "--stats") (testOptsStep (with acc :stats true :flags (listAppend acc.flags (list a))) (rest args)))
         ((= a "--keep-going") (testOptsStep (with acc :keepGoing true :flags (listAppend acc.flags (list a))) (rest args)))
@@ -928,7 +933,7 @@ fn ! test! ctx: sys/Context args: (List String) dir: String -> Int64
         (tracing (= (optionOr (envGet "ASL_TRACE") "0") "1"))]
     (cond
       ((not (stringEmpty? opts.error)) (testUsageError! opts.error))
-      ((listEmpty? opts.flags) (testRun! ctx (if opts.fresh opts.files args) dir opts))
+      ((listEmpty? opts.flags) (testRun! ctx (if (or opts.fresh opts.reuse) opts.files args) dir opts))
       ((or tracing (not (plainFileArgs? opts.files))) (testUsageError! (str (stringJoin opts.flags " ") " applies to plain FILE arguments, not to --all, --changed, --native, --compare or --trace")))
       (else (testRun! ctx opts.files dir opts))))
 
@@ -938,7 +943,7 @@ fn ! testRun! ctx: sys/Context args: (List String) dir: String opts: TestOpts ->
         (hosted (or (listContains? args "--compare") (or tracing (and (not plainFiles) (not (atRoot? ctx))))))]
     (cond
       (hosted (cmd/dispatch! ctx "test" args))
-      ((and plainFiles (not (atRoot? ctx)) (not (anyOutOfRoot? ctx args))) (reexecTestAtRoot! ctx args dir (if opts.fresh (cons "--fresh" opts.flags) opts.flags)))
+      ((and plainFiles (not (atRoot? ctx)) (not (anyOutOfRoot? ctx args))) (reexecTestAtRoot! ctx args dir (if opts.reuse (cons "--reuse" opts.flags) (if opts.fresh (cons "--fresh" opts.flags) opts.flags))))
       ((listContains? args "--changed") (changedTest! ctx args))
       ((listEmpty? args) (bareSweepRefused! "test"))
       ((listContains? args "--all") (if (= args (list "--all")) (sweepTest! ctx) (allWithPaths! "test")))
