@@ -338,12 +338,15 @@ fn stubSpec m: ty/SsaModule f: ty/SsaFunction -> (Result (Pair fsig/ForeignSpec 
   (let [(consts (constStrings f))
         (texts (map (fn [(a String)] -> (Option String) (stringAt m consts a)) (stubArgs f)))
         (count (listLength texts))]
-    (if (or (< count 3) (or (> count 4) (listAny? (fn [(t (Option String))] -> Bool (none? t)) texts)))
-      (err (str f.name ": foreign takes three string literals: library, C symbol, signature"))
+    (cond
+      ((= (optionOr (optionOr (listHead texts) (none)) "") "js") (err (str f.name ": ERR_FOREIGN_TARGET (foreign \"js\" ...) imports a JS export, which only target js lowers; this target links C only")))
+      ((or (< count 3) (or (> count 4) (listAny? (fn [(t (Option String))] -> Bool (none? t)) texts)))
+      (err (str f.name ": foreign takes three string literals: library, C symbol, signature")))
+      (else
       (let [(at (fn [(i Int64)] -> String (optionOr (optionOr (listGet texts i) (none)) "")))]
         (match (fsig/specOfTexts (at 0) (at 1) (at 2))
           ((err e) (err (str f.name ": " e)))
-          ((ok spec) (ok (pair spec (= (at 3) "result"))))))))
+          ((ok spec) (ok (pair spec (= (at 3) "result")))))))))
 
 fn entryFirst blocks: (List ty/SsaBlock) -> (List ty/SsaBlock)
   (listAppend (filter (fn [(b ty/SsaBlock)] -> Bool (= b.label "entry")) blocks) (filter (fn [(b ty/SsaBlock)] -> Bool (!= b.label "entry")) blocks))

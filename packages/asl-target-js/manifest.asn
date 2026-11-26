@@ -8,5 +8,7 @@
    "asl-target-js/emit"
    "asl-target-js/runtime"
    "asl-target-js/dts"
+   "asl-target-js/foreign"
+   "asl-target-js/node"
  ]
- :dependencies ["asl-ir" "asl-parser"])
+ :dependencies ["asl-ir" "asl-parser" "asl-checker"])

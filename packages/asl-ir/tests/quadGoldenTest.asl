@@ -31,8 +31,9 @@ fn entries -> (List String)
 ; (:m :ref QUADGOLDEN-RED-MAIN :do "checkSemanticTest linked IR re-recorded by goldenRegen --apply on main fe6f09707 (+15410 bytes, 5835229): its link closure changed since the b8a32dd70 pin only by 9dfcb541e heal, 633865026 forms kernel, d7cef1f38 checkCached, 90688a703 and 207d8fd6b indentParser schema defaults, b45aa7ff8 resolve effect worklist; asl-ir src, prelude and lowerSourceWith are unchanged in that range, so the drift is those source changes, not a lowering regression")
 ; (:m :ref LOWLEVEL-WRAP-NATIVE :do "checkSemanticTest linked IR re-recorded by goldenRegen --apply on WRAPNAT d448d30b8 (+702 bytes, 5837165): closure change only lowLevelSigs.asl and check.asl wrap-builtin routing")
 ; (:m :ref MATCH-BY-SCRUTINEE :do "checkSemanticTest linked IR re-recorded by goldenRegen --apply on 62db78e74 over main 668522103 (+59227 bytes, 6104690): closure change only check.asl and resolve.asl (match patterns resolved by the inferred enum, ERR_NESTED_CASE_ATOM, unreachable-arm covering arm) and link.asl elaborateUnits")
+; (:m :ref NODE-GLUE :do "checkSemanticTest linked IR re-recorded by goldenRegen --apply on sh/NODE-GLUE rebased onto INT3 c63496bc5 (+26446 bytes, 6182413): closure change only asl-checker foreign.asl and types.asl (the JS import rules)")
 fn goldenDigests -> (List (Pair String String))
-  (list (pair "asl/packages/asl-forms/tests/checkSemanticTest.asl" "-3667720980751353606:6155967")
+  (list (pair "asl/packages/asl-forms/tests/checkSemanticTest.asl" "-1255311848857404643:6182413")
         (pair "lowerSourceWith" "6806003338108627551:8856"))
 
 fn diagLine d: ty/IrDiag -> String

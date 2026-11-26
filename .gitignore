@@ -1,6 +1,7 @@
 .venv/
 results/*.json
 node_modules/
+!packages/asl-target-js/tests/fixtures/jsForeign/node_modules/
 target/
 grammar/tree-sitter-agentslang/src/
 grammar/tree-sitter-agentslang/*.so

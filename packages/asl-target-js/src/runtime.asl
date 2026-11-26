@@ -9,7 +9,7 @@ fn runtimeText -> String
      "  constructor(code, message) { super(`${code}: ${message}`); this.code = code; }"
      "}"
      "const trap = (code, message) => { throw new AslTrap(code, message); };"
-     "const callClosure = (c, ...a) => (typeof c === 'function' ? c(...a) : trap('ERR_TYPE', 'call of a value that is not a function'));"
+     "const callClosure = (c, ...a) => (typeof c !== 'function' ? trap('ERR_TYPE', 'call of a value that is not a function') : c.$async === true ? trap('ERR_JS_ASYNC_CLOSURE', 'a function that reaches a JS import was called where its result cannot be awaited') : c(...a));"
      "const UNIT = Object.freeze({ toString: () => '()' });"
      "class Kw { constructor(name) { this.name = name; } }"
      "class Sym { constructor(name) { this.name = name; } }"
