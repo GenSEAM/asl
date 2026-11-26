@@ -132,6 +132,13 @@ fn coordinationStep! root: String id: Int64 p: k/ParsedStep -> ops/StepOutcome
       ((ok receipt) (ops/StepOutcome :lines (list receipt) :errCount 0))
       ((err receipt) (ops/StepOutcome :lines (list receipt) :errCount 1))))
 
+fn editTarget p: k/ParsedStep -> String
+  (k/kwOr p.kwargs "file" (k/kwOr p.kwargs "path" (optionOr (listHead p.args) "")))
+
+fn jointLater? p: k/ParsedStep rest: (List (Pair String k/ParsedStep)) -> Bool
+  (and (= p.op "edit")
+       (listAny? (fn [(r (Pair String k/ParsedStep))] -> Bool (let [(q (pairSecond r))] (and (or (= q.op "edit") (= q.op "write")) (= (editTarget q) (editTarget p))))) rest))
+
 fn drive! root: String steps: (List (Pair String k/ParsedStep)) idx: Int64 sequential: Bool d: Drive -> Drive
   (match (listHead steps)
     ((none) d)
@@ -145,7 +152,7 @@ fn drive! root: String steps: (List (Pair String k/ParsedStep)) idx: Int64 seque
                  (with d :lines (listAppend d.lines (list (str "  (:step :id " (stringFromInt64 id) " :op \"" (k/escapeAsnVal op) "\" :status \"skipped\" :reason \"" d.stop "\")"))) :failed (listAppend d.failed (list false)) :heads (listAppend d.heads (list op))))
           (let [(out (if (or (= op "claim") (= op "claims") (= op "release"))
                        (coordinationStep! root id p)
-                       (ops/runStep! root id (pairFirst rp))))]
+                       (ops/runStepJoint! root id (pairFirst rp) (jointLater? p rest))))]
             (driveOutcome! root rest id sequential d p out))))))
 
 fn wireAll! ws: w/Workspace lines: (List String) failed: (List Bool) heads: (List String) -> (List String)

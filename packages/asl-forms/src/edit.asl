@@ -437,13 +437,36 @@ fn editLocked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: S
                     (lang (languageOf! fpath))
                     (at (rawAt lfs (optionOr (listHead offs) 0)))
                     (spanEnd (pairSecond sp))
-                    (repairing (and (not (autofixOff? kw)) (or (= lang "asl") (= lang "asn")) (some? (delimDiag replaced))))]
+                    (repairing (and (not (autofixOff? kw)) (or (= lang "asl") (= lang "asn")) (some? (delimDiag replaced)) (none? (delimDiag base))))]
                 (if repairing
                   (let [(r (repairRun replaced lang at spanEnd (if all (none) (some old)) (k/kwOr kw "pick" "")))]
-                    (if (= (leftCount r) 0)
+                    (if (and (= (leftCount r) 0) (repairInSpan? replaced (rep/repairResultText r) at spanEnd))
                       (editChecked! vs ch id kw fpath rel base (rep/repairResultText r) occ (str " " (receiptLine r)))
-                      (if (flagOn? kw "force") (editChecked! vs ch id kw fpath rel base replaced occ " :repairSkipped true") (unrepairable id "edit" rel r))))
+                      (if (flagOn? kw "force") (editChecked! vs ch id kw fpath rel base replaced occ " :repairSkipped true") (if (flagOn? kw "joint") (editPending! vs id fpath rel replaced occ) (unrepairable id "edit" rel r)))))
                   (editChecked! vs ch id kw fpath rel base replaced occ "")))))))))
+
+; (:m :ref EDIT-JOINT-BALANCE :do "a repair is offered only inside the replaced span: the repaired text must keep every byte before the span and after it; one that reaches beyond is dropped")
+fn repairInSpan? replaced: String repaired: String at: Int64 spanEnd: Int64 -> Bool
+  (let [(rl (stringLength repaired))
+        (tailLen (- (stringLength replaced) spanEnd))]
+    (and (>= rl tailLen)
+         (= (optionOr (stringSlice replaced 0 at) "") (optionOr (stringSlice repaired 0 at) ""))
+         (= (optionOr (stringSlice replaced spanEnd (stringLength replaced)) "") (optionOr (stringSlice repaired (- rl tailLen) rl) ""))))
+
+fn lineColAt text: String byte: Int64 -> String
+  (let [(lines (stringSplit (optionOr (stringSlice text 0 byte) "") "\n"))]
+    (str " :line " (stringFromInt64 (listLength lines)) " :col " (stringFromInt64 (+ 1 (stringLength (optionOr (listGet lines (- (listLength lines) 1)) ""))))))
+
+; (:m :ref EDIT-JOINT-BALANCE :do "an edit whose text is unbalanced and has no repair inside its span is staged as is with a warning, not refused: a later edit of the same file may complete it, and the flush checks the combined file and refuses it, with the location, when it is still unbalanced")
+fn editPending! vs: v/Vfs id: Int64 fpath: String rel: String replaced: String occ: Int64 -> k/EditOutcome
+  (match (delimDiag replaced)
+    ((none) (failStep id "edit" ":ERR_EDIT_FAILED" (msgTail "internal: balanced text routed as pending")))
+    ((some d)
+      (match (v/stage! vs fpath replaced)
+        ((err e) (failStep id "edit" ":ERR_EDIT_FAILED" (msgTail e)))
+        ((ok _) (okStep id "edit" (str " :file " (quoted rel) " :staged true :replacements " (stringFromInt64 occ) " :bytes " (stringFromInt64 (stringLength replaced))
+                                       " :pendingFlush true :balanced false :pendingBalance true :byte " (stringFromInt64 d.byte) (lineColAt replaced d.byte)
+                                       " :warning " (quoted (str d.msg "; staged unbalanced, a later edit of this file must balance it or the flush refuses the file"))))))))
 
 fn editChecked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: String rel: String base: String replaced: String occ: Int64 fix: String -> k/EditOutcome
   (let [(vd (validateStaged! ch fpath (some base) replaced (flagOn? kw "force")))]
@@ -733,7 +756,7 @@ fn flushOne! vs: v/Vfs tp: String -> (Pair String String)
               (derr (if (aslFile? tp) (delimError staged) ""))]
           (cond
             ((not (stringEmpty? gerr)) (pair ":ERR_BOUNDARY_VIOLATION" gerr))
-            ((not (stringEmpty? derr)) (pair ":ERR_SYNTAX_MALFORMATION" (str "Tier-0 preflush failed in " rel ": " derr)))
+            ((not (stringEmpty? derr)) (pair ":ERR_SYNTAX_MALFORMATION" (str "Tier-0 preflush failed in " rel ": " derr (match (delimDiag staged) ((some d) (stringReplace (stringReplace (lineColAt staged d.byte) " :line " " line ") " :col " " col ")) ((none) "")))))
             ((not (diskMatches? tp (v/stagedMeta! vs tp))) (pair ":ERR_STALE_BASE" (str "Disk changed since staging; refusing to clobber " rel)))
             (else
               (match (v/atomicWrite! tp staged)

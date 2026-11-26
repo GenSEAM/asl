@@ -1,4 +1,4 @@
-(module asl-forms/ops :x [StepOutcome runStep! splitLinesKeepEnds pyInt gateContext!] :i [(asl-forms/kernel :a k) (asl-forms/similarity :a sm) (asl-forms/symbol :a sy) (asl-forms/delegate :a d) (asl-forms/search :a s) (asl-forms/tools :a t) (asl-forms/gate :a g) (asl-forms/vfs :a v) (asl-html/convert :a conv) (asl-ir/types :a ty) (asl-target-js/main :a jsc) (asl-target-py :a pyc) (asl-target-go :a goc) (asl-forms/edit :a e) (asl-forms/lens :a l) (asl-forms/evalOp :a ev) (asl-forms/memOp :a m) (asl-forms/docOp :a doc)])
+(module asl-forms/ops :x [StepOutcome runStep! runStepJoint! splitLinesKeepEnds pyInt gateContext!] :i [(asl-forms/kernel :a k) (asl-forms/similarity :a sm) (asl-forms/symbol :a sy) (asl-forms/delegate :a d) (asl-forms/search :a s) (asl-forms/tools :a t) (asl-forms/gate :a g) (asl-forms/vfs :a v) (asl-html/convert :a conv) (asl-ir/types :a ty) (asl-target-js/main :a jsc) (asl-target-py :a pyc) (asl-target-go :a goc) (asl-forms/edit :a e) (asl-forms/lens :a l) (asl-forms/evalOp :a ev) (asl-forms/memOp :a m) (asl-forms/docOp :a doc)])
 
 
 (schema StepOutcome (:f lines (List String)) (:f errCount Int64))
@@ -474,12 +474,16 @@ fn editCheckers! env: g/GateEnv -> e/Checkers
               :foreignCheck (fn [(path String) (content String)] -> e/SyntaxResult (foreignResult! env path content)))
 
 fn runNested! root: String id: Int64 form: String held: (List String) -> StepOutcome
+  (runNestedJ! root id form held false)
+
+; (:m :ref EDIT-JOINT-BALANCE :do "joint is true when a later step of the same batch edits or writes the same file: the step then gets kw joint, so an unbalanced edit is staged with a warning for that later step to complete")
+fn runNestedJ! root: String id: Int64 form: String held: (List String) joint: Bool -> StepOutcome
   (let [(p (k/parseStep form))
         (bad (t/unknownKeys! (knowContext! root) p.op p.kwargs))]
     (if (listEmpty? (pairFirst bad))
       (let [(wrong (t/badTypes! (knowContext! root) p.op p.kwargs))]
         (if (listEmpty? wrong)
-          (runStepHeld! root id p.op p.kwargs p.args held form)
+          (runStepHeld! root id p.op (if joint (mapSet p.kwargs "joint" "true") p.kwargs) p.args held form)
           (rejected id p.op "ERR_PARAM_TYPE" (str " :params (" (stringJoin (map (fn [(w (Pair String (Pair String String)))] -> String (str "(:" (pairFirst w) " :type " (pairFirst (pairSecond w)) " :got " (str "\"" (k/escapeAsnVal (pairSecond (pairSecond w))) "\"") ")")) wrong) " ") ")"))))
       (rejected id p.op "ERR_UNKNOWN_KEY" (str " :keys (" (stringJoin (map (fn [(k String)] -> String (str ":" k)) (pairFirst bad)) " ") ") :accepted (" (stringJoin (map (fn [(k String)] -> String (str ":" k)) (pairSecond bad)) " ") ")"))))
 
@@ -562,3 +566,6 @@ fn runStepHeld! root: String id: Int64 op: String kw: (Map String String) args: 
 
 fn runStep! root: String id: Int64 form: String -> StepOutcome
   (runNested! root id form (list))
+
+fn runStepJoint! root: String id: Int64 form: String joint: Bool -> StepOutcome
+  (runNestedJ! root id form (list) joint)
