@@ -3,8 +3,9 @@
   :i [(asl-ir/types :a ty) (asl-target-llvm/recordScalar :a rs) (asl-target-llvm/closureSpec :a cs) (asl-target-llvm/loopGuard :a lg) (asl-target-llvm/listFusion :a lf) (asl-target-llvm/regionInfer :a ri)])
 
 schema Hoisted
-  keys: (Map String Int64)
-  ops: (List ty/SsaOp)
+  keys: (Map String String)
+  taken: (Map String Bool)
+  ops: (List (Pair String ty/SsaOp))
   count: Int64
 
 fn singletonPrefix moduleName: String -> String
@@ -21,39 +22,45 @@ fn constantKey ins: ty/SsaInstr -> (Option String)
       ((ty/opMakeClosure callee caps) (if (listEmpty? caps) (some (str "k " callee)) (none)))
       (_ (none))))
 
-fn initName prefix: String i: Int64 -> String
-  (str prefix "s" (stringFromInt64 i))
+; (:m :ref LINK-TIME :do "a singleton is named by the digest of its constant key, not by its rank in the program: by rank, one closure or empty constructor added in a leaf module renamed every later singleton and recompiled 169 of the CLI's 424 cached parts (2026-11-26); a digest prefix two keys share takes the rank as a suffix")
+fn suffixOf k: String taken: (Map String Bool) count: Int64 -> String
+  (let [(base (str "s" (optionOr (stringSlice (bytesSha256 (stringToBytes k)) 0 16) "")))]
+    (if (mapHas? taken base) (str base "x" (stringFromInt64 count)) base))
 
-fn globalName prefix: String i: Int64 -> String
-  (str (initName prefix i) "$g")
+fn initName prefix: String suffix: String -> String
+  (str prefix suffix)
+
+fn globalName prefix: String suffix: String -> String
+  (str (initName prefix suffix) "$g")
 
 fn noteInstr acc: Hoisted ins: ty/SsaInstr -> Hoisted
   (match (constantKey ins)
     ((none) acc)
     ((some k) (if (mapHas? acc.keys k)
                 acc
-                (Hoisted :keys (mapSet acc.keys k acc.count) :ops (cons ins.op acc.ops) :count (+ acc.count 1)))))
+                (let [(s (suffixOf k acc.taken acc.count))]
+                  (Hoisted :keys (mapSet acc.keys k s) :taken (mapSet acc.taken s true) :ops (cons (pair s ins.op) acc.ops) :count (+ acc.count 1))))))
 
 fn collect fs: (List ty/SsaFunction) -> Hoisted
   (fold (fn [(acc Hoisted) (f ty/SsaFunction)] -> Hoisted
           (fold (fn [(a Hoisted) (b ty/SsaBlock)] -> Hoisted (fold noteInstr a b.instrs)) acc f.blocks))
-        (Hoisted :keys (mapEmpty) :ops (list) :count 0) fs)
+        (Hoisted :keys (mapEmpty) :taken (mapEmpty) :ops (list) :count 0) fs)
 
-fn rewriteInstr prefix: String keys: (Map String Int64) ins: ty/SsaInstr -> ty/SsaInstr
+fn rewriteInstr prefix: String keys: (Map String String) ins: ty/SsaInstr -> ty/SsaInstr
   (match (constantKey ins)
     ((none) ins)
     ((some k) (match (mapGet keys k)
                 ((none) ins)
-                ((some i) (ty/ssaInstr ins.dest ins.ty (ty/opGlobal (globalName prefix i)))))))
+                ((some s) (ty/ssaInstr ins.dest ins.ty (ty/opGlobal (globalName prefix s)))))))
 
-fn rewriteFunction prefix: String keys: (Map String Int64) f: ty/SsaFunction -> ty/SsaFunction
+fn rewriteFunction prefix: String keys: (Map String String) f: ty/SsaFunction -> ty/SsaFunction
   (ty/ssaFunction f.name f.captures f.params f.retTy
     (map (fn [(b ty/SsaBlock)] -> ty/SsaBlock
            (ty/ssaBlock b.label b.params (map (fn [(ins ty/SsaInstr)] -> ty/SsaInstr (rewriteInstr prefix keys ins)) b.instrs) b.term))
          f.blocks))
 
-fn initFunction prefix: String i: Int64 op: ty/SsaOp -> ty/SsaFunction
-  (ty/ssaFunction (initName prefix i) (list) (list) (ty/tyVal)
+fn initFunction prefix: String suffix: String op: ty/SsaOp -> ty/SsaFunction
+  (ty/ssaFunction (initName prefix suffix) (list) (list) (ty/tyVal)
     (list (ty/ssaBlock "entry" (list) (list (ty/ssaInstr "v" (ty/tyVal) op)) (ty/termReturn "v"))))
 
 ; (:m :ref CLOSPEC :do "routed modules first get call sites that pass a known closure specialised (closureSpec), so the array kernels the routes added are cloned too and only the closures left are hoisted")
@@ -68,10 +75,9 @@ fn hoistConstants m0: ty/SsaModule -> ty/SsaModule
         (found (collect user))]
     (if (= found.count 0)
       m
-      (let [(inits (pairSecond (fold (fn [(acc (Pair Int64 (List ty/SsaFunction))) (op ty/SsaOp)] -> (Pair Int64 (List ty/SsaFunction))
-                                       (pair (- (pairFirst acc) 1) (cons (initFunction prefix (pairFirst acc) op) (pairSecond acc))))
-                                     (pair (- found.count 1) (list)) found.ops)))
-            (globals (map (fn [(i Int64)] -> ty/SsaGlobal (ty/ssaGlobal (globalName prefix i) (initName prefix i))) (range 0 found.count)))]
+      (let [(inOrder (listReverse found.ops))
+            (inits (map (fn [(p (Pair String ty/SsaOp))] -> ty/SsaFunction (initFunction prefix (pairFirst p) (pairSecond p))) inOrder))
+            (globals (map (fn [(p (Pair String ty/SsaOp))] -> ty/SsaGlobal (ty/ssaGlobal (globalName prefix (pairFirst p)) (initName prefix (pairFirst p)))) inOrder))]
         (ty/ssaModule m.name m.strings m.types m.records m.externs
           (listAppend globals m.globals)
           (listAppend (map (fn [(f ty/SsaFunction)] -> ty/SsaFunction (if (own? f) f (rewriteFunction prefix found.keys f))) m.functions) inits)))))

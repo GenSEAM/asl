@@ -304,6 +304,45 @@ fn ! testSplitNames -> Bool
       (assert (= (ir/renameLocal "@str.7 = private c\"@str.9\"\n  call @f(ptr @strVal.4, ptr @str.7)\n") "@str.0 = private c\"@str.9\"\n  call @f(ptr @strVal.0, ptr @str.0)\n") "string constants and cells are renumbered by first use, quoted text untouched")
       true)
 
+; (:m :ref LINK-TIME :do "captureless closures are hoisted into program-wide singletons; a closure added in one module must not rename the singletons other modules use, or their parts miss the store. lib and mid each return one, main calls both; one edit adds a second to lib, the next one to mid")
+fn hookText name: String n: String extra: Bool -> String
+  (stringJoin (list (str "(module bcfx/" name " :x [hooks one" (if extra " two" "") "] :i [])") ""
+                    "fn one -> (fn [Int64] -> Int64)" (str "  (fn [(x Int64)] -> Int64 (+ x " n "))") ""
+                    (if extra (str "fn two -> (fn [Int64] -> Int64)\n  (fn [(x Int64)] -> Int64 (+ x " n "0))\n") "")
+                    "fn hooks -> Int64"
+                    (if extra "  (let [(f (one)) (g (two))] (f (g 0)))" "  (let [(f (one))] (f 0))") "") "\n")
+
+fn ! writeHooks! dir: String libExtra: Bool midExtra: Bool -> Bool
+  (and (ok? (fileWrite (str dir "/lib.asl") (hookText "lib" "1" libExtra)))
+       (and (ok? (fileWrite (str dir "/mid.asl") (hookText "mid" "2" midExtra)))
+            (ok? (fileWrite (str dir "/main.asl") (stringJoin (list "(module bcfx/main :x [main] :i [(bcfx/mid :a m) (bcfx/lib :a l)])" ""
+                                                                     "fn ! main args: (List String) -> (Result Int64 String)"
+                                                                     "  (do (println (stringFromInt64 (+ (* 10 (l/hooks)) (m/hooks)))) (ok 0))" "") "\n")))))
+
+fn ! testSingletons env: Env -> Bool
+  (let [(own (with env :dir (str env.dir "/hooks") :store (str env.store "/hooks")))
+        (_ (dirCreate own.dir))
+        (_ (dirCreate own.store))
+        (_ (fileWrite (str own.dir "/.asl.config.asn") (configText)))
+        (_ (writeHooks! own.dir false false))
+        (cold (buildIn! own 21 16))
+        (_ (writeHooks! own.dir true false))
+        (libEdit (buildIn! own 22 16))
+        (_ (writeHooks! own.dir true true))
+        (midEdit (buildIn! own 23 16))]
+    (do (println (str "(:singletons :lib (" (stringJoin (compiledOf libEdit) " ") ") :mid (" (stringJoin (compiledOf midEdit) " ") "))"))
+        (assert (= cold.out "12\n") (str "the hooks binary calls one closure per module: " cold.out cold.err))
+        (assert (= libEdit.out "112\n") (str "the binary follows the closure added to lib: " libEdit.out libEdit.err))
+        (assert (= midEdit.out "132\n") (str "the binary follows the closure added to mid: " midEdit.out midEdit.err))
+        (assert (listContains? (compiledOf libEdit) "bcfx$2Flib") (str "the lib edit compiles lib: " (stringJoin (compiledOf libEdit) " ")))
+        (assert (not (listContains? (compiledOf libEdit) "bcfx$2Fmid")) (str "a closure added to lib leaves mid's part as it was: " (stringJoin (compiledOf libEdit) " ")))
+        (assert (listContains? (compiledOf cold) "@singletons") (str "the singleton inits and getters are a part of their own, not the entry module's: " (stringJoin (compiledOf cold) " ")))
+        (assert (listContains? (compiledOf libEdit) "@singletons") (str "a closure added to lib compiles the singletons part: " (stringJoin (compiledOf libEdit) " ")))
+        (assert (listContains? (compiledOf midEdit) "bcfx$2Fmid") (str "the mid edit compiles mid: " (stringJoin (compiledOf midEdit) " ")))
+        (assert (not (listContains? (compiledOf midEdit) "bcfx$2Flib")) (str "a closure added to mid leaves lib's part as it was: " (stringJoin (compiledOf midEdit) " ")))
+        (assert (<= (listLength (compiledOf libEdit)) 5) (str "a closure added to lib compiles at most lib, main (which inlines lib), @singletons, @globals and main's init: " (stringJoin (compiledOf libEdit) " ")))
+        true))
+
 fn ! runTests -> Bool
   (let [(root (resultOr (realPath ".") "."))
         (work (str root "/.asl/cache/buildCacheTest." (stringFromInt64 (procSelf))))
@@ -319,6 +358,7 @@ fn ! runTests -> Bool
         (cycle (if (and made (ok? asl1)) (testCycle env) false))
         (buckets (if (and made (ok? asl1)) (testBuckets env) false))
         (race (if (and made (ok? asl1)) (testRace env) false))
+        (singletons (if (and made (ok? asl1)) (testSingletons env) false))
         (storeFor (testStoreFor env))
         (atomic (testAtomic env))
         (sweep (testSweep env))
@@ -330,6 +370,7 @@ fn ! runTests -> Bool
         (assert cycle "the cached build cycle")
         (assert buckets "the bucketed build cycle")
         (assert race "the multi-process store race")
+        (assert singletons "a closure added in one module recompiles no other module's part")
         (assert storeFor "the configured object store path")
         (assert atomic "objects land by rename")
         (assert sweep "the sweep respects leases")

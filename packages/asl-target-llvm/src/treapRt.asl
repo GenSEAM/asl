@@ -448,6 +448,74 @@ fn rankBody -> (List String)
         (str "  %r = tail call tailcc i64 " (refSym (rankName)) "(%Val %rankArg0)")
         "  ret i64 %r")
 
+; (:m :ref MAP-GET-FRONT :do "mapGet, mapGetOr and mapHas? walk preludeTreeGet, preludeTreeGetOr and preludeTreeHas? down to the node holding the key or to a leaf; the compiled walk tests the ctor and arity, dups and drops nothing but runs one call per level, so the front is a loop over borrowed nodes with the five-field arity as the node test (the other fronts use it too; importing rtValue for the ctor id moved the prelude into an arena bucket of the parts build, which turns every treap front off there) and the key order of treapRt.cmp, and hands the node it stops at to the reference, which builds the some, dups the value or takes the default exactly as its own recursion would; a hit in has? returns true without the call")
+fn getNames -> (List String)
+  (list "preludeTreeGet" "preludeTreeGetOr" "preludeTreeHas$3F")
+
+fn getArity name: String -> Int64
+  (if (= name "preludeTreeGetOr") 3 2)
+
+fn getRet name: String -> String
+  (if (= name "preludeTreeHas$3F") "i1" "%Val")
+
+fn getShapeOk? header: String name: String -> Bool
+  (let [(inside (beforeFirst (afterFirst header (mangled name)) ")"))
+        (ps (stringSplit inside ","))]
+    (and (stringContains? header (str "tailcc " (getRet name) " " (mangled name)))
+         (and (= (listLength ps) (getArity name))
+              (listAll? (fn [(p String)] -> Bool (stringStartsWith? (stringTrim p) "%Val ")) ps))))
+
+fn getArgs name: String -> (List String)
+  (map (fn [(i Int64)] -> String (str "%treapArg" i)) (range 0 (getArity name)))
+
+fn getBody name: String -> (List String)
+  (let [(rest (optionOr (listTail (getArgs name)) (list)))
+        (refCall (str "  %r = musttail call tailcc " (getRet name) " " (refSym name) "(" (argList (cons "%h" rest)) ")"))]
+    (list "  br label %loop"
+          "loop:"
+          "  %h = phi %Val [ %treapArg0, %entry ], [ %hl, %goL ], [ %hg, %goG ]"
+          "  %t0 = extractvalue %Val %h, 0"
+          "  %t = and i64 %t0, 4294967295"
+          "  %isC = icmp eq i64 %t, 8"
+          "  br i1 %isC, label %obj, label %stop"
+          "obj:"
+          "  %w = extractvalue %Val %h, 1"
+          "  %o = inttoptr i64 %w to ptr"
+          "  %nz = icmp ne ptr %o, null"
+          "  br i1 %nz, label %ctor, label %stop"
+          "ctor:"
+          "  %nbp = getelementptr inbounds i8, ptr %o, i64 12"
+          "  %nb = load i32, ptr %nbp"
+          "  %isN = icmp eq i32 %nb, 5"
+          "  br i1 %isN, label %node, label %stop"
+          "node:"
+          (slotAt "%ckp" "%o" 0)
+          "  %ck = load %Val, ptr %ckp"
+          "  %c = call i64 @treapRt.cmp(%Val %treapArg1, %Val %ck)"
+          (str "  switch i64 %c, label %goG [ i64 0, label %" (if (= name "preludeTreeHas$3F") "hit" "stop") " i64 -1, label %goL ]")
+          "goL:"
+          (slotAt "%hlp" "%o" 3)
+          "  %hl = load %Val, ptr %hlp"
+          "  br label %loop"
+          "goG:"
+          (slotAt "%hgp" "%o" 4)
+          "  %hg = load %Val, ptr %hgp"
+          "  br label %loop"
+          (if (= name "preludeTreeHas$3F") "hit:" "")
+          (if (= name "preludeTreeHas$3F") "  ret i1 true" "")
+          "stop:"
+          refCall
+          (str "  ret " (getRet name) " %r")))
+
+fn getChunk chunk: String -> String
+  (let [(header (beforeFirst chunk "\n"))]
+    (match (listFind (fn [(n String)] -> Bool (stringContains? header (mangled n))) (getNames))
+      ((none) chunk)
+      ((some n)
+        (if (not (getShapeOk? header n)) chunk
+          (str (defineText (str (beforeFirst header (mangled n)) (mangled n) (argList (getArgs n)) ") {") (getBody n))
+               "\ndefine " (stringReplace chunk header (stringReplace header (mangled n) (str (refSym n) "("))))))))
+
 fn rankChunk chunk: String -> String
   (let [(header (beforeFirst chunk "\n"))]
     (if (or (not (stringContains? header (mangled (rankName)))) (not (rankShapeOk? header))) chunk
@@ -476,6 +544,6 @@ fn treapSplice text: String notrace: Bool -> String
         (present (filter (fn [(n String)] -> Bool (listAny? (fn [(h String)] -> Bool (and (stringContains? h (mangled n)) (shapeOk? h n))) headers)) (names)))]
     (if (or (not notrace) (or (listEmpty? present) (not (stringContains? text "@opsrt.keyCmp(%Val %a, %Val %b) {"))))
       text
-      (str (stringJoin (cons (optionOr (listHead chunks) "") (map (fn [(c String)] -> String (rankChunk (spliceChunk present c))) (optionOr (listTail chunks) (list)))) "\ndefine ")
+      (str (stringJoin (cons (optionOr (listHead chunks) "") (map (fn [(c String)] -> String (getChunk (rankChunk (spliceChunk present c)))) (optionOr (listTail chunks) (list)))) "\ndefine ")
            "\n" (cmpText) "\n" (hasText) "\n"
            (if (and (listContains? present "mapSet") (listAll? (fn [(d String)] -> Bool (listContains? present d)) (needs "mapSet"))) (str (setText) "\n") ""))))

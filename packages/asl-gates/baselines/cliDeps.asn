@@ -1,4 +1,4 @@
-(:cliDeps :method "import closure of asl/packages/asl-cli/src/native.asl by the checker resolver plus prelude.asl and prelude/native, as depsOf! in nativeBuild builds it; audit deps --record" :scope "main worktree, native CLI" :date "2026-11-26" :count 246 :core (asl-parser asl-checker asl-ir asl-compiler asl-codegen asl-syntax asl-target-llvm asl-cli) :tools (asl-forms asl-intel asl-gateway asl-html asl-pack asl-gates asl-target-js asl-target-py asl-target-go asl-harness asl-engine asl-remote asl-coord asl-agent tools))
+(:cliDeps :method "import closure of asl/packages/asl-cli/src/native.asl by the checker resolver plus prelude.asl and prelude/native, as depsOf! in nativeBuild builds it; audit deps --record" :scope "main worktree, native CLI" :date "2026-11-26" :count 247 :core (asl-parser asl-checker asl-ir asl-compiler asl-codegen asl-syntax asl-target-llvm asl-cli) :tools (asl-forms asl-intel asl-gateway asl-html asl-pack asl-gates asl-target-js asl-target-py asl-target-go asl-harness asl-engine asl-remote asl-coord asl-agent tools))
 (:dep :path "asl/host/out/libaslrt.a")
 (:dep :path "asl/packages/asl-checker/src/check.asl")
 (:dep :path "asl/packages/asl-checker/src/checkCached.asl")
@@ -213,6 +213,7 @@
 (:dep :path "asl/packages/asl-target-llvm/src/rtValue.asl")
 (:dep :path "asl/packages/asl-target-llvm/src/ssa.asl")
 (:dep :path "asl/packages/asl-target-llvm/src/ssaOpt.asl")
+(:dep :path "asl/packages/asl-target-llvm/src/strRt.asl")
 (:dep :path "asl/packages/asl-target-llvm/src/sys.asl")
 (:dep :path "asl/packages/asl-target-llvm/src/sysNet.asl")
 (:dep :path "asl/packages/asl-target-llvm/src/sysProc.asl")

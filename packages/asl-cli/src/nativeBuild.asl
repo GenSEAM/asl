@@ -1002,7 +1002,8 @@ fn ! linkCached! b: Build clang: String flags: (List String) ll: String out: Str
                       (misses (filter (fn [(p (Pair Int64 (Pair Int64 Keyed)))] -> Bool (> (pairFirst (pairSecond p)) 0)) (enumerate tagged)))
                       (missKeyed (listSortBy (fn [(p (Pair Int64 Keyed))] -> Int64 (- 0 (stringLength (kText p))))
                                              (map (fn [(p (Pair Int64 (Pair Int64 Keyed)))] -> (Pair Int64 Keyed) (pair (pairFirst p) (pairSecond (pairSecond p)))) misses)))
-                      (batches (batchesOf missKeyed b.buckets))]
+                      (batches (batchesOf missKeyed b.buckets))
+                      (t0 (monotonicNs))]
                   (match (compileMisses! b clang flags b.objs batches n)
                     ((err e) (err e))
                     ((ok _) (let [(objects (map (fn [(k Keyed)] -> String (os/objPath b.objs k.key)) keyed))
@@ -1010,8 +1011,11 @@ fn ! linkCached! b: Build clang: String flags: (List String) ll: String out: Str
                                               :compiled (map (fn [(p (Pair Int64 Keyed))] -> String (kName p)) missKeyed) :runs (listLength batches)
                                               :reused (map (fn [(p (Pair Int64 Keyed))] -> String (kName p)) (filter (fn [(p (Pair Int64 Keyed))] -> Bool (= (pairFirst p) 0)) tagged))
                                               :corrupt (map (fn [(p (Pair Int64 Keyed))] -> String (kName p)) (filter (fn [(p (Pair Int64 Keyed))] -> Bool (= (pairFirst p) 2)) tagged))))
-                                  (_ (say! (receiptLine r)))]
-                              (match (withSlots! b 1 (fn [(slots Int64)] -> (Result String String) (linkObjs! b clang flags objects (sys/baseName ll) out)))
+                                  (_ (say! (receiptLine r)))
+                                  (t1 (monotonicNs))
+                                  (linked (withSlots! b 1 (fn [(slots Int64)] -> (Result String String) (linkObjs! b clang flags objects (sys/baseName ll) out))))
+                                  (_ (say! (str "(:linkTime :compileMs " (stringFromInt64 (/ (- t1 t0) 1000000)) " :linkMs " (stringFromInt64 (/ (- (monotonicNs) t1) 1000000)) ")")))]
+                              (match linked
                                 ((err e) (err e))
                                 ((ok _) (ok r)))))))))))))
 

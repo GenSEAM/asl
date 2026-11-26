@@ -214,7 +214,11 @@ fn nameOf head: String -> String
 fn lineName line: String -> String
   (optionOr (stringSlice line 1 (optionOr (stringIndexOf line " = ") 1)) "")
 
+; (:m :ref LINK-TIME :do "the hoisted singletons (ssaOpt inits and their globalGet readers) are one part, @singletons, built without copies: under the entry module's name they were 1872 inits in its own 8.5 MB part and 1872 getters in a 7.5 MB one (2026-11-26), so a closure added in any module recompiled both, 14 s and 5 s of clang -c; the getters are still copied into every part that reads them")
 fn groupOf name: String -> String
+  (if (stringContains? name "$2E$40ssaOpt$24") "@singletons" (groupOfModule name))
+
+fn groupOfModule name: String -> String
   (match (stringIndexOf name "$2F")
     ((none) (if (or (= name "main") (= name "asl.main")) "@entry" "rt"))
     ((some p) (let [(before (optionOr (stringSlice name 0 p) ""))
@@ -354,7 +358,7 @@ fn splitBuckets text: String limit: Int64 n: Int64 -> (Result (List Named) Strin
     ((ok s) (let [(ix (indexSplit s n))]
               (match (globalsPart ix)
                 ((err e) (err e))
-                ((ok g) (match (collectNamed (map (fn [(grp String)] -> (Result Named String) (groupPart ix grp (if (= grp "@entry") 0 limit) (listReverse (mapGetOr ix.members grp (list))))) ix.order) (list))
+                ((ok g) (match (collectNamed (map (fn [(grp String)] -> (Result Named String) (groupPart ix grp (if (or (= grp "@entry") (= grp "@singletons")) 0 limit) (listReverse (mapGetOr ix.members grp (list))))) ix.order) (list))
                   ((err e) (err e))
                   ((ok parts) (ok (cons g parts)))))))))
 

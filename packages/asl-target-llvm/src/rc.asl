@@ -4,7 +4,8 @@
       (asl-target-llvm/ssa :a ssa)
       (asl-target-llvm/ssaOpt :a opt)
       (asl-target-llvm/hashRt :a hashRt)
-      (asl-target-llvm/treapRt :a treapRt)])
+      (asl-target-llvm/treapRt :a treapRt)
+      (asl-target-llvm/strRt :a strRt)])
 
 schema Ctx
   user: (Map String Bool)
@@ -3150,7 +3151,7 @@ fn rcFinishTextCounted text: String asan: Bool notrace: Bool counted: Bool -> St
         (appended (if relink (stringReplace arenaed (appendCallText) (appendOwnedCall)) arenaed))
         (reversing (and notrace (and (stringContains? appended (reverseCallText)) (stringContains? appended (reverseOntoCallText)))))
         (undeclared (if reversing (stringReplace appended (reverseCallText) (reverseOwnedCall)) appended))
-        (hashed (oneCharSplice (treapRt/treapSplice (hashRt/hashSplice undeclared notrace) (and notrace (not uses))) notrace))
+        (hashed (oneCharSplice (treapRt/treapSplice (strRt/strSplice (hashRt/hashSplice undeclared notrace) notrace) (and notrace (not uses))) notrace))
         (fin (finishChunks hashed (or asan counted) rooted active))
         (large (filter (fn [(c Int64)] -> Bool (>= c (smallClasses))) fin.classes))
         (small (filter (fn [(c Int64)] -> Bool (< c (smallClasses))) fin.classes))
