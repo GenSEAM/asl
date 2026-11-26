@@ -1,5 +1,5 @@
 (module asl-tools/coord/throughput
-  :x [ProviderDay dailyByProvider renderProviderDay cacheShareOf UnitDay unitsByDay]
+  :x [ProviderDay dailyByProvider renderProviderDay cacheShareOf UnitDay unitsByDay renderUnitDay run errorRow main]
   :i [(aslGateway/usageLedger :a ul) (asl-tools/coord/store :a st)])
 
 ; (:m :ref THROUGHPUT-DAILY :do "one row per UTC day and provider, read from the gateway ledger without writing it: calls, ok, 429s, token sums and the cached share of input tokens")
@@ -145,3 +145,69 @@ fn unitsByDayLoop units: (List st/Task) days: (List (Pair String String)) acc: (
 ; (:m :ref THROUGHPUT-DAILY :do "accepted units per UTC day and channel: days maps unit id to its day, merged/failed/escalated come from Task.st, queued and in-flight units are ignored, rows sorted by day then channel")
 fn unitsByDay units: (List st/Task) days: (List (Pair String String)) -> (List UnitDay)
   (listSortBy dayKeyOf (unitsByDayLoop units days (list)))
+
+; (:m :ref THROUGHPUT-DAILY :do "one ASN line per unit day row, the UnitDay counterpart of renderProviderDay")
+fn renderUnitDay d: UnitDay -> String
+  (str "(:unitDay :day " (asnStr d.day)
+       " :channel " (asnStr d.channel)
+       " :merged " (stringFromInt64 d.merged)
+       " :failed " (stringFromInt64 d.failed)
+       " :escalated " (stringFromInt64 d.escalated) ")")
+
+fn errorRow why: String -> String
+  (str "(:throughput :error :why " (asnStr why) ")")
+
+; (:m :ref THROUGHPUT-DAILY :do "the last N UTC days as [lower, upper) ms bounds: today is included, future days are not")
+fn ! windowBounds daysN: Int64 -> (Pair Int64 Int64)
+  (let [(today (/ (nowNs) 86400000000000))
+        (n (max 1 daysN))]
+    (pair (* (- today (- n 1)) 86400000) (* (+ today 1) 86400000)))
+
+fn inWindow? atMs: Int64 w: (Pair Int64 Int64) -> Bool
+  (and (>= atMs (pairFirst w)) (< atMs (pairSecond w)))
+
+fn ! unitWindow! dir: String units: (List st/Task) w: (Pair Int64 Int64) accU: (List st/Task) accD: (List (Pair String String)) -> (Pair (List st/Task) (List (Pair String String)))
+  (match (listHead units)
+    ((none) (pair accU accD))
+    ((some u)
+     (let [(rest (optionOr (listTail units) (list)))
+           (ms (match (fileStat (st/unitPath dir u.id))
+                 ((ok s) (* s.mtime 1000))
+                 ((err _) 0)))]
+       (if (inWindow? ms w)
+         (unitWindow! dir rest w (listAppend accU (list u)) (listAppend accD (list (pair u.id (ul/dayKeyOf ms)))))
+         (unitWindow! dir rest w accU accD)))))
+
+; (:m :ref THROUGHPUT-DAILY :do "the CLI body: ProviderDay lines then UnitDay lines for the last N UTC days, both bounds applied; an unreadable ledger or store is an error, never an empty report")
+fn ! run ledger: String storeDir: String daysN: Int64 -> (Result (List String) String)
+  (if (or (stringEmpty? ledger) (stringEmpty? storeDir))
+    (err "usage: throughput --ledger PATH --store DIR [--days N]")
+    (match (fileStat ledger)
+      ((err e) (err (str "ledger " ledger ": " e)))
+      ((ok s)
+       (if s.isDir
+         (err (str ledger " is a directory"))
+         (match (ul/readRows! ledger)
+           ((err e) (err e))
+           ((ok rows)
+            (match (st/readUnits! storeDir)
+              ((err e) (err (str "store " storeDir ": " e)))
+              ((ok units)
+               (let [(w (windowBounds daysN))
+                     (kept (filter (fn [(r ul/CallRow)] -> Bool (inWindow? r.atMs w)) rows))
+                     (uw (unitWindow! storeDir units w (list) (list)))
+                     (pLines (map renderProviderDay (dailyByProvider kept)))
+                     (uLines (map renderUnitDay (unitsByDay (pairFirst uw) (pairSecond uw))))]
+                 (ok (listAppend pLines uLines)))))))))))
+
+fn ! printLines! lines: (List String) -> Unit
+  (match (listHead lines)
+    ((none) ())
+    ((some l) (do (println l) (printLines! (optionOr (listTail lines) (list))))))
+
+; (:m :ref THROUGHPUT-DAILY :do "throughput --ledger PATH --store DIR [--days N]: prints the run lines, or one (:throughput :error ...) line and exit 2; no default paths, so an omitted flag never reads ~/.asl")
+fn ! main args: (List String) -> (Result Int64 String)
+  (match (run (st/opt args "ledger" "") (st/opt args "store" "") (st/intOpt args "days" 7))
+    ((err e) (do (println (errorRow e)) (ok 2)))
+    ((ok lines) (do (printLines! lines) (ok 0))))
+
