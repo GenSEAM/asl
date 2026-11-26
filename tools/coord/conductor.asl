@@ -1,5 +1,5 @@
 (module asl-tools/coord/conductor
-  :x [batchVerdictsOwned tagChunks! bisectChunks zipPairs bisectAwait? heldAwait? retryVerdict? bisectTag soloConvert! docAutodrop! docAutodropAt! docAutodropOnce! preexistingOf trainPreexisting! admissionMaxParallelOf admitFull? admitLimitOf scaledEstimateS admitEstimateS! admitLimitFor! stageSecFor! killedReds admitResWith admitSweep! admissionCounts failRes admissionRowOf admissionErrors admissionOn? admissionJobsOf admitScratchOf admitArgv admitLogPath admitRedPath admitRedNote! admissionLine admitResOf admitNote admitRounds! admitRedFix! admitFinish! admitStage lanesIgnored! branchFiles! moveA! checkBaseFor! depBaseIn! dropShBase! ownBase? ownsHeldByActive? ownsFreeFirst! closeStoreDone! baseConfirmEach reviewCountable? reviewReasonKey reviewWhyPath reviewRepeat! reviewWitness! vacuousMarkPath vacuousKey! vacuousMark! vacuousSeen? baseRedPaths baseRedFlaky! baseFlakyMax baseFlakyPath baseFlaky! docOwns ownsPackages cardOf docOwnsNote cardsRegen! needsReviewGreen? withUnitTask formAfter pkgRootOf gateRunRetry! handoffFail! handoffPick! handoffTaskText cacheFault? blockVerdict docRowsCheckAt! docRowsCheckStepsAt! ledgerFindingsAt! workFixOwed? gatesFailureAt! failDebt! failHeadSave! failHeadPath infraGateSig? writerGates fixRoundTask writeRepeatHead! writeRepeatStopsOf writeRepeatBlocks? writeRepeatReturns writeRepeatReturned writeRepeatReturn! writeStopKey writeRepeatRowOf writeRepeatErrors writeRepeatMax writeRepeatRun writeKept? writeCounts? poolLostSig? utf8Clip verdictSig spawnFailedSig repoClip mergeHoldWhy mergeVerdictRes! mergeCheckOpts mergeTimeoutOnly? mergeRetryOnce! receiptHead unverifiedItems timeoutItem? mergeRetryPath timeoutRes? porcelainPaths unquoteGit hubGuard! leonGuard! staleSig? staleField staleWake! unitHead! cdErrors repoPath gradeCommitsPath gradeCommitRecorded? ledgerForged! settleWt! worktreeValid? ownedStates! briefTask! writeResWith pinExtra leonReceiptSave! repoBrokenPath repoErr! repoGate! ledgerState! ledgerSig! seedGradeCommits! ledgerGuard receiptRowOf fail! finish! launch! step! stepAll! priorNote! providerRequeue! worktreesPath wtBase servedField servedAliasOf servedModel journalA! wipSave! gradeLand! staleOwnsFor! CUnit Res Pace Ctx RealCfg
+  :x [satisfiedSig satisfiedSig? satisfiedSigWith! satisfiedRes satisfiedSweep! satisfiedRecheck! satisfiedRecheckPath satisfiedClose! emptyWriteSig? batchVerdictsOwned tagChunks! bisectChunks zipPairs bisectAwait? heldAwait? retryVerdict? bisectTag soloConvert! docAutodrop! docAutodropAt! docAutodropOnce! preexistingOf trainPreexisting! admissionMaxParallelOf admitFull? admitLimitOf scaledEstimateS admitEstimateS! admitLimitFor! stageSecFor! killedReds admitResWith admitSweep! admissionCounts failRes admissionRowOf admissionErrors admissionOn? admissionJobsOf admitScratchOf admitArgv admitLogPath admitRedPath admitRedNote! admissionLine admitResOf admitNote admitRounds! admitRedFix! admitFinish! admitStage lanesIgnored! branchFiles! moveA! checkBaseFor! depBaseIn! dropShBase! ownBase? ownsHeldByActive? ownsFreeFirst! closeStoreDone! baseConfirmEach reviewCountable? reviewReasonKey reviewWhyPath reviewRepeat! reviewWitness! vacuousMarkPath vacuousKey! vacuousMark! vacuousSeen? baseRedPaths baseRedFlaky! baseFlakyMax baseFlakyPath baseFlaky! docOwns ownsPackages cardOf docOwnsNote cardsRegen! needsReviewGreen? withUnitTask formAfter pkgRootOf gateRunRetry! handoffFail! handoffPick! handoffTaskText cacheFault? blockVerdict docRowsCheckAt! docRowsCheckStepsAt! ledgerFindingsAt! workFixOwed? gatesFailureAt! failDebt! failHeadSave! failHeadPath infraGateSig? writerGates fixRoundTask writeRepeatHead! writeRepeatStopsOf writeRepeatBlocks? writeRepeatReturns writeRepeatReturned writeRepeatReturn! writeStopKey writeRepeatRowOf writeRepeatErrors writeRepeatMax writeRepeatRun writeKept? writeCounts? poolLostSig? utf8Clip verdictSig spawnFailedSig repoClip mergeHoldWhy mergeVerdictRes! mergeCheckOpts mergeTimeoutOnly? mergeRetryOnce! receiptHead unverifiedItems timeoutItem? mergeRetryPath timeoutRes? porcelainPaths unquoteGit hubGuard! leonGuard! staleSig? staleField staleWake! unitHead! cdErrors repoPath gradeCommitsPath gradeCommitRecorded? ledgerForged! settleWt! worktreeValid? ownedStates! briefTask! writeResWith pinExtra leonReceiptSave! repoBrokenPath repoErr! repoGate! ledgerState! ledgerSig! seedGradeCommits! ledgerGuard receiptRowOf fail! finish! launch! step! stepAll! priorNote! providerRequeue! worktreesPath wtBase servedField servedAliasOf servedModel journalA! wipSave! gradeLand! staleOwnsFor! CUnit Res Pace Ctx RealCfg
       cuDir cuPath journalPath escalationsPath runsDir runPath runRow renderCUnit parseCUnit readCUnits! writeCUnit! costText renderRes parseRes
       allowanceUnlimited fixedPace jobserverPace gateSig tickRepo! trainLimitFitOf checkBudgetFitOf checkBudgetFit trainLimitFit! trainSig stillRunning heavyPending deadlineSig? deadlineLeftS tierTotal deadlinePath deadlineLeftPath deadlineFresh? deadlineForget! trainDeadline! deadlineWake! prePlanAttempt? newestAttemptText! trainTimeoutSig? trainTimeoutWhy trainTimesRow trainTimeout! trainTimeoutPath trainTimeoutWake! mergeYield! mergeCountIn redWakeMax mergeFair! mergingCount runningCount mergeSigKey mergeFail! mergeFailsAfter mergeRedRoundsMax mergeRedRowOf mergeRedErrors mergeRedRounds mergeRedSuitesMax mergeRedErrMax MergeRed mergeRedOf mergeRedNote mergeRedPath mergeRedNote! withMergeRed mergeRedHistory newestTrainOut! mergeRedOrFail! redSameSig? mergeBasePath redTrainPath redSamePath redTrainRow! redTrainField! redSameNow! redSame! redSameBlock! redWake! redSuitesText mergeRedFixing? progressed? bpErrors bpMaxOf mergeHeld? bpHeldPath bpHeldText bpNote! ladderProblems startupProblemsIn stillRunning trainErrors trainArgv trainArgvAll admittedArgs admittedLogs! trainBatchOf batchable? batchableNow! batchPick batchGroup mainNames! additive! branchText! pkgDirOf additiveFiles? trainBatchAdditiveOf trainMergeWipOf wipHeld? wipHeldPath wipNote! mergeShared? rdRowOf rdErrors rdWaitS rdArbiter arbiterRung deferMarkPath arbiterMarkPath markAt! reviewDeferClear! deferMark! deferredRungIn legacyMark! reviewDeferBlock! reviewArbiter! reviewDeferSweep! batchPath passPath batchPlan! batchVerdicts batchRes checkBudgetLeft passRow passOf passengersOf! mergeBatchWith mergeBatchClocked monoSec! applyPassengers! baseRedSig? mergeCheckStepS baseHeld? baseHold! devRepoPath trainHead! trainKeepDefault trainKeepOf trainsDir dropTrains! closeOne! attemptFiles keepTrain! mergeBusy? surfaceReads! storeReadError! quarantinedIds quarantineRow! realCtx trainLimitSec writerNiced stageArgv! estimateSOf trainLimitOf trainEstimateS! trainLimitFor! stageSecDefault clampMergeCheckSec renamePairs ownsRemap! releaseQuarantined! unparseableIds! quarantineDir mergeRes mergeResWith mergeVerdictRes! mergeCheckWhy realMergeCheck! rulingVerdict baseRedLine baseRedReceiptPath baseRedNote! outsideOf mainRedPath mainRedLoadPath mainRedRow mainRedNote! aloneGreen! mainRedAfter!
       requestClose! closeDrain! failT! staleStateSweep! closePath depsMerged? depStalled? depBlockWhy armOf writeArm armExtra withToolRoot! vacuousWrite? vacuousSig vacuousSig? requestRebrief! rebriefDrain! rebriefOne! rebriefPath requestRemodel! remodelRefusal remodelAliasKnown? remodelDrain! remodelOne! remodelAliasOf remodelAliasPath remodelCfg inFlightState? ownedChanges! commitWrite! noEdits? blankSlate? vacuousAround! aheadGreen! baseGreen! baseGreenPath baseGreenNoteN gateInOwns? harnessPath? pinDrop! aheadRedPath reviewFailedSinceWriter? onBaseRun! onBaseEnter! onBaseHeal! attachOrAddIn! outsideOwned! writerOf! baseRef moveA! resolved! depBase! repoBase! aheadMarked? commitsPast? checkOne! gateTimeoutSig gateRowOf gateErrors gateCheckS gateTimeoutSig? gateDoneRes move! waitMore! parkedOf gateTimeoutRequeue! wakeRowsOf wakeErrors freeWake! blockSig reuseWt! baseNote! promoteDev! dispatchedModel unknownWriterFor reviewWriterOf! pickWriteProfile pickWriteProfileH pickWriteProfileX writeProfileFor stalledProfilesOf stalledProfilePath schedPace lightSlotsAt! rungCap hopsSince pfDefaultPatterns pfRowOf pfPatterns pfBackoffS pfMaxInRow pfErrors pfCfg providerFailSig? noCommits? providerHit? providerWaiting? pwLast offerBacklog! leadBacklogCap leadFresh? leadTtlMs nextRung! priorNote! tick! wake! status! drain! stopAll! gitOut gatesRes gatesResN docRowsCheck! redBaseRow redBaseHit redCached! redBefore! redBeforeRefusal refuseRes redOverlayPaths testPath? loadUnit! writeRes! realRes realLaunch attachOrAdd parkedRows! needRows! importCycle! ledgerPath offerStrong! lastTiers tiersOfRows offeredRung! offerPath freshBase! leonTokens leonCost dropRemotes! mergeEnv realPace      settled? realCfg sigKey laneSnapshot refreshWake! availWake! availNames starvedAwait? AwaitScan AvailPlan awaitScan availPlan allowanceOf staggered wakeUpTo! availWakeSpent! deadAwait? startupProblemsFor stopPath requestStop! restartPath draining? requestRestart! restartUntil! flyingIds! restart! loopOnce! runLoop! gatesStage
@@ -1534,6 +1534,8 @@ fn ! finish! ctx: Ctx u0: st/Task c: CUnit res0: Res -> Unit
               ())
           (if (modelEscalatedSig? res.sig)
             (let [(_ (parkModelEscalated! ctx c res))] ())
+          (if (satisfiedSig? res.sig)
+            (satisfiedClose! ctx c res)
           (if (vacuousSig? res.sig)
             (let [(_ (wipSave! ctx c.id "vacuousGate"))
                   (_ (vacuousMark! ctx u c))
@@ -1542,7 +1544,7 @@ fn ! finish! ctx: Ctx u0: st/Task c: CUnit res0: Res -> Unit
                   (_ (vacuousNeed! ctx c res))
                   (_ (move! ctx c1 "blocked" "write" res.model res.tokens res.costMicro (str "escalated: " (verdictSig res.sig)) res.ms))]
               ())
-            (let [(_ (failT! ctx c "write" res.model res.sig res.ms res.tokens res.costMicro))] ()))))))))
+            (let [(_ (failT! ctx c "write" res.model res.sig res.ms res.tokens res.costMicro))] ())))))))))
       ((= c.st "gating")
         ; (:m :ref TLE-1-BASE-GREEN-ISSUED :do "a unit whose gate was green on its blank base with N executed asserts (runs/UNIT-baseGreen.txt) is green only with more than N: the same count is the base again and goes back to the writer as a gates failure")
         (if (and (= res.exit 0) (and (> res.asserts 0) (> res.asserts (baseGreenNoteN ctx.dir c.id u.gate))))
@@ -1926,6 +1928,7 @@ fn ! tickRepo! ctx: Ctx -> (Result Int64 String)
             (_ (admitSweep! ctx.dir))
             (_ (reapLeases! ctx))
             (_ (retryBlocked! ctx units))
+            (_ (satisfiedSweep! ctx))
             (_ (needsPlanSweep! ctx units))
             (_ (depWake! ctx units))
             (_ (laneWake! ctx))
@@ -4763,6 +4766,71 @@ fn vacuousSig gate: String -> String
 fn vacuousSig? sig: String -> Bool
   (stringStartsWith? sig "vacuousGate: ")
 
+; (:m :ref NODE2-DEPCHAIN-MEMLENIENT :do "a writer that changed nothing because the work is already on the base is checked, not escalated: the unit gate runs on the base and green with executed asserts closes the unit as satisfiedByBase, merged for its dependents (TOOL-MEM-LENIENT blocked eight units behind it); red keeps the escalation")
+fn satisfiedSig gate: String base: String -> String
+  (str "satisfiedByBase: " gate " green on " base)
+
+fn satisfiedSig? sig: String -> Bool
+  (stringStartsWith? sig "satisfiedByBase: ")
+
+fn ! satisfiedSigWith! gate: String base: String run: (fn ! [] -> (Pair Int64 Int64)) -> String
+  (let [(r (run))]
+    (if (and (= (pairFirst r) 0) (> (pairSecond r) 0)) (satisfiedSig gate base) ""))
+
+fn satisfiedRes sig: String wt: String branch: String executed: Int64 -> Res
+  (with (failRes sig) :ok 0 :wt wt :branch branch :exit 0 :asserts executed :verdict "")
+
+fn satisfiedRecheckPath dir: String id: String -> String
+  (runPath dir id "satisfyRecheck" "txt")
+
+; (:m :ref NODE2-DEPCHAIN-MEMLENIENT :do "a unit already blocked by an empty-diff write (vacuousGate or noEdit) is re-evaluated once: a marker holding its signature sends it to ready, and its next write stage runs the base gate before any writer call; the marker is consumed at once, so there is one recheck per unit")
+fn emptyWriteSig? sig: String -> Bool
+  (or (vacuousSig? sig) (or (modelEscalatedSig? sig) (stringStartsWith? sig "noEdit")))
+
+fn ! satisfiedSweep! ctx: Ctx -> Int64
+  (let [(hits (filter (fn [(c CUnit)] -> Bool
+                        (and (= c.st "blocked")
+                             (and (stringEmpty? c.await)
+                                  (and (emptyWriteSig? c.sig)
+                                       (and (> c.tokens 0) (not (fileExists? (satisfiedRecheckPath ctx.dir c.id))))))))
+                      (readCUnits! ctx.dir)))
+        (done (map (fn [(c CUnit)] -> Bool
+                     (let [(_ (dirCreate (runsDir ctx.dir)))
+                           (_ (fileWrite (satisfiedRecheckPath ctx.dir c.id) (str c.sig "\n")))
+                           (_ (move! ctx (with c :await "" :epoch 0 :waited 0 :esc 0 :sig "") "ready" "satisfyRecheck" "" 0 0 "satisfyRecheck: base gate before a writer" 0))]
+                       true))
+                   hits))]
+    (listLength done))
+
+fn ! satisfiedClose! ctx: Ctx c: CUnit res: Res -> Unit
+  (let [(_ (dropLease! ctx c))
+        (_ (match (st/markDone! ctx.dir c.id "satisfiedByBase")
+             ((ok _) true)
+             ((err e) (ok? (fileAppend (journalPath ctx.dir) (str "(:closeStoreRefused :unit " (st/q c.id) " :why " (st/q e) " :at " (n (nowMs)) ")\n"))))))
+        (_ (pwReset! ctx.dir c.id))
+        (_ (move! ctx (with (cleaned c c.lane) :sig res.sig) "merged" "write" res.model res.tokens res.costMicro res.sig res.ms))]
+    ())
+
+fn ! recheckOrBaseGreen! rc: RealCfg dir: String u: st/Task p: String -> (Option Res)
+  (match (satisfiedRecheck! rc dir u p)
+    ((some r) (some r))
+    ((none) (baseGreen! rc dir u p)))
+
+; (:m :ref NODE2-DEPCHAIN-MEMLENIENT :do "the marked recheck inside the write stage: the marker is consumed, and only a blank tree is judged; green on the base is satisfiedByBase, red returns the signature the unit was blocked with, so the block and its escalation stay")
+fn ! satisfiedRecheck! rc: RealCfg dir: String u: st/Task p: String -> (Option Res)
+  (let [(mark (satisfiedRecheckPath dir u.id))]
+    (if (not (fileExists? mark)) none
+      (let [(orig (stringTrim (readOr mark)))
+            (_ (pathRemove mark))]
+        (if (or (stringEmpty? u.gate) (not (blankSlate? p (baseRef u) (entryFiles u.owns)))) none
+          (let [(head (headOf! p))
+                (r (baseGateRun! rc u.gate p))
+                (sig (satisfiedSigWith! u.gate (utf8Clip head 9) (fn [] -> (Pair Int64 Int64) r)))
+                (_ (fileAppend (journalPath dir) (str "(:satisfyRecheck :unit " (st/q u.id) " :head " (st/q head) " :gateExit " (n (pairFirst r)) " :executed " (n (pairSecond r)) " :satisfied " (if (stringEmpty? sig) "false" "true") ")\n")))]
+            (some (if (stringEmpty? sig)
+                    (with (failRes (if (stringEmpty? orig) (vacuousSig u.gate) orig)) :wt p :branch (str "sh/" u.id) :exit 0 :asserts (pairSecond r))
+                    (satisfiedRes sig p (str "sh/" u.id) (pairSecond r)))))))))
+
 ; (:m :ref VACUOUS-SPEC-BLOCK :do "a unit whose gate is green on its merge-base with executed asserts is blocked at claim with one (:need :unit ID :needs gate :do WHY) row for the lead and no writer or review call; WHY is the red-before refusal text the gates stage already gives, so the writer and the lead read the same instruction")
 fn vacuousBlockWhy executed: Int64 -> String
   (redBeforeRefusal (pair 0 executed) "")
@@ -5529,7 +5597,7 @@ fn ! writeResWith run: (fn ! [RealCfg String String String String String (List S
         (match (handoffFail! p dir u)
         ((some pickFail) pickFail)
         ((none)
-        (match (baseGreen! rc dir u p)
+        (match (recheckOrBaseGreen! rc dir u p)
         ((some parked) parked)
         ((none)
         (let [(owed (workFixOwed? dir u.id p))
@@ -5552,6 +5620,8 @@ fn ! writeResWith run: (fn ! [RealCfg String String String String String (List S
                          (and (noEdits? p (baseRef u) (entryFiles u.owns)) (or (= d.exit 0) (listContains? (list "noChange" "needsReview") (stopOf d.out))))
                          (and (pairSecond pv) (not (commitsPast? p (baseRef u))))))
               (stop (stopOf d.out))
+              ; (:m :ref NODE2-DEPCHAIN-MEMLENIENT :do "an empty-diff write that claims the work is already done runs the unit gate on the base: green is satisfiedByBase, red leaves the vacuous signature and its escalation")
+              (sat (if (or vacuous (and (= stop "modelEscalated") (and (noEdits? p (baseRef u) (entryFiles u.owns)) (not (commitsPast? p (baseRef u)))))) (let [(r (baseGateRun! rc u.gate p))] (pair (satisfiedSigWith! u.gate (utf8Clip (headOf! p) 9) (fn [] -> (Pair Int64 Int64) r)) (pairSecond r))) (pair "" 0)))
               ; (:m :ref COND-WORK-PRESENT :do "a write that ends noChange on a branch already ahead of its base, with no fix owed (no gates or review failure since the last writer run), is written: the work is present and gating tests it; with a fix owed noChange stays a failure")
               (noChangeOk (and (= stop "noChange") (and (!= d.exit 0) (and (not owed) (commitsPast? p (baseRef u))))))
               (modelEsc (and (= stop "modelEscalated") (not vacuous)))
@@ -5562,7 +5632,7 @@ fn ! writeResWith run: (fn ! [RealCfg String String String String String (List S
               ; (:m :ref CONDUCTOR-ZERO-MERGE :do "review diffs base...HEAD and merge trains the branch, so a write is progress only when a commit landed: an owned edit the driver could not commit was reviewed as an empty diff 6 times (NODE2-ASEX-DETACHED)")
               (noEdit (and (= d.exit 0) (not (commitsPast? p (baseRef u)))))]
           (Res :tiers "" :ok (if (and (or (= d.exit 0) softOk) (and (not noEdit) (and (not vacuous) (not modelEsc)))) 1 0) :wt p :branch (str "sh/" u.id) :model model :alias (servedAliasOf d.out) :tokens (leonTokens d.out) :costMicro (leonCost d.out (rs/costRows (readOr (str rc.home "/.asl/gateway.asn")) (readOr rc.lanes)) model) :claimedGreen 0
-               :sig (cond (vacuous (vacuousSig u.gate)) (modelEsc (modelEscalatedSig d.out)) ((and (!= d.exit 0) (not softOk)) (writeFailSig d.out)) (noEdit "noEdit") (else "")) :ms d.ms :exit (if softOk 0 d.exit) :asserts 0 :verdict ""))))))))))))))
+               :sig (cond ((not (stringEmpty? (pairFirst sat))) (pairFirst sat)) (vacuous (vacuousSig u.gate)) (modelEsc (modelEscalatedSig d.out)) ((and (!= d.exit 0) (not softOk)) (writeFailSig d.out)) (noEdit "noEdit") (else "")) :ms d.ms :exit (if softOk 0 d.exit) :asserts 0 :verdict ""))))))))))))))
 
 fn ! currentBranch dir: String -> String
   (let [(d (fr/runOne (fr/job (list "git" "-C" dir "rev-parse" "--abbrev-ref" "HEAD") dir (fr/childEnv (list)))))]
