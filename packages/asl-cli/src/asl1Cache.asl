@@ -379,11 +379,13 @@ fn ! nativeStage! compiler: String source: String root: String lib: String clang
                        ((err e) (do (drop part) (err (str "cannot mark the tracing stage: " e))))
                        ((ok _) (ok part))))))))
 
+; (:m :ref ASL1-STORE-RACE :do "a stage names its IR and output by pid and clock, never by the compiler path alone: concurrent cold builds share the seed and the newest cached compiler, and the fixed names <compiler>.boot.ll, .boot.native and their .partN.ll made one builder overwrite or drop the files another was linking (clang: no input files, native asl1 stage failed exit 127); only a stage output this call made is dropped")
 fn ! stageWith! root: String compiler: String source: String lib: String clang: String rcArgs: (List String) -> (Result String String)
-  (let [(ll (str compiler ".boot.ll"))
-        (part (str compiler ".boot.native"))
+  (let [(tag (str (stringFromInt64 (procSelf)) "x" (stringFromInt64 (nowNs))))
+        (ll (str compiler ".boot." tag ".ll"))
+        (part (str compiler ".boot." tag ".native"))
         (compiled (sys/runAt! root (listAppend (jp/niceWords) (listAppend (list compiler "build" source "-o" ll) rcArgs))))
-        (inputCleanup (if (stringContains? compiler ".boot.native") (and (drop compiler) (drop (str compiler ".tracing"))) true))]
+        (inputCleanup (if (and (stringContains? compiler ".boot.") (stringEndsWith? compiler ".native")) (and (drop compiler) (drop (str compiler ".tracing"))) true))]
     (if (!= compiled 0)
       (do (drop ll) (drop part) (err (str "native asl1 stage failed (exit " (stringFromInt64 compiled) ")")))
       (let [(linked (partsLink! root clang lib ll part))]
