@@ -645,7 +645,7 @@ fn objectSeeds -> (List String)
 fn nonObjectImports -> (List String)
   (list "asl-tools/corpusNative" "asl-tools/renderTag" "asl-syntax/asl/paren" "asl-tools/fleet/run" "asl-cli/nativeCli"
         "asl/packages/asl-cli/src/system" "asl/packages/asl-cli/src/asl1Cache" "asl/packages/asl-cli/src/nativeBuild" "asl/packages/asl-cli/src/rcConfig"
-        "asl-cli/verify" "asl-compiler/checkCache" "asl-checker/checkCached" "asl-checker/resolve")
+        "asl-cli/verify" "asl-compiler/checkCache" "asl-checker/checkCached" "asl-checker/resolve" "tools/fleet/cache")
 
 ; (:m :ref NT-FP-NARROW :do "the module header of a source: its lines up to the first column-0 form or comment after the module line (a header may hold blank lines, asl-target-llvm/ssa does); none when it does not open with (module or its parens do not balance outside strings, and then the closure memo is not trusted")
 fn headerPrefix src: String -> (Option String)
