@@ -33,8 +33,9 @@ fn initRepo! root: String initial: String -> Bool
 fn readRepoFile root: String -> String
   (resultOr (fileReadString (str root "/subject.txt")) "")
 
+; (:m :ref LEON-CONTEXT-DEDUPE :do "the reads alternate two forms: the same reply three turns in a row with nothing written is now a repeat streak that takes a fresh look, and this scenario is about compaction")
 fn fortyReplies -> (List String)
-  (listAppend (map (fn [_] "(:step :op \"read\" :file \"subject.txt\")") (range 0 39))
+  (listAppend (map (fn [i] (if (= (mod i 2) 0) "(:step :op \"read\" :file \"subject.txt\")" "(:step :op \"read\" :file \"subject.txt\" :start 1 :end 1)")) (range 0 39))
     (list "(:step :op \"write\" :file \"subject.txt\" :content \"green\\n\") (:done)"))
 
 fn runCompactionScenario! tag: String keepTurns: Int64 toolCapBytes: Int64 maxOlderLines: Int64 -> (Pair String rk/RecordedRun)
@@ -96,13 +97,13 @@ fn runTests -> Bool
       (assert (stringContains? resultDropped "(:turnSummary :turn 52 ")
         "turn 52 is the newest line still in the summary section (turn 53..60 are in the kept-whole tail)")
 
-      (assert (stringContains? resultClipped "more bytes clipped, see turn 1 in the journal")
+      (assert (stringContains? resultClipped ", see turn 1 in the journal] ... ")
         "a kept turn's tool output past toolCapBytes is clipped with a pointer back to the journal")
       (assert (not (stringContains? resultClipped (str "sentx\" :got \"" bigGot)))
         "the clipped kept turn never contains the full, unclipped tool output")
       (assert (stringContains? resultClipped (str "senty\" :got \"" bigGot "\")"))
         "the newest turn's tool output stays whole up to latestCapBytes, past toolCapBytes")
-      (assert (stringContains? resultLatestCut "more bytes clipped, see turn 2 in the journal")
+      (assert (stringContains? resultLatestCut ", see turn 2 in the journal] ... ")
         "the newest turn is still clipped past latestCapBytes")
       (assert (= (ctx/contextLatestCapBytes 120000) 72000) "the newest-turn cap is twice the read payload")
 

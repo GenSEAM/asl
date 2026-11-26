@@ -829,10 +829,13 @@ fn turnReceiptLine h: j/Json -> String
       (if (stringEmpty? gates) "" (str " :gates \"" (c/escapeAsn gates) "\""))
       ")"))
 
-; (:m :do "a kept turn is still rendered whole (sent+got), but got is clipped past toolCapBytes with a pointer back to the journal instead of growing the prompt with a large tool output")
+; (:m :ref LEON-CONTEXT-DEDUPE :do "a kept turn is still rendered whole (sent+got), but got past toolCapBytes keeps its head and last tenth within the same byte budget plus a sha256 prefix and the journal turn that holds the full text; the clip is made once per turn rendering, never rewritten, so the prefix stays byte-stable")
 fn clipGot got: String turnLabel: String cap: Int64 -> String
   (if (> (stringLength got) cap)
-    (str (sub got 0 cap) " ... [" (stringFromInt64 (- (stringLength got) cap)) " more bytes clipped, see turn " turnLabel " in the journal]")
+    (let [n (stringLength got)
+          tailLen (/ cap 10)
+          headLen (- cap tailLen)]
+      (str (sub got 0 headLen) " ... [" (stringFromInt64 (- n cap)) " more bytes clipped, digest " (sub (bytesSha256 (stringToBytes got)) 0 12) ", see turn " turnLabel " in the journal] ... " (sub got (- n tailLen) n)))
     got)
 
 ; (:m :ref CTX-HANDOFF :do "a run's calls cascade across models, so a reply kept in the transcript is read by whichever model serves the next call; one model's own markup (<think> blocks, reasoning ending in </think>, <tool_call> blocks) is dropped from the reply part of got, and a reply left with no ASN form becomes one (:replyDropped ...) marker; receipts after the reply are kept byte for byte, and a reply without that markup is unchanged")
@@ -922,9 +925,30 @@ fn sameTurnFor fragment: String earlier: (List j/Json) -> (Option String)
         hits (filter (fn [e] (stringContains? (jgetStr e "rendered") needle)) earlier)]
     (match (listHead (listReverse hits)) ((some e) (some (jgetStr e "turn"))) ((none) none)))
 
+; (:m :ref LEON-CONTEXT-DEDUPE :do "node2 48h: 91% of a stalled session's context was one gitLog receipt resent every turn; an ok receipt of a pure query op (not read, which has its own span cache) whose bytes after :id an earlier kept turn still shows whole becomes (:same :as turnN), the id never counting since each call gets a new one; short receipts stay, a marker would not be smaller")
+fn queryOps -> (List String)
+  (list "gitLog" "gitDiff" "gitShow" "tree" "query" "q" "observe" "outline" "intel" "tools" "help")
+
+fn queryFragment line: String -> (Option String)
+  (if (and (stringStartsWith? line "(:receipt :id \"") (and (stringContains? line " :status :ok") (> (stringLength line) 160)))
+    (match (stringIndexOf line "\" :op \"")
+      ((some k) (let [frag (sub line (+ k 2) (stringLength line))]
+        (if (listAny? (fn [o] (stringStartsWith? frag (str ":op \"" o "\" "))) (queryOps)) (some frag) none)))
+      ((none) none))
+    none)
+
+fn queryMarkLine line: String earlier: (List j/Json) -> String
+  (match (queryFragment line)
+    ((none) line)
+    ((some f) (match (sameTurnFor f earlier)
+      ((none) line)
+      ((some n) (match (stringIndexOf line " :status :ok")
+        ((some k) (str (sub line 0 (+ k 12)) " :content (:same :as turn" n "))"))
+        ((none) line)))))) 
+
 fn sameMarkLine line: String earlier: (List j/Json) -> String
   (match (sameFragment line)
-    ((none) line)
+    ((none) (queryMarkLine line earlier))
     ((some f) (match (sameTurnFor f earlier)
       ((none) line)
       ((some n) (match (stringIndexOf line " :content \"")
@@ -1138,7 +1162,7 @@ fn renderTurnOnce h: j/Json capBytes: Int64 earlier: (List j/Json) -> j/Json
 ; (:m :ref LEON-READ-LOOP-CONTEXT-LOSS :do "a marker whose earlier turn no longer shows the content whole, after that turn re-rendered at a compaction point or the kept cap, is stale and the turn re-renders with the content")
 fn staleSame? h: j/Json earlier: (List j/Json) -> Bool
   (let [shown (jgetStr h "shown")]
-    (and (stringContains? shown "(:same :turn ") (!= shown (sameMarkedGot (jgetStr h "got") earlier))))
+    (and (or (stringContains? shown "(:same :turn ") (stringContains? shown "(:same :as turn")) (!= shown (sameMarkedGot (jgetStr h "got") earlier))))
 
 ; (:m :ref TRANSCRIPT-BUDGET-WITNESS :do "a kept turn holds a rendering above the kept cap only while fewer than step-1 older kept turns do; before the kept window first fills no cut moves, so keepTurns turns held latest-cap renderings (7 x 5160 = 36235 chars at 8k tokens, over 36000); the oldest ones keep theirs, so the spec read of turn 1 and the longest byte prefix survive, and a newer one re-renders at the kept cap")
 fn windowTurnStep acc: (Pair (List j/Json) Int64) h: j/Json isLatest: Bool moved: Bool keptCap: Int64 latestCap: Int64 -> (Pair (List j/Json) Int64)
