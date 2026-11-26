@@ -2,6 +2,9 @@
   :x [runTests]
   :i [(asl-parquet/writer :a pq) (asl-parquet/footer :a foot)])
 
+fn ! pyArrowVisible? -> Bool
+  (let [(probe (processRun "python3 -c 'import pyarrow.parquet'"))] (= probe.exitCode 0))
+
 fn checkCanonical! h: ParquetHandle path: String -> Bool
   (do
     (assert (= (parquetNumRows h) 5) "canonical row count")
@@ -41,7 +44,7 @@ fn testVaryingDeltaBlocks! -> Bool
         (columns (list (pq/i64Column "tsUs" values "DELTA_BINARY_PACKED")))
         (options (list (list "compression" "none") (list "level" "3") (list "dictionary" "false") (list "rowGroupRows" "385")))
         (written (pq/parquetWrite path columns options (list)))
-        (probe (processRun "python3 -c 'import pyarrow.parquet'"))]
+        (probeOk (pyArrowVisible?))]
     (do
       (assert (ok? written) "varying multi-block deltas write")
       (match (parquetOpen path)
@@ -51,7 +54,7 @@ fn testVaryingDeltaBlocks! -> Bool
         (read (processRun (str "python3 -c 'import pyarrow.parquet as p; a=p.read_table(\"" path "\").column(\"tsUs\").to_pylist(); e=[1759276807264120]; [e.append(e[-1]+1+(j%(2**(2+((j-1)//32)%4)))) for j in range(1,385)]; assert a==e'")))]
             (do
               (assert (assertI64Array! values actual 0) "host reader returns all 385 varying timestamps")
-              (assert (= probe.exitCode 0) "pyarrow is required for varying-delta interoperability")
+              (assert probeOk "pyarrow is required for varying-delta interoperability")
               (assert (= read.exitCode 0) "pyarrow returns all 385 varying timestamps")
               (assert (ok? (pathRemove path)) "varying-delta cleanup succeeds")
               true))))))
@@ -388,8 +391,10 @@ fn testSchemaNamedColumn! -> Bool
       (assert (ok? (pathRemove path)) "schema-named cleanup succeeds")
       true))
 
+; (:m :ref NODE-BASE-REDS :do "pyarrow lives in the user site (~/.local); a jail with a tmpfs HOME hides it, so the suite refutes up front with the cause, after one assert, instead of 48 asserts into the interop cases")
 fn ! runTests -> Bool
   (do
+    (assert (pyArrowVisible?) "pyarrow is importable by python3: install it system-wide or bind its user site into a jail whose HOME is a tmpfs")
     (testSchemaNamedColumn!)
     (testRejectedInputs!)
     (testLongFooterVarint!)
