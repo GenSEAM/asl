@@ -145,11 +145,15 @@ fn currentHeads absRoot: String inherited: (List String) -> (List String)
   (dedupe (map cliHeadName (filter (fn [p] (not (stringEmpty? p))) (list absRoot (rowValue inherited "ASL_CLI_ROOT")))) (list))
 
 ; (:m :ref JAIL-LINUX :do "D2: what seeds one private cache. A clone that worked is the seed; without one the native CLI cache gets its active entry copied (cliEntry), any other cache starts cold where the file system cannot clone (none) and counts as failed where it could and the clone broke")
+; (:m :ref BASERED-1126 :do "the check cache holds only verdicts the jail can recompute, and cloning it cost one clonefile per verdict (250k files, 975 MB on the mac, minutes per jail home: readStreakCauseTest waited in waitUntil! on that cp); a jail starts it empty, so the seed no longer grows with the shared cache")
+fn coldOnly? name: String -> Bool
+  (= name "ASL_CHECK_CACHE")
+
 fn seedHow kind: String cloned: Bool name: String -> String
   (cond
     (cloned "clone")
     ((= name "ASL_NATIVE_CLI_CACHE") "cliEntry")
-    ((= kind "none") "cold")
+    ((or (= kind "none") (coldOnly? name)) "cold")
     (else "failed: the clone did not complete"))
 
 fn lastSeg p: String -> String
@@ -419,7 +423,7 @@ fn ! seedCachesWith! kind: String home: String sources: (List (Pair String Strin
 fn ! seedOne! kind: String name: String src: String dst: String heads: (List String) -> String
   (let [tmp (str dst ".seed-" (stringFromInt64 (monotonicNs)))
         parent (dirCreate (parentOf dst))
-        cloned (and (!= kind "none") (and (!= name "ASL_NATIVE_CLI_CACHE") (and (not (ok? (fileLstat tmp))) (and (runBounded! (cloneArgv kind src tmp)) (ok? (pathRename tmp dst))))))
+        cloned (and (!= kind "none") (and (!= name "ASL_NATIVE_CLI_CACHE") (and (not (coldOnly? name)) (and (not (ok? (fileLstat tmp))) (and (runBounded! (cloneArgv kind src tmp)) (ok? (pathRename tmp dst)))))))
         swept (if (or cloned (not (ok? (fileStat tmp)))) true (ok? (pathRemove tmp)))
         how (seedHow kind cloned name)
         why (if (= how "cliEntry") (seedCliEntry! src dst heads) "")]
