@@ -49,8 +49,12 @@ fn n i: Int64 -> String
 fn lightRows -> (List String)
   (list "(:trainRunning :items (\"a\" \"b\"))" "(:itemDone \"a\" 0)" "(:itemDone \"b\" 0)" "(:trainPhase :name \"light\" :ms 90000)")
 
+; (:m :ref TRAIN-NOFIT-502 :do "the plan row every train prints since it narrows and shards; an attempt without it predates them")
+fn planRow -> String
+  "(:trainPlan :suites 4 :vouched 0 :shards 1 :unvouched 0 :planS 900 :deadlineS 1350 :budgetS 5000 :jobs 2)"
+
 fn deadlineOut estS: Int64 left: (List String) -> String
-  (stringJoin (listAppend (cons (estimate estS) (lightRows))
+  (stringJoin (listAppend (cons (planRow) (cons (estimate estS) (lightRows)))
                           (list "(:trainRunning :items (\"h1\" \"h2\"))" "(:itemDone \"h1\" 0)"
                                 (str "(:trainDeadline :phase \"heavy\" :deadlineS 900 :elapsedS 950 :nextSuite \"h2\" :unstarted " (n (listLength left)) ")")
                                 "(:trainPhase :name \"heavy\" :ms 950000)"
@@ -164,6 +168,19 @@ fn ! runTests -> Bool
         (baseBv (cd/batchVerdicts (list "sh/D1" "sh/D2") 1 baseOut (list)))
         (commitBv (cd/batchVerdicts (list "sh/D1" "sh/D2") 1 (str out "\n(:commitError \"x\")") (list)))
         (failedBv (cd/batchVerdicts (list "sh/D1" "sh/D2") 1 (str out "\n(:train :status :failed :why x)") (list)))
+        ; (:m :ref TRAIN-NOFIT-502 :do "a noFit block left by a train that printed no plan row wakes once under the same limit; after an attempt with the row it stays blocked")
+        (_ (fileWrite (str store "/ladder.asn") "(:train :limitS 600)\n"))
+        (u12 (with (pf/unitIn "D12" "true") :owns (list "d12.txt")))
+        (_ (pf/seedUnit! root u12 "merging" "D12.txt"))
+        (oldOut (stringReplace bigOut (str (planRow) "\n") ""))
+        (oldSig (cd/trainSig (stringLines oldOut)))
+        (_ (attempt! root "D12" oldSig oldOut))
+        (k1 (fin! root u12 0 "killed: timeout after 3600 s" (resOf oldSig "fail")))
+        (wokePre (cd/retryBlocked! ctx (list u12)))
+        (k1b (cuNow root "D12"))
+        (_ (attempt! root "D12" bigSig bigOut))
+        (k2 (fin! root u12 0 "killed: timeout after 3600 s" (resOf bigSig "fail")))
+        (stayPlan (cd/retryBlocked! ctx (list u12)))
         (_ (pf/cleanup root))]
     (do (assert (stringContains? heavyKill ":running 1 h2") (str "a heavy-phase kill names its unfinished heavy suite: " heavyKill))
         (assert (stringContains? lightKill ":running 3 b") (str "a light-phase kill counts the unlisted heavy tier: " lightKill))
@@ -224,4 +241,11 @@ fn ! runTests -> Bool
         (assert (= (stringJoin baseBv " ") "fail fail") (str "batch base red outranks the deadline: " (stringJoin baseBv " ")))
         (assert (= (stringJoin commitBv " ") "fail fail") (str "batch commit error outranks the deadline: " (stringJoin commitBv " ")))
         (assert (= (stringJoin failedBv " ") "fail fail") (str "batch failed train outranks the deadline: " (stringJoin failedBv " ")))
+        (assert (and (= k1.st "blocked") (= k1.await "trainDeadline")) (str "a pre-plan attempt over the limit blocks: " k1.st))
+        (assert (= wokePre 1) "a pre-plan noFit block wakes under the same limit")
+        (assert (= k1b.st "merging") (str "the pre-plan wake moves it to merging: " k1b.st))
+        (assert (and (= k2.st "blocked") (= stayPlan 0)) (str "an attempt with a plan row is not woken again under the same limit: " k2.st " " (n stayPlan)))
+        (assert (cd/prePlanAttempt? oldOut) "an output without a plan row predates it")
+        (assert (not (cd/prePlanAttempt? bigOut)) "an output with a plan row does not")
+        (assert (not (cd/prePlanAttempt? "")) "no attempt is not a pre-plan attempt")
         true))
