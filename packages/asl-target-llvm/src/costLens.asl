@@ -7,7 +7,8 @@
       (asl-target-llvm/sysRoute :a rt)
       (asl-target-llvm/parRoute :a pr)
       (asl-target-llvm/arrayRoute :a ar)
-      (asl-target-llvm/rc :a rc)])
+      (asl-target-llvm/rc :a rc)
+      (asl-target-llvm/rcDropSpec :a dsp)])
 
 ; (:m :ref PERF-STATIC-LENS :do "one row per function of the module asl1 build --rc 1 would emit, counted on the SSA after rcModule and before text emission, so the rc and reuse sites are the ones the native code runs")
 schema CostRow
@@ -15,6 +16,7 @@ schema CostRow
   instrs: Int64
   dups: Int64
   drops: Int64
+  flatDrops: Int64
   allocs: Int64
   reuse: Int64
   calls: Int64
@@ -239,6 +241,7 @@ fn costOfFunction fns: (Map String ty/SsaFunction) recs: (Map String Bool) f: ty
              :instrs n
              :dups (listLength (filter dup? callees))
              :drops (listLength (filter drop? callees))
+             :flatDrops (listLength (filter dsp/flatDrop? callees))
              :allocs (countIf is alloc?)
              :reuse (listLength (filter reuse? callees))
              :calls (countIf is (fn [(i ty/SsaInstr)] -> Bool (and (directCall? i) (not (indirect? i)))))
@@ -267,7 +270,7 @@ fn ! lensModule! m: ty/SsaModule target: String -> (Result ty/SsaModule (List ty
                                  (fn [(x ty/SsaModule)] -> (Result rt/Routed (List ty/IrDiag)) (pr/routeTargetLinked! x target)))
                       (fn [(x ty/SsaModule)] -> (Result rt/Routed (List ty/IrDiag)) (ar/routeLinked x)))
       ((err ds) (err ds))
-      ((ok r) (ok (rc/rcModule (opt/hoistConstants r.result) user)))))
+      ((ok r) (ok (dsp/dropSpec (rc/rcModule (opt/hoistConstants r.result) user))))))
 
 fn ! lensModule m: ty/SsaModule -> (Result ty/SsaModule (List ty/IrDiag))
   (lensModule! m "")
@@ -279,7 +282,7 @@ fn score c: CostRow -> Int64
      (+ 1 c.loops))
 
 fn rowText c: CostRow tree: String tc: String tail: String -> String
-  (str "(:cost :fn \"" c.name "\" :instrs " c.instrs " :dups " c.dups " :drops " c.drops " :allocs " c.allocs " :reuse " c.reuse
+  (str "(:cost :fn \"" c.name "\" :instrs " c.instrs " :dups " c.dups " :drops " c.drops (if (> c.flatDrops 0) (str " :flatDrops " c.flatDrops) "") " :allocs " c.allocs " :reuse " c.reuse
        " :calls " c.calls " :indirect " c.indirect " :loops " c.loops " :boundsChecks " c.boundsChecks " :quad " c.quad
        " :inline " c.inline " :tree " tree " :tc " tc tail ")")
 

@@ -14,7 +14,8 @@
       (asl-target-llvm/parRoute :a pr)
       (asl-target-llvm/arrayRoute :a ar)
       (asl-target-llvm/lowLevelRoute :a llr)
-      (asl-target-llvm/rc :a rc)])
+      (asl-target-llvm/rc :a rc)
+      (asl-target-llvm/rcDropSpec :a dsp)])
 
 fn emitLlvmModule m: irTy/SsaModule -> (Result String (List irTy/IrDiag))
   (emitRouted (ar/routeModule (opt/nativePrelude m)) (fn [(r irTy/SsaModule)] -> (Result String (List irTy/IrDiag)) (ssa/emitLlvmModule (opt/hoistConstants r))))
@@ -89,9 +90,11 @@ fn ! emitLlvmProgramNativeFor! m: irTy/SsaModule entry: String mode: String targ
                       (cond
                         ((or (= mode "") (= mode "0")) (ssa/emitLlvmProgram (opt/hoistConstants r) entry))
                         ((or (= mode "1") (or (= mode "asan") (or (= mode "notrace") (or (= mode "asanNotrace") (= mode "notraceStats")))))
-                          (match (ssa/emitLlvmProgram (rc/rcModule (opt/hoistConstants r) user) entry)
+                          (match (ssa/emitLlvmProgram (dsp/dropSpec (rc/rcModule (opt/hoistConstants r) user)) entry)
                             ((err ds) (err ds))
-                            ((ok text) (ok (rc/rcFinishTextCounted text (or (= mode "asan") (= mode "asanNotrace")) (or (= mode "notrace") (or (= mode "asanNotrace") (= mode "notraceStats"))) (!= mode "notrace"))))))
+                            ((ok text) (match (dsp/finishText (rc/rcFinishTextCounted text (or (= mode "asan") (= mode "asanNotrace")) (or (= mode "notrace") (or (= mode "asanNotrace") (= mode "notraceStats"))) (!= mode "notrace")))
+                                         ((err why) (err (list (irTy/makeIrDiag "ERR_LLVM_DROPSPEC" why "asl-target-llvm"))))
+                                         ((ok done) (ok done))))))
                         (else (err (list (irTy/makeIrDiag "ERR_LLVM_RC_MODE" (str "the RC mode (asl1 build --rc, .asl.config.asn :native :rc) must be 0, 1, asan, notrace, notraceStats or asanNotrace, got " mode) "asl-target-llvm")))))))
       ((err ds) (err ds))
       ((ok text) (ok (rc/sanitized (if (or (= mode "") (= mode "0")) text (rc/routeArrayAlloc text)) (or (= mode "asan") (= mode "asanNotrace")))))))
