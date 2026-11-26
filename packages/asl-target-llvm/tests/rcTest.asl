@@ -455,6 +455,29 @@ fn ! testMapReuse libs: Libs dir: String -> Bool
                               (assert (<= (statOf c.run.stderr "freed") freed) (str "the untraced fronts free no more cells than traced RC: " c.run.stderr " traced " freed))
                               true)))))))
 
+; (:m :ref INT4-FIX-MS2 :do "String keys through the untraced mapSet and mapRemove fronts: a replace releases the old key and value, a remove the node, so the cells still live at exit (fresh plus reused minus freed) equal those of traced RC, which keeps the copying reference; a front that keeps an old key alive leaves more live cells")
+fn liveOf stats: String -> Int64
+  (- (+ (statOf stats "fresh") (statOf stats "reused")) (statOf stats "freed"))
+
+fn ! testMapStrKeys libs: Libs dir: String -> Bool
+  (match (buildRun libs dir "rcMapStrKeys" "asan")
+    ((err e) (do (assert false (str "rcMapStrKeys traced RC ASan build: " e)) false))
+    ((ok a) (match (pair (buildRun libs dir "rcMapStrKeys" "notraceStats") (buildRun libs dir "rcMapStrKeys" "asanNotrace"))
+              ((pair (err e) _) (do (assert false (str "rcMapStrKeys untraced RC build: " e)) false))
+              ((pair _ (err e)) (do (assert false (str "rcMapStrKeys untraced RC ASan build: " e)) false))
+              ((pair (ok c) (ok u))
+                (do (assert (= a.run.exitCode 0) (str "rcMapStrKeys traced RC under ASan exits 0: " a.run.stderr))
+                    (assert (= c.run.exitCode 0) (str "rcMapStrKeys untraced RC exits 0: " c.run.stderr))
+                    (assert (= u.run.exitCode 0) (str "rcMapStrKeys untraced RC under ASan exits 0: " u.run.stderr))
+                    (assert (= c.run.stdout a.run.stdout) (str "untraced RC prints what traced RC prints: " c.run.stdout " traced " a.run.stdout))
+                    (assert (= u.run.stdout a.run.stdout) (str "untraced RC ASan prints what traced RC prints: " u.run.stdout))
+                    (refute (stringContains? (str a.run.stderr u.run.stderr) "Sanitizer") (str "no released key or node is read: " a.run.stderr " " u.run.stderr))
+                    (assert (stringContains? c.code "; treapRt in place") "the untraced build runs the in-place map fronts")
+                    (assert (= (liveOf c.run.stderr) (liveOf a.run.stderr)) (str "untraced RC leaves as many cells live as traced RC: " c.run.stderr " traced " a.run.stderr))
+                    (assert (= (statOf c.run.stderr "freed") (statOf u.run.stderr "freed")) (str "untraced RC frees the same cells as its ASan build: " c.run.stderr " asan " u.run.stderr))
+                    (assert (= (liveOf u.run.stderr) (liveOf a.run.stderr)) (str "untraced RC ASan leaves as many cells live as traced RC: " u.run.stderr))
+                    true)))))
+
 fn ! testAppend libs: Libs dir: String -> Bool
   (let [(want "1999000 2000 1999005 2001\n15 5 13 6 3\n")]
     (match (buildRun libs dir "rcAppend" "asanNotrace")
@@ -607,6 +630,7 @@ fn ! runWith libs: Libs -> Bool
         (assert (testReuse libs dir) "an owned matched value that dies at or before a construct of its size class lends its cell, moved fields skip dup and release")
         (assert (testFold libs dir) "a non-tail closure call hands owned arguments to the lambda's owned entry, so a fold accumulator stays unique")
         (assert (testMapReuse libs dir) "mapSet on a unique map takes its tree and reuses the insert path in place, a shared snapshot keeps its nodes")
+        (assert (testMapStrKeys libs dir) "String keys replaced and removed through the untraced map fronts leave as many cells live as traced RC")
         (assert (testAppend libs dir) "an untraced listAppend relinks a unique left list, splices a copy at its first shared cell, and copies a shared one")
         (assert (testArena libs dir) "a thunk run in its own arena frees its cells together and copies its result out, ASan-clean across nested domains")
         (assert (testSplice libs dir) "routing never rewrites the call texts it searches for when they sit in the module as data")
