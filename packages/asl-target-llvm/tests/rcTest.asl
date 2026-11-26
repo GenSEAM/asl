@@ -426,13 +426,15 @@ fn ! testFold libs: Libs dir: String -> Bool
                               true)))))))
 
 ; (:m :ref RC-OWN-FOR-REUSE :do "a map built by mapSet in a loop is owned all the way down, so the insert path resets its own cells; a snapshot kept across later inserts and a bump keeps every old node, which a take or reset of a shared cell would overwrite")
+; (:m :ref INT4-FIX-MS :do "the asan build is traced RC, which keeps the copying mapSet and resets the map record per write (fresh 9221, large 4000, freed 17216); the untraced build runs the MAPSET-ONE-WALK fronts, which change the record in place (fresh 9245, freed 9241), so its frees are compared with the untraced ASan build of the same code, exactly, and bounded by the traced frees")
 fn ! testMapReuse libs: Libs dir: String -> Bool
   (let [(want "3000 0 4498500 4000 1000 499500 4000 500500\n")]
     (match (buildRun libs dir "rcMapReuse" "asan")
       ((err e) (do (assert false (str "RC ASan rcMapReuse build: " e)) false))
-      ((ok a) (match (buildRun libs dir "rcMapReuse" "notraceStats")
-                ((err e) (do (assert false (str "rcMapReuse untraced RC build: " e)) false))
-                ((ok c) (let [(stats a.run.stderr)
+      ((ok a) (match (pair (buildRun libs dir "rcMapReuse" "notraceStats") (buildRun libs dir "rcMapReuse" "asanNotrace"))
+                ((pair (err e) _) (do (assert false (str "rcMapReuse untraced RC build: " e)) false))
+                ((pair _ (err e)) (do (assert false (str "rcMapReuse untraced RC ASan build: " e)) false))
+                ((pair (ok c) (ok u)) (let [(stats a.run.stderr)
                               (hits (statOf stats "fbip"))
                               (resets (statOf stats "resets"))
                               (freed (statOf stats "freed"))]
@@ -444,7 +446,13 @@ fn ! testMapReuse libs: Libs dir: String -> Bool
                               (assert (and (> freed 0) (< freed 20000)) (str "a reused path cell is never freed: freed " freed ", base 87926"))
                               (assert (= c.run.exitCode 0) (str "rcMapReuse untraced RC exits 0: " c.run.stderr))
                               (assert (= c.run.stdout want) (str "the snapshot and the bumped map keep their own nodes under untraced RC: " c.run.stdout))
-                              (assert (= (statOf c.run.stderr "freed") freed) (str "untraced RC frees the same cells as ASan mode: " c.run.stderr))
+                              (assert (= u.run.exitCode 0) (str "rcMapReuse untraced RC under ASan exits 0: " u.run.stderr))
+                              (assert (= u.run.stdout want) (str "the snapshot and the bumped map keep their own nodes under untraced RC ASan: " u.run.stdout))
+                              (refute (stringContains? u.run.stderr "Sanitizer") (str "the untraced fronts read no released cell: " u.run.stderr))
+                              (assert (stringContains? u.code "; treapRt in place") "the untraced ASan build runs the same in-place treap fronts as the untraced build")
+                              (assert (= (statOf c.run.stderr "freed") (statOf u.run.stderr "freed")) (str "untraced RC frees the same cells as its ASan build: " c.run.stderr " asan " u.run.stderr))
+                              (assert (= (statOf c.run.stderr "fresh") (statOf u.run.stderr "fresh")) (str "untraced RC allocates the same cells as its ASan build: " c.run.stderr " asan " u.run.stderr))
+                              (assert (<= (statOf c.run.stderr "freed") freed) (str "the untraced fronts free no more cells than traced RC: " c.run.stderr " traced " freed))
                               true)))))))
 
 fn ! testAppend libs: Libs dir: String -> Bool
