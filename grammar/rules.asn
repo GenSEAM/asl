@@ -32,6 +32,10 @@
     :do "receipts are ASN; receipts, commands and patches address code by path and symbol or content anchor; evidence and constraints stay whole"
     :refute "does a receipt, command or patch rely on a line number, or was evidence dropped?"
     :enforcedBy :none :basis (OutputStatesOnlyWhatWasComputed FailLoudlyAndInThePlaceResponsible))
+  (:rule :id listing :force :orientation :core true
+    :do "a tool whose result is a ranked or long list (profiles, lints, audits, searches, reports) writes the full table to a file and prints one page: --top N (page size, default 20), --page K, a threshold (--min-pct or --min-severity) and its own filters; a footer states shown, total, page, pages, hidden and the hidden share and the command for the next page; a viewer pages the saved file without a rerun"
+    :refute "did a tool dump everything, cut to a top without saying what it hid, or need a rerun to see the next page?"
+    :enforcedBy :none :basis (OutputStatesOnlyWhatWasComputed))
   (:rule :id context :force :orientation :when (scout implement)
     :do "reads load by symbol and bounded slice, the prefix stays byte-stable, independent forms share a batch, compaction shortens structure and keeps whole words"
     :refute "was a whole file loaded where a slice would do, or a word shortened?"
