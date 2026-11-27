@@ -110,7 +110,8 @@ fn validId? id: String -> Bool
 
 fn validPath? path: String -> Bool
   (and (not (stringEmpty? path)) (not (stringStartsWith? path "/")) (!= path "..")
-       (not (stringStartsWith? path "../")) (not (stringContains? path "/../")) (not (stringEndsWith? path "/..")))
+       (not (stringStartsWith? path "../")) (not (stringContains? path "/../")) (not (stringEndsWith? path "/.."))
+       (not (listAny? (fn [(ch String)] -> Bool (stringContains? " \t\n()\"'" ch)) (stringChars path))))
 
 fn ! writeAtomic! path: String text: String -> (Result Unit String)
   (let [(tmp (str path "." (stringFromInt64 (procSelf)) "." (stringFromInt64 (nowNs)) ".tmp"))]

@@ -1,7 +1,7 @@
 (module aslGateway/localTime
   :x [Zone PosixRule RuleDate DstRule utcZone zoneLoad! zoneFromTzif zoneFromPosix posixParse localOffset
       daysFromCivil civilFromDays floorSeconds formatLocal formatUtcTouch parseHttpDateEpochSeconds]
-  :i [(asl-utils/civilDate :a cd)])
+  :i [(asl-runtime/civilDate :a cd)])
 
 (enum RuleDate
   (:c julianNoLeap [(day Int64)])

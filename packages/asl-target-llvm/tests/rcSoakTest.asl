@@ -101,6 +101,9 @@ fn ! checkRuns s: Soak t: String c: String a: String -> Bool
         (assert (= (rc/statOf a4.stderr "freed") (rc/statOf c4.stderr "freed")) (str n " ASan-mode RC frees the same cells as RC mode"))
         true))
 
+fn reclaimed stats: String -> Int64
+  (+ (+ (rc/statOf stats "freed") (rc/statOf stats "largeFreed")) (+ (rc/statOf stats "fbip") (rc/statOf stats "inPlace")))
+
 fn ! checkUntraced s: Soak t: String u: String -> Bool
   (let [(big (* s.size 4))
         (t1 (runAt t s.size))
@@ -113,7 +116,8 @@ fn ! checkUntraced s: Soak t: String u: String -> Bool
         (assert (and (!= t1.stdout "") (= u1.stdout t1.stdout)) (str n " untraced RC prints what tracing prints at " s.size ": " u1.stdout " vs " t1.stdout))
         (assert (= u4.stdout t4.stdout) (str n " untraced RC prints what tracing prints at " big ": " u4.stdout " vs " t4.stdout))
         (assert (= (rc/statOf u4.stderr "stuck") 0) (str n " untraced RC leaves no freed cell sticky: " u4.stderr))
-        (assert (> (+ (rc/statOf u4.stderr "freed") (+ (rc/statOf u4.stderr "largeFreed") (rc/statOf u4.stderr "fbip"))) (* 3 (+ (rc/statOf u1.stderr "freed") (+ (rc/statOf u1.stderr "largeFreed") (rc/statOf u1.stderr "fbip")))))
+        ; (:m :ref RCSOAK-MAP-SCALE :do "a unique map is written in place by the treapRt fronts, which free and reset nothing; the stats build counts each such write as inPlace, the reuse the copying path shows as fbip")
+        (assert (> (reclaimed u4.stderr) (* 3 (reclaimed u1.stderr)))
                 (str n " untraced RC frees or in-place reuses scale with the workload: " u1.stderr " then " u4.stderr))
         (assert (= (live u4.stderr) (live u1.stderr)) (str n " untraced pooled cells live at exit do not grow: " u1.stderr " then " u4.stderr))
         (assert (= (largeLive u4.stderr) (largeLive u1.stderr)) (str n " untraced unpooled objects (arrays, bytes, over 512 B) live at exit do not grow: " u1.stderr " then " u4.stderr))

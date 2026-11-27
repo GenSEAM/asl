@@ -1,6 +1,6 @@
 (module asl-text/percent
   :x [percentEncode percentDecode formEncode]
-  :i [(asl-syntax/core/bytesText :a bt)])
+  :i [(asl-text/base64 :a b64)])
 
 fn unreservedIndex b: Int64 -> Int64
   (cond
@@ -140,7 +140,7 @@ fn utf8Four bs: Bytes n: Int64 i: Int64 lo: Int64 hi: Int64 -> Bool
 fn decodeUtf8 xs: (List Int64) -> (Result String String)
   (let [(bs (bytesFromList xs))]
     (if (utf8Loop bs (bytesLength bs) 0)
-      (ok (bt/bytesToString bs))
+      (ok (b64/strFromBytes bs))
       (err "invalid UTF-8")))
 
 fn percentDecode s: String -> (Result String String)

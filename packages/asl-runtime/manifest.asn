@@ -12,5 +12,6 @@
            "asl-runtime/strings"
            "asl-runtime/ringBuffer"
            "asl-runtime/pipeline"
-           "asl-runtime/math"]
+           "asl-runtime/math"
+           "asl-runtime/civilDate"]
  :dependencies [])

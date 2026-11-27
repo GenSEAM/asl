@@ -44,7 +44,7 @@
       stepProbe!
       Step
       Inst]
-  :i [(asl-target-sh/emitSh :a sh) (asl-utils/civilDate :a cd)])
+  :i [(asl-target-sh/emitSh :a sh) (asl-runtime/civilDate :a cd)])
 
 fn formatGeneratedHeader lang: String targetName: String ssotPath: String -> String
   (let [(commentPrefix (if (= lang "cmd") "::" "#"))]

@@ -1,4 +1,4 @@
-(module asl-utils/civilDate
+(module asl-runtime/civilDate
   :x [leapYear? monthLength daysFromCivil civilFromDays quarterBoundsDays]
   :i [])
 

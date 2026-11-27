@@ -1429,8 +1429,11 @@ fn statResets -> Int64
 fn statSpare -> Int64
   12
 
-fn statSlots -> Int64
+fn statInPlace -> Int64
   17
+
+fn statSlots -> Int64
+  18
 
 fn statBump p: String slot: Int64 -> String
   (lines (list (str "  %" p ".sp = getelementptr [" (statSlots) " x i64], ptr @aslRc.stats, i64 0, i64 " slot)
@@ -1710,7 +1713,7 @@ fn cString name: String plain: String -> String
   (str "@" name " = private unnamed_addr constant [" (+ (stringLength plain) 1) " x i8] c\"" (stringReplace plain "\n" "\\0A") "\\00\"")
 
 fn statsFormat -> String
-  "(:rcStats :freed %llu :stuck %llu :reused %llu :pinned %llu :fresh %llu :large %llu :largeFreed %llu :pushed %llu :ops %llu :immediate %llu :fbip %llu :resets %llu :spare %llu :arenas %llu :arenaCells %llu :promoted %llu :retained %llu)\n"
+  "(:rcStats :freed %llu :stuck %llu :reused %llu :pinned %llu :fresh %llu :large %llu :largeFreed %llu :pushed %llu :ops %llu :immediate %llu :fbip %llu :resets %llu :spare %llu :arenas %llu :arenaCells %llu :promoted %llu :retained %llu :inPlace %llu)\n"
 
 fn statLoad k: Int64 -> String
   (lines (list (str "  %p" k " = getelementptr [" (statSlots) " x i64], ptr @aslRc.stats, i64 0, i64 " k)
@@ -1739,7 +1742,7 @@ fn statsText -> String
                "define internal void @aslRc.report() {"
                "entry:"
                (lines (map statLoad (range 0 (statSlots))))
-               "  %r = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @aslRc.statsFmt, i64 %v0, i64 %v1, i64 %v2, i64 %v3, i64 %v4, i64 %v5, i64 %v6, i64 %v7, i64 %v8, i64 %v9, i64 %v10, i64 %v11, i64 %v12, i64 %v13, i64 %v14, i64 %v15, i64 %v16)"
+               "  %r = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @aslRc.statsFmt, i64 %v0, i64 %v1, i64 %v2, i64 %v3, i64 %v4, i64 %v5, i64 %v6, i64 %v7, i64 %v8, i64 %v9, i64 %v10, i64 %v11, i64 %v12, i64 %v13, i64 %v14, i64 %v15, i64 %v16, i64 %v17)"
                "  ret void"
                "}"))
 
@@ -3151,7 +3154,7 @@ fn rcFinishTextCounted text: String asan: Bool notrace: Bool counted: Bool -> St
         (appended (if relink (stringReplace arenaed (appendCallText) (appendOwnedCall)) arenaed))
         (reversing (and notrace (and (stringContains? appended (reverseCallText)) (stringContains? appended (reverseOntoCallText)))))
         (undeclared (if reversing (stringReplace appended (reverseCallText) (reverseOwnedCall)) appended))
-        (hashed (oneCharSplice (treapRt/treapSplice (strRt/strSplice (hashRt/hashSplice undeclared notrace) notrace) (and notrace (not uses))) notrace))
+        (hashed (oneCharSplice (treapRt/treapSplice (strRt/strSplice (hashRt/hashSplice undeclared notrace) notrace) (and notrace (not uses)) (if (or asan counted) (statBump "inPlaceTAG" (statInPlace)) "")) notrace))
         (fin (finishChunks hashed (or asan counted) rooted active))
         (large (filter (fn [(c Int64)] -> Bool (>= c (smallClasses))) fin.classes))
         (small (filter (fn [(c Int64)] -> Bool (< c (smallClasses))) fin.classes))

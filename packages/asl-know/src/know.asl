@@ -1,5 +1,5 @@
 (module asl-know/know
-  :x [generatedIndex? genReceipt genLineOf genLine! dropStaleIndexes! rendered! cardsDir staleFiles! ratchetRows! ratchetDiff writeCards! know! main]
+  :x [generatedIndex? genReceipt genLineOf genLine! dropStaleIndexes! rendered! cardsDir staleFiles! staleDetail! ratchetRows! ratchetDiff writeCards! know! main]
   :i [(asl-know/render :a r) (asl-know/query :a qy)])
 
 ; (:m :tags (know) :note "asl know: gen writes asl-know/cards from source, check fails on any byte drift, q answers an intent query from the written cards")
@@ -27,6 +27,30 @@ fn ! staleFiles! root: String -> (List String)
         (extra (map (fn [(n String)] -> String (str n " unexpected"))
                     (filter (fn [(n String)] -> Bool (not (listAny? (fn [(p (Pair String String))] -> Bool (= (pairFirst p) n)) want))) names)))]
     (listAppend drift extra))
+
+fn clip200 s: String -> String
+  (if (> (stringLength s) 200) (str (optionOr (stringSlice s 0 200) s) "...") s)
+
+fn firstRowDiff want: (List String) have: (List String) n: Int64 -> String
+  (cond
+    ((and (listEmpty? want) (listEmpty? have)) "rows equal, only the trailing newline differs")
+    ((listEmpty? want) (str "row " (stringFromInt64 n) " unexpected: " (clip200 (optionOr (listHead have) ""))))
+    ((listEmpty? have) (str "row " (stringFromInt64 n) " missing, expected: " (clip200 (optionOr (listHead want) ""))))
+    ((= (optionOr (listHead want) "") (optionOr (listHead have) "")) (firstRowDiff (listDrop want 1) (listDrop have 1) (+ n 1)))
+    (else (str "row " (stringFromInt64 n) " expected: " (clip200 (optionOr (listHead want) "")) " | actual: " (clip200 (optionOr (listHead have) "")))))
+
+; (:m :do "one line per stale card file: the file, then the first differing row with expected and actual text; the regen command is appended once")
+fn ! staleDetail! root: String stale: (List String) -> String
+  (let [(want (rendered! root))]
+    (stringJoin (map (fn [(s String)] -> String
+                       (let [(name (optionOr (listHead (stringSplit s " ")) s))
+                             (exp (optionMap (fn [(p (Pair String String))] -> String (pairSecond p)) (listHead (filter (fn [(p (Pair String String))] -> Bool (= (pairFirst p) name)) want))))
+                             (act (resultOr (fileReadString (str (cardsDir root) "/" name)) ""))]
+                         (match exp
+                           ((some e) (str s " in package " (optionOr (listHead (stringSplit name ".")) name) ": " (firstRowDiff (stringLines e) (stringLines act) 1)))
+                           ((none) s))))
+                     (listTake stale 5))
+                " ; "))
 
 fn ! ratchetRows! root: String -> (List String)
   (filter (fn [(l String)] -> Bool (not (stringEmpty? l)))
@@ -126,7 +150,7 @@ fn ! main args: (List String) -> (Result Int64 String)
         (let [(stale (staleFiles! root))]
           (if (listEmpty? stale)
             (do (println "(:know :check :status ok)") (ok 0))
-            (do (println (str "(:know :check :status stale :files (" (stringJoin (map r/q stale) " ") "))")) (ok 1)))))
+            (do (println (str "(:know :check :status stale :files (" (stringJoin (map r/q stale) " ") ") :detail " (r/q (staleDetail! root stale)) ")")) (ok 1)))))
       ((= cmd "q") (do (println (know! root (stringJoin (listTake (listDrop args 2) (optionOr (optionMap (fn [(i Int64)] -> Int64 (- i 2)) (listIndexOf args "--budget")) (listLength args))) " ") (budgetArg args))) (ok 0)))
       ((= cmd "index") (do (println (resultOr (fileReadString (str (cardsDir root) "/" (indexFileOf (listGet args 2)))) "(:know :error \"no such index; run gen, groups are listed in index.asn\")")) (ok 0)))
       (else (do (println "(:know :usage \"gen ROOT [--shrink] | check ROOT | missing ROOT | ratchet ROOT | index ROOT [GROUP] | q ROOT words... [--budget N]\")") (ok 2)))))

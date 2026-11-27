@@ -10,4 +10,4 @@
    "asl-http/download"
    "asl-http/client"
  ]
- :dependencies [])
+ :dependencies ["asl-proc"])

@@ -7,6 +7,12 @@
 fn inPlaceMarker -> String
   "; treapRt in place"
 
+fn writeMarker tag: String -> String
+  (str "; treapRt write " tag)
+
+fn writeTags -> (List String)
+  (list "own" "inA" "inB" "set" "hit")
+
 fn lines xs: (List String) -> String
   (stringJoin xs "\n")
 
@@ -118,7 +124,7 @@ fn above d: String r1: String k1: String r2: String k2: String -> (List String)
 ; (:m :ref MAPREUSE :do "the front of a write on one tree: a unique node goes on at own with its key compared to the argument key, anything else to the reference")
 fn header3 -> (List String)
   (listAppend (nodeOf "%t" "%treapArg0" "node" "slow")
-    (listAppend (list "node:" "  br i1 %t.u, label %own, label %slow" "own:" (inPlaceMarker))
+    (listAppend (list "node:" "  br i1 %t.u, label %own, label %slow" "own:" (inPlaceMarker) (writeMarker "own"))
       (listAppend (field "%nk" "%t.o" 0)
         (list "  %cmp = call i64 @treapRt.cmp(%Val %treapArg1, %Val %nk)"
               (slotAt "%lp" "%t.o" 3)
@@ -234,6 +240,7 @@ fn mergeBody -> (List String)
                             "  br i1 %a.u, label %inA, label %slow"
                             "inA:"
                             (inPlaceMarker)
+                            (writeMarker "inA")
                             (slotAt "%agp" "%a.o" 4)
                             "  %ag = load %Val, ptr %agp"
                             (str "  %am = " (self "preludeTreeMerge" (list "%ag" "%treapArg1")))
@@ -242,6 +249,7 @@ fn mergeBody -> (List String)
                             "keepB:"
                             "  br i1 %b.u, label %inB, label %slow"
                             "inB:"
+                            (writeMarker "inB")
                             (slotAt "%blp" "%b.o" 3)
                             "  %bl = load %Val, ptr %blp"
                             (str "  %bm = " (self "preludeTreeMerge" (list "%treapArg0" "%bl")))
@@ -255,6 +263,7 @@ fn mapSetBody -> (List String)
     (listAppend (nodeOfN "%m" "%treapArg0" 2 "mNode" "slow")
       (listAppend
         (list "mNode:" "  br i1 %m.u, label %own, label %slow" "own:" (inPlaceMarker)
+              (writeMarker "set")
               (slotAt "%tp" "%m.o" 1)
               "  %t = load %Val, ptr %tp"
               "  %t2 = call fastcc %Val @treapRt.set(%Val %t, %Val %treapArg1, %Val %treapArg2, ptr %grew)"
@@ -282,6 +291,7 @@ fn mapRemoveBody -> (List String)
             "  %dk = call tailcc i64 @aslRcDrop(%Val %treapArg1)"
             "  ret %Val %treapArg0"
             "hit:"
+            (writeMarker "hit")
             (str "  %t2 = " (self "preludeTreeRemove" (list "%t" "%treapArg1")))
             "  store %Val %t2, ptr %tp"
             (slotAt "%np" "%m.o" 0)
@@ -537,13 +547,16 @@ fn spliceChunk present: (List String) chunk: String -> String
           (str (defineText (headerOf header n) (bodyFor n))
                "\ndefine " (stringReplace chunk header (stringReplace header (mangled n) (str (refSym n) "("))))))))
 
-; (:m :ref MAPREUSE :do "a front needs its compiled reference body, the RC runtime (aslRcDup, aslRcDrop, aslRc.live, present in every RC text) and opsrt.keyCmp in the same text; every present write gets its front, since the remove front calls the merge, which the reference remove calls too; a text without opsrt.keyCmp or with none of the names is returned unchanged, as is every text when the runtime is not the untraced one")
-fn treapSplice text: String notrace: Bool -> String
+fn counted text: String bump: String -> String
+  (fold (fn [(acc String) (tag String)] -> String (stringReplace acc (str "\n" (writeMarker tag)) (if (stringEmpty? bump) "" (str "\n" (stringReplace bump "TAG" tag))))) text (writeTags))
+
+; (:m :ref MAPREUSE :do "a front needs its compiled reference body, the RC runtime (aslRcDup, aslRcDrop, aslRc.live, present in every RC text) and opsrt.keyCmp in the same text; every present write gets its front, since the remove front calls the merge, which the reference remove calls too; a text without opsrt.keyCmp or with none of the names is returned unchanged, as is every text when the runtime is not the untraced one; bump, the counted runtime's stat increment with TAG in its names or empty, replaces each write marker, one per function and tag, so stats builds count the writes done in place, which leave no free or reset behind, and a mapRemove miss counts none")
+fn treapSplice text: String notrace: Bool bump: String -> String
   (let [(chunks (stringSplit text "\ndefine "))
         (headers (map (fn [(c String)] -> String (beforeFirst c "\n")) (optionOr (listTail chunks) (list))))
         (present (filter (fn [(n String)] -> Bool (listAny? (fn [(h String)] -> Bool (and (stringContains? h (mangled n)) (shapeOk? h n))) headers)) (names)))]
     (if (or (not notrace) (or (listEmpty? present) (not (stringContains? text "@opsrt.keyCmp(%Val %a, %Val %b) {"))))
       text
-      (str (stringJoin (cons (optionOr (listHead chunks) "") (map (fn [(c String)] -> String (getChunk (rankChunk (spliceChunk present c)))) (optionOr (listTail chunks) (list)))) "\ndefine ")
+      (str (counted (stringJoin (cons (optionOr (listHead chunks) "") (map (fn [(c String)] -> String (getChunk (rankChunk (spliceChunk present c)))) (optionOr (listTail chunks) (list)))) "\ndefine ") bump)
            "\n" (cmpText) "\n" (hasText) "\n"
            (if (and (listContains? present "mapSet") (listAll? (fn [(d String)] -> Bool (listContains? present d)) (needs "mapSet"))) (str (setText) "\n") ""))))

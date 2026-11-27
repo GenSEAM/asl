@@ -1,5 +1,5 @@
 (module asl-text/base64
-  :x [encode encodeBytes encodeNoPad encodeUrlSafe encodeUrlSafeNoPad decode decodeStr decodeUrlSafe decodeUrlSafeStr]
+  :x [encode encodeBytes encodeNoPad encodeUrlSafe encodeUrlSafeNoPad decode decodeStr decodeUrlSafe decodeUrlSafeStr strFromBytes]
   :i [])
 
 fn stdAlphabet -> String

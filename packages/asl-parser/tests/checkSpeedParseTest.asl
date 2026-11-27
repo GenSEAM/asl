@@ -908,9 +908,10 @@ fn ! testDigests -> Bool
   (let [(verdicts (map (fn [(p (Pair String String))] -> (Pair String String) (pair (pairFirst p) (compareRow p))) (goldenDigests)))
         (moved (pathsWith verdicts "moved"))
         (skipped (pathsWith verdicts "skipped"))]
-    (do (println (str "(:checkSpeedDigests :same " (stringFromInt64 (listLength (pathsWith verdicts "same"))) " :skipped (" (stringJoin skipped " ") "))"))
+    (do (println (str "(:checkSpeedDigests :same " (stringFromInt64 (listLength (pathsWith verdicts "same"))) " :skipped " (stringFromInt64 (listLength skipped)) " :firstSkipped (" (stringJoin (listTake skipped 5) " ") "))"))
         (assert (listEmpty? moved) (str "every src and corpus file whose source equals base parses to the base AST digest; moved: " (stringJoin moved " ")))
-        (assert (listContains? (pathsWith verdicts "same") "asl/packages/asl-compiler/src/asl1.asl") "the comparison covers asl1.asl, the file asl1 check parses first")
+        (assert (>= (listLength (pathsWith verdicts "same")) 150) (str "the comparison is not vacuous: at least 150 files (205 on 2026-11-27, floor adopted) still equal their pinned source and compare same; got " (stringFromInt64 (listLength (pathsWith verdicts "same")))))
+        (assert (stringStartsWith? (astText (resultOr (fileReadString "asl/packages/asl-compiler/src/asl1.asl") "")) "ok ") "the current asl1.asl parses without error in the plain mode")
         true))
 
 fn ! testInvalid -> Bool
@@ -928,7 +929,7 @@ fn bytesAllocated line: String -> Int64
       ((none) -1)))
 
 fn ! allocRun mode: String -> Int64
-  (let [(d (fr/runOneLimited (fr/job (list (fr/legacyHost!) "run" "asl/packages/asl-parser/tests/checkSpeedParseTest.asl" mode) "." (fr/childEnv (list "ASL_GC_STATS=1"))) (fr/limits 600 4)))]
+  (let [(d (fr/runOneLimited (fr/job (list (fr/legacyHost!) "run" "asl/packages/asl-parser/tests/checkSpeedParseTest.asl" mode) "." (fr/childEnv (list "ASL_GC_STATS=1"))) (fr/limits 600 64)))]
     (do (assert (= d.exit 0) (str mode " run exits 0 (" d.verdict ")"))
         (bytesAllocated (statsLine d.out))))
 

@@ -1,6 +1,6 @@
 (module asl-cli/objStore
   :x [objPath metaPath objTmpPath statOf fileSha objVerified! writeMeta! installObj! dropObj! partState! inFlightNs]
-  :i [(asl/prelude/native/sha256 :a sh)])
+  :i [])
 
 ; (:m :ref BUILD-CACHE :do "the store protocol of content-addressed objects, shared by every build that links from KEY.o + KEY.meta; it imports only sha256 so a multi-process fixture can drive it from a small program")
 fn objPath objs: String key: String -> String
@@ -19,7 +19,7 @@ fn ! statOf path: String -> (Pair Int64 Int64)
 fn ! fileSha path: String -> (Result String String)
   (match (fileReadBytes path)
     ((err e) (err (str "cannot read " path ": " e)))
-    ((ok bytes) (ok (sh/bytesSha256 bytes))))
+    ((ok bytes) (ok (bytesSha256 bytes))))
 
 ; (:m :ref BUILD-CACHE :do "a hit is an object whose size matches its meta row and whose mtime matches too, or else whose sha256 does; the meta file's mtime is the entry's last use for the sweep")
 fn ! objVerified! objs: String key: String -> Bool

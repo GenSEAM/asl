@@ -1,6 +1,6 @@
 (module asl-sched/cron
   :x [Cron parseCron nextFire]
-  :i [(asl-utils/civilDate :a cd)])
+  :i [(asl-runtime/civilDate :a cd)])
 
 enum Cron
   (cron minutes: (List Int64) hours: (List Int64) days: (List Int64) months: (List Int64) weekdays: (List Int64) dayWildcard: Bool weekdayWildcard: Bool)

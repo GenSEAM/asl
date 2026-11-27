@@ -1,6 +1,6 @@
-(module asl-utils/tests/civilDateTest
+(module asl-runtime/tests/civilDateTest
   :x [runTests]
-  :i [(asl-utils/civilDate :a cd)])
+  :i [(asl-runtime/civilDate :a cd)])
 
 fn ! testDaysTable -> Bool
   (do (assert (= (cd/daysFromCivil 1970 1 1) 0) "epoch is day 0")

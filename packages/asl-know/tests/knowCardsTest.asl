@@ -27,7 +27,7 @@ fn ! examplesRun -> Bool
 
 fn ! cardsFresh root: String -> Bool
   (let [(stale (kn/staleFiles! root))]
-    (do (assert (listEmpty? stale) (str "cards regenerate byte-identical from source; stale: " (stringJoin (listTake stale 5) ", ") "; run: asl run asl/packages/asl-know/src/know.asl gen ."))
+    (do (assert (listEmpty? stale) (str "cards regenerate byte-identical from source; stale: " (kn/staleDetail! root stale) "; run: asl run asl/packages/asl-know/src/know.asl gen ."))
         true))
 
 fn ! ratchetShrinks root: String -> Bool

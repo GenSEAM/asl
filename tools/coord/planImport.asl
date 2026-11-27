@@ -43,7 +43,16 @@ fn ownedPath p: String -> String
 ; (:m :ref PLANIMPORT-SYMBOL-OWNS :do "owns paths are validated exactly as the store's validPath? (which asl-tools/coord/store does not export), in the dry and the non-dry branch alike, so an invalid :owns is refused with the store's refusal text and reported as :bad instead of being stored")
 fn validOwns? path: String -> Bool
   (and (not (stringEmpty? path)) (not (stringStartsWith? path "/")) (!= path "..")
-       (not (stringStartsWith? path "../")) (not (stringContains? path "/../")) (not (stringEndsWith? path "/..")))
+       (not (stringStartsWith? path "../")) (not (stringContains? path "/../")) (not (stringEndsWith? path "/.."))
+       (not (listAny? (fn [(ch String)] -> Bool (stringContains? " \t\n()\"'" ch)) (stringChars path))))
+
+; (:m :ref OWNS-PATH-VALIDATE :do "an owns entry that is not a plain repo path or glob (whitespace, parens or quotes inside, from a broken queue row) is refused at import with a rowRefused row with reason ownsMalformed and the entry, so no unit is created that can never write")
+fn ownsRefusal id: String owns: (List String) -> String
+  (match (listFind (fn [(e String)] -> Bool (not (validOwns? e))) owns)
+    ((some e) (if (listAny? (fn [(ch String)] -> Bool (stringContains? " \t\n()\"'" ch)) (stringChars e))
+                (str "(:rowRefused :id " (st/q id) " :why ownsMalformed :entry " (st/q e) ")")
+                (str "(:refused :unit " (st/q id) " :why owns :path \"invalid\")")))
+    ((none) ""))
 
 ; (:m :ref NODE2-FEED-BACKLOG :do "the workers of the backlog schema whose rows the conductor may take: the cheap-model ones")
 fn backlogWorker? worker: String -> Bool
@@ -213,7 +222,7 @@ fn ! planIn! text: String store: String base: String dry: Bool lane: String -> (
             (results (map (fn [(r PlanRow)] -> (Pair String (Result String String))
                             (pair r.id
                                   (if (not (listAll? validOwns? r.owns))
-                                    (err (str "(:refused :unit " (st/q r.id) " :why owns :path \"invalid\")"))
+                                    (err (ownsRefusal r.id r.owns))
                                     (if dry (ok "dry")
                                       (let [(_ (if (fileExists? (str store "/tasks/" r.id ".txt")) (ok ()) (fileWrite (str store "/tasks/" r.id ".txt") r.doc)))]
                                         (st/put! store (st/Task :id r.id :owns r.owns :reads r.reads :gate r.gate :channel r.channel :model "" :base base :after r.after :st "queued" :epoch 0 :receipt "")))))))
