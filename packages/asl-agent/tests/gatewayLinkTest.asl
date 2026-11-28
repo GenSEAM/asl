@@ -118,11 +118,11 @@ fn ! runTests -> Bool
                       (str "ASL_CALIBRATION_INDEX=" temp "/absent.asn") "FIXA_KEY=aKey" (str "TMPDIR=" temp)) caches))
         (gwPid (spawnSh! (str "exec " host " run " server " serve --port 0 --upstream " base "/v1 --ready " temp "/ready 2>" temp "/gateway.err") common))
         (gwPort (if (> gwPid 0) (sk/waitPort! (str temp "/ready") gwPid) 0))
-        (url (str "http://127.0.0.1:" (stringFromInt64 gwPort) "/v1/chat/completions"))
-        (httpPid (spawnSh! (str "exec " host " run " driver " " temp "/work >" temp "/http.out 2>" temp "/http.err") (listAppend common (list (str "ASL_GATEWAY_URL=" url)))))
+        (hubRow (fileWrite (str temp "/.asl/client.asn") (str "(:client :hub \"http://127.0.0.1:" (stringFromInt64 gwPort) "\" :via direct)\n")))
+        (httpPid (spawnSh! (str "exec " host " run " driver " " temp "/work >" temp "/http.out 2>" temp "/http.err") common))
         (httpRun (pumpUntilExit! (Pump :listener listener :stubs (list) :seen (list)) httpPid (+ (nowMs!) 60000)))
         (gwKilled (if (> gwPid 0) (do (procKill (- 0 gwPid) "SIGTERM") (procWaitPid gwPid false) true) false))
-        (linkPid (spawnSh! (str "exec " host " run " driver " " temp "/work >" temp "/link.out 2>" temp "/link.err") common))
+        (linkPid (spawnSh! (str "exec " host " run " driver " " temp "/work link >" temp "/link.out 2>" temp "/link.err") common))
         (linkRun (pumpUntilExit! (pairFirst httpRun) linkPid (+ (nowMs!) 60000)))
         (barePid (spawnSh! (str "exec " host " run " driver " " temp "/work >" temp "/bare.out 2>" temp "/bare.err")
                    (listAppend (list (str "PATH=" (optionOr (envGet "PATH") "/usr/bin:/bin")) (str "HOME=" bare) (str "TMPDIR=" temp)) caches)))
@@ -151,7 +151,7 @@ fn ! runTests -> Bool
                               "(:gateway :charge :endpoint \"epA\" :tokens 1000 :cost 1000 :status charged)"))
         (str "the HTTP gateway logs one decision and one charge row: " (stringJoin gwRows " | ")))
       (assert (= linkRows gwRows) (str "the in-process link logs the same decision and charge rows: " (stringJoin linkRows " | ")))
-      (assert (stringContains? bareOut "(:error ERR_GATEWAY_CONFIG") (str "an in-process run without a config fails typed, with no HTTP fallback: " bareOut))
+      (assert (stringContains? bareOut "(:error ERR_GATEWAY_NO_HUB") (str "a client with no hub row fails typed, with no local gateway and no default URL: " bareOut))
       (and gwKilled (and closed removed))))
 
 fn ! hostExe! -> String

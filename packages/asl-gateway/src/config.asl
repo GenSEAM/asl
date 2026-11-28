@@ -89,6 +89,7 @@
       JudgeRules judgeDefault gatewayProfileMode gatewayProfileJudge gatewayProfileBudgetFirst
       expandUserPath keyFileLookup! resolveProviderKey! resolveProviderCredential! gatewaySecretsPathFromProps isValidSecretId? providerPromptCacheKey? gatewayKeyFilesFromProps keyFilesSuffix
       profilePinPath profilePinRead! writeProfilePin!
+      ClientHub clientHubPath clientHubFromText clientHubRead!
       gatewayConfigKey!
       configKeyEqual?
       gatewayProfilesLoadText!
@@ -2868,6 +2869,68 @@ fn ! profilePinRead! rootDir: String -> (Option String)
 fn ! writeProfilePin! rootDir: String profile: String -> Bool
   (and (ok? (dirCreate (str rootDir "/.asl")))
     (ok? (fileWrite (profilePinPath rootDir) (str "(:profile " (asnQuoted profile) ")\n"))))
+
+; (:m :ref GATEWAY-NODE-SSOT :do "the one client setting that says where the gateway is: (:client :hub \"http://127.0.0.1:PORT\" :via tunnel :node node2 [:remote PORT-or-/sock]) in <root>/.asl/client.asn, else <home>/.asl/client.asn; the hub is a loopback http origin the node's one supervised gateway answers on, reached through tools/remote/tunnel.asl hub when :via is tunnel; no env var names it and no default exists, so a missing or malformed row is an error naming the files tried")
+(schema ClientHub
+  (:f url String)
+  (:f via String)
+  (:f node String)
+  (:f remote String))
+
+fn clientHubPath dir: String -> String
+  (str dir "/.asl/client.asn")
+
+fn clientHubPortOk? url: String -> Bool
+  (let [(pre "http://127.0.0.1:")]
+    (and (stringStartsWith? url pre)
+      (match (stringToInt64 (optionOr (stringSlice url (stringLength pre) (stringLength url)) ""))
+        ((some p) (and (> p 0) (<= p 65535)))
+        (none false))))
+
+fn clientKeyAt items: (List rd/SExpr) key: String i: Int64 -> AsnScalar
+  (match (listGet items i)
+    ((none) (scalarStr ""))
+    ((some it)
+      (if (and (= (sexprRawText it) key) (< (+ i 1) (listLength items)))
+        (asnScalar (optionOr (listGet items (+ i 1)) it))
+        (clientKeyAt items key (+ i 1)))))
+
+fn clientText items: (List rd/SExpr) key: String -> String
+  (match (clientKeyAt items key 0)
+    ((scalarStr s) s)
+    ((scalarInt n) (stringFromInt64 n))
+    (_ ""))
+
+fn clientHubFromText text: String -> (Result ClientHub String)
+  (match (ast/readForms (lx/tokenize text))
+    ((err e) (err (str "ERR_CLIENT_HUB_SYNTAX " e)))
+    ((ok forms)
+      (if (!= (listLength forms) 1)
+        (err "ERR_CLIENT_HUB_SHAPE the file holds exactly one (:client ...) form")
+        (match (optionOr (listHead forms) (ast/PosForm :expr (rd/makeAtom "") :line 0 :col 0)).expr
+          ((rd/sexprList items)
+            (let [(url (clientText items ":hub"))
+                  (via (clientText items ":via"))]
+              (cond
+                ((!= (sexprRawText (optionOr (listHead items) (rd/makeAtom ""))) ":client") (err "ERR_CLIENT_HUB_SHAPE the form must start with :client"))
+                ((not (clientHubPortOk? url)) (err (str "ERR_CLIENT_HUB_URL :hub must be http://127.0.0.1:PORT, got \"" url "\"")))
+                ((not (or (= via "tunnel") (= via "direct"))) (err (str "ERR_CLIENT_HUB_VIA :via must be tunnel or direct, got \"" via "\"")))
+                ((and (= via "tunnel") (stringEmpty? (clientText items ":node"))) (err "ERR_CLIENT_HUB_NODE :via tunnel needs :node"))
+                (else (ok (ClientHub :url url :via via :node (clientText items ":node") :remote (clientText items ":remote")))))))
+          (_ (err "ERR_CLIENT_HUB_SHAPE the file holds exactly one (:client ...) form"))))))
+
+; (:m :ref GATEWAY-NODE-SSOT :do "the first of <root>/.asl/client.asn and <home>/.asl/client.asn that exists decides; the error names every file tried, so a client with no hub setting fails before any call instead of choosing a gateway by itself")
+fn ! clientHubRead! rootDir: String home: String -> (Result ClientHub String)
+  (let [(a (clientHubPath rootDir))
+        (b (clientHubPath home))
+        (path (cond ((fileExists? a) a) ((and (not (stringEmpty? home)) (fileExists? b)) b) (else "")))]
+    (if (stringEmpty? path)
+      (err (str "ERR_CLIENT_HUB_NONE no client hub setting: tried " a (if (stringEmpty? home) "" (str " and " b)) "; write (:client :hub \"http://127.0.0.1:PORT\" :via tunnel :node node2) in one of them"))
+      (match (fileReadString path)
+        ((err e) (err (str "ERR_CLIENT_HUB_READ " path ": " e)))
+        ((ok text) (match (clientHubFromText text)
+                     ((err e) (err (str e " in " path)))
+                     ((ok h) (ok h)))))))
 
 fn configKeyPart! path: String -> (Pair String (Option (Pair Int64 Int64)))
   (match (fileStat path)

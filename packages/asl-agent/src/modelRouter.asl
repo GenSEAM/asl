@@ -1,6 +1,6 @@
 (module aslAgent/modelRouter
-  :x [TaskRole ModelEndpoint RoutingMatrix roleDesign roleCoding roleReview roleTriage makeEndpoint defaultRoutingMatrix resolveModelForRole formatRouteDecision CognitiveIntent AttractorGuidance DispatchFrame makeDispatchFrame makeTriadDispatchFrame resolveEndpointForIntent formatDispatchFrame]
-  :i [])
+  :x [TaskRole ModelEndpoint RoutingMatrix roleDesign roleCoding roleReview roleTriage makeEndpoint defaultRoutingMatrix routingMatrixFor routingMatrixFromClient! resolveModelForRole formatRouteDecision CognitiveIntent AttractorGuidance DispatchFrame makeDispatchFrame makeTriadDispatchFrame resolveEndpointForIntent formatDispatchFrame]
+  :i [(aslGateway/config :a cfg)])
 
 (enum TaskRole
   (:c roleDesign [] "Creative visual composition, UI architecture, and VDOM design")
@@ -53,9 +53,18 @@
 fn makeEndpoint id: Str url: Str temp: F64 budget: I64 local: Bool -> ModelEndpoint
   (ModelEndpoint :modelId id :baseUrl url :temperature temp :thinkingBudget budget :isLocal local)
 
+; (:m :ref GATEWAY-NODE-SSOT :do "endpoints carry the client hub url given by the caller (routingMatrixFor, read from client.asn); defaultRoutingMatrix binds no url at all, so no gateway address is baked into the router")
 fn defaultRoutingMatrix -> RoutingMatrix
-  (let [(gatewayUrl "http://127.0.0.1:8765/v1")
-        (localGemma (makeEndpoint "gemma-4-31b-it" gatewayUrl 0.1 0 true))
+  (routingMatrixFor "")
+
+; (:m :ref GATEWAY-NODE-SSOT :do "the production matrix: every endpoint carries the hub url of the client row, and a missing or malformed row is the error itself, never a default url")
+fn ! routingMatrixFromClient! rootDir: Str home: Str -> (Result RoutingMatrix Str)
+  (match (cfg/clientHubRead! rootDir home)
+    ((err e) (err e))
+    ((ok h) (ok (routingMatrixFor (str h.url "/v1")))))
+
+fn routingMatrixFor gatewayUrl: Str -> RoutingMatrix
+  (let [(localGemma (makeEndpoint "gemma-4-31b-it" gatewayUrl 0.1 0 true))
         (creativeDesign (makeEndpoint "gemini-2.5-flash" gatewayUrl 0.4 0 false))
         (codingImpl (makeEndpoint "gemma-4-31b-it" gatewayUrl 0.0 0 true))
         (deepReview (makeEndpoint "gemini-2.5-pro" gatewayUrl 0.2 4096 false))

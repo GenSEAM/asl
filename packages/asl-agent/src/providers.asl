@@ -4,7 +4,7 @@
       pyStrip pyRepr pyReprString pyStr pyJsonDumps universalNewlines
       parseAsnReply parseScriptFixture asnNumbers servedFields isLoopback parseScriptTurns parseReplayLines testBackendPrefixes gatewayModelIds!
       curlConfig parseCurlResponse tempDir! freshDir! attribHeaders buildDryRunInfo! buildDryRunPreview! providerEnv! makeProvider! nextTurn! withPrefill withTools withExclude acceptHeader readJsonReply outgoingMessages profileMessages advise! review! grade! graderAvailable? providerName vendorName splitContext cleanup! toolsField capTimeouts]
-  :i [(asl-json/json :a j) (aslAgent/journal :a jr) (asl-proc/coreProcess :a cp) (aslGateway/server :a gs) (aslGateway/dispatch :a gd) (aslGateway/upstream :a gu) (aslGateway/config :a cfg) (aslAgent/nativeTools :a nt)])
+  :i [(asl-json/json :a j) (aslAgent/journal :a jr) (asl-proc/coreProcess :a cp) (aslGateway/server :a gs) (aslGateway/dispatch :a gd) (aslGateway/upstream :a gu) (aslGateway/config :a cfg) (aslAgent/nativeTools :a nt) (asl-net/socket :a sk)])
 
 enum ProviderError
   (providerError code: String message: String)
@@ -740,10 +740,13 @@ fn envOr! name: String fallback: String -> String
     (none fallback))
 
 ; (:m :ref PROFILE-PIN-NAME-20261018 :do "rule no-env-config: FREEBULK-ROUTED-DEEPSEEK-20261017 dropped the ASL_PROFILE env var entirely. An empty :profile here already made callProfile! send no X-ASL-Profile header (model != 'profile' is the only other no-header case), and the gateway resolves a headerless request through its own default profile (~/.asl/gateway.asn :uses (:use :for default :profile commandCode)), whose code/any chain opens with ccDeepseekFlash -- the exact deepseek RETRY5/6/7 hit. The env var was one more way to land on empty besides an unset/missing pin: keeping it meant a FREEPOOL child could still silently inherit whatever ASL_PROFILE its own ambient shell had (or lacked), on top of the pin file this worktree actually wanted. The pin's path, reader and writer are now the one shared cfg/profilePinPath / cfg/profilePinRead! / cfg/writeProfilePin! (asl-gateway/config.asl) every caller uses -- this used to duplicate its own path string and its own byte-tokenizer parse")
+; (:m :ref GATEWAY-NODE-SSOT :do "the gateway URL is the client hub row of <root>/.asl/client.asn or <home>/.asl/client.asn (cfg/clientHubRead!), never an env var and never a default; a missing or malformed row leaves the URL empty and postGateway! refuses every call with ERR_GATEWAY_NO_HUB naming the files tried, and a production env is never in-process, so no call lands on a local gateway.asn")
 fn ! providerEnv! rootDir: String -> ProviderEnv
   (ProviderEnv
-    :gatewayUrl (envOr! "ASL_GATEWAY_URL" "http://127.0.0.1:8765/v1/chat/completions")
-    :inProcess (stringEmpty? (envOr! "ASL_GATEWAY_URL" ""))
+    :gatewayUrl (match (cfg/clientHubRead! rootDir (envOr! "HOME" ""))
+                  ((ok h) (str h.url "/v1/chat/completions"))
+                  ((err _) ""))
+    :inProcess false
     :profile (optionOr (cfg/profilePinRead! rootDir) "")
     :gatewayConfig (envOr! "ASL_GATEWAY_CONFIG" (str (envOr! "HOME" "") "/.asl/gateway.asn"))
     :tmpDir (envOr! "TMPDIR" (envOr! "TEMP" (envOr! "TMP" "/tmp")))
@@ -1285,7 +1288,7 @@ fn configHome path: String -> (Option String)
 fn configPathRefusal config: String -> ProviderError
   (gatewayError "ERR_CONFIG_PATH"
     (str "in-process gateway config path must end in /.asl/gateway.asn (its HOME is the part before /.asl, where the secrets, ledger and sessions also live); got " config)
-    "put the config at <home>/.asl/gateway.asn and set ASL_GATEWAY_CONFIG to it or HOME to <home>, or set ASL_GATEWAY_URL for an HTTP gateway")
+    "put the config at <home>/.asl/gateway.asn and set ASL_GATEWAY_CONFIG to it or HOME to <home>, or name the node hub in <home>/.asl/client.asn")
 
 fn ! openLink! cfg: VendorConfig -> (Result gs/GatewayLoop ProviderError)
   (match cfg.link
@@ -1298,7 +1301,7 @@ fn ! openLink! cfg: VendorConfig -> (Result gs/GatewayLoop ProviderError)
           ((none) (err (configPathRefusal config)))
           ((some home)
             (match (gs/linkOpen! env home root (gd/builtinFamilies))
-              ((err e) (err (gatewayError "ERR_GATEWAY_CONFIG" (str "in-process gateway: " e) "set ASL_GATEWAY_URL for an HTTP gateway")))
+              ((err e) (err (gatewayError "ERR_GATEWAY_CONFIG" (str "in-process gateway: " e) "name the node hub in client.asn instead of an in-process gateway")))
               ((ok l) (ok l))))))))
 
 ; (:m :effect net)
@@ -1360,8 +1363,10 @@ fn ! hubPost! cfg: VendorConfig sock: String payload: j/Json headers: (List (Pai
               (do (sleepMs delayMs) (hubPost! cfg sock payload headers (* delayMs 2) (+ waitedMs delayMs) capMs)))))))
       (_ r)))
 
+; (:m :ref GATEWAY-NODE-SSOT :do "a client row with :via tunnel makes the node hub the only gateway: a hub.asn on this machine (a local hub socket or its :fallback inProcess) is not read, so a stale local hub can never take a call the node should serve")
 fn ! sendGateway! cfg: VendorConfig payload: j/Json headers: (List (Pair String String)) -> Called
-  (let [(hub (resultOr (fileReadString (hubAsnPath cfg)) ""))
+  (let [(tunnelHub (match (cfg/clientHubRead! cfg.rootDir (optionOr (configHome cfg.env.gatewayConfig) "")) ((ok h) (= h.via "tunnel")) ((err _) false)))
+        (hub (if tunnelHub "" (resultOr (fileReadString (hubAsnPath cfg)) "")))
         (sock (hubAsnString hub "sock" ""))]
     (cond
       ((not (stringEmpty? sock))
@@ -1404,8 +1409,32 @@ fn ! postUrlVia! cfg: VendorConfig url: String sock: String service: String hint
                 (_ (pair (err (gatewayError "ERR_GATEWAY_OFFLINE" (str service " unreachable at " url ": curl could not start" (if (stringEmpty? hint) "" (str "; " hint))) hint)) (emptyMeta))))))))))
 
 ; (:m :effect net)
+fn hubPort url: String -> Int64
+  (optionOr (stringToInt64 (optionOr (listHead (stringSplit (optionOr (listGet (stringSplit url ":") 2) "") "/")) "")) 0)
+
+; (:m :ref GATEWAY-NODE-SSOT :do "a hub that does not answer is named with its url and the tunnel's state, read by one connect to the local port: refused means no tunnel forwards it (start tools/remote/tunnel.asl hub), accepted means the tunnel is up and the node's hub service is not answering; the sentence ends by saying no other gateway was tried")
+fn ! hubDownHint! cfg: VendorConfig -> String
+  (let [(url cfg.env.gatewayUrl)
+        (hub (cfg/clientHubRead! cfg.rootDir (envOr! "HOME" "")))
+        (via (match hub ((ok h) (str "via " h.via (if (stringEmpty? h.node) "" (str " node " h.node)))) ((err _) "via unknown")))
+        (port (hubPort url))
+        (tunnel (match (sk/connectSocket port)
+                  ((err _) "tunnel status: down, nothing listens on the local hub port; run ./bin/asl run tools/remote/tunnel.asl hub")
+                  ((ok fd) (do (fdClose fd) "tunnel status: forwarding, but the node hub service is not answering; check its supervised service on the node"))))]
+    (str "hub " url " (" via ") " tunnel "; no other gateway was tried"))
+
+; (:m :ref GATEWAY-NODE-SSOT :do "the one HTTP gateway call goes to the client hub or fails: an empty URL is ERR_GATEWAY_NO_HUB with the reason the client row did not load, and an unreachable hub is ERR_GATEWAY_OFFLINE naming the hub and the tunnel status; neither path reads gateway.asn or tries another URL")
 fn ! postGateway! cfg: VendorConfig payload: j/Json headers: (List (Pair String String)) -> (Pair (Result (Option String) ProviderError) TurnMeta)
-  (postUrl! cfg cfg.env.gatewayUrl "Gateway" "run ./bin/asl-gateway start" payload headers)
+  (if (stringEmpty? cfg.env.gatewayUrl)
+    (pair (err (gatewayError "ERR_GATEWAY_NO_HUB"
+                 (match (cfg/clientHubRead! cfg.rootDir (envOr! "HOME" "")) ((err e) e) ((ok _) "ERR_CLIENT_HUB_NONE the client hub url is empty"))
+                 "no gateway was tried: the node hub is the only gateway")) (emptyMeta))
+    (let [(r (postUrl! cfg cfg.env.gatewayUrl "Gateway" "" payload headers))]
+      (match (pairFirst r)
+        ((err e) (if (= (errorCode e) "ERR_GATEWAY_OFFLINE")
+                   (pair (err (gatewayError "ERR_GATEWAY_OFFLINE" (errorMessage e) (hubDownHint! cfg))) (pairSecond r))
+                   r))
+        (_ r))))
 
 fn msg role: String content: String -> j/Json
   (j/jobj (list (pair "role" (j/jstr role)) (pair "content" (j/jstr content))))

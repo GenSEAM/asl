@@ -90,7 +90,7 @@ fn checkOutcome! kv: (List (Pair String c/KvVal)) root: String r: (Result (Optio
                     (if (has kv "affix")
                       (checkTrue (str cid " message affix: " gotMsg)
                         (and (stringStartsWith? gotMsg (fld! kv "affix"))
-                             (or (!= wantCode "ERR_GATEWAY_OFFLINE") (stringEndsWith? gotMsg "; run ./bin/asl-gateway start"))))
+                             (or (!= wantCode "ERR_GATEWAY_OFFLINE") (and (stringContains? gotMsg "tunnel status:") (stringEndsWith? gotMsg "no other gateway was tried)")))))
                       (check (str cid " message") wantMsg gotMsg))))))))
 
 fn checkParse! kv: (List (Pair String c/KvVal)) -> Bool

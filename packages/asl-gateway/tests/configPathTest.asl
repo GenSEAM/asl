@@ -24,5 +24,5 @@ fn ! runTests -> Bool
       (assert (stringContains? msg "/.asl/gateway.asn") (str "the message names the suffix rule: " msg))
       (assert (stringContains? msg "/tmp/sweep/custom.asn") (str "the message names the rejected path: " msg))
       (assert (stringContains? msg "HOME") (str "the message says why the rule exists: " msg))
-      (assert (stringContains? msg "ASL_GATEWAY_URL") (str "the message names the way out: " msg))
+      (assert (stringContains? msg "client.asn") (str "the message names the way out: " msg))
       true))
