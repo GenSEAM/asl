@@ -1,5 +1,5 @@
 (module asl-cli/build
-  :x [buildCommand! exeStampCheck irDigest! stampPath]
+  :x [buildCommand! exeStampCheck irDigest! stampPath stampWritten!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-proc/src/jobPool :a jp) (asl/packages/asl-cli/src/asl1Cache :a cache) (asl/packages/asl-cli/src/verify :a verify) (asl/packages/asl-cli/src/nativeBuild :a nb) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/rcConfig :a rcc) (asl-parser/reader :a rd) (asl-parser/ast :a a) (asl-checker/resolve :a r) (asl-checker/foreign :a fsig)])
 
 fn usage -> String
@@ -50,6 +50,11 @@ fn stampPath out: String -> String
 ; (:m :ref STALE-EXE-SILENT :do "a link killed at its deadline (300 s on a 128 MB IR) left the previous exe at the output and a runner ran it silently; the output and its stamp are removed before any compile, the stamp (IR digest) is written after the atomic rename, and exeStampCheck fails naming both digests when a run would use an exe whose stamp is absent or differs")
 fn ! dropStale! out: String -> Bool
   (let [(a (drop! out)) (b (drop! (stampPath out)))] (and a b))
+
+fn ! stampWritten! out: String digest: String -> Bool
+  (match (fileWrite (stampPath out) digest)
+    ((ok _) true)
+    ((err e) (do (sys/sayErr! (str "asl build: cannot write " (stampPath out) ": " e)) false)))
 
 fn ! irDigest! ll: String -> (Result String String)
   (match (fileReadBytes ll)
@@ -238,7 +243,7 @@ fn ! link! ctx: sys/Context clang: String lib: String target: String out: String
         (let [(outDir (let [(d (sys/parentOf out))] (if (stringEmpty? d) (if (stringStartsWith? out "/") "/" ".") d)))
               (digest (irDigest! ll))]
           (match (if (err? digest) (err (str "ERR_BUILD: " (match digest ((err e) e) ((ok _) "")))) (dirCreate outDir))
-            ((err _) (do (drop! ll) (drop! tmp) (fail (str "ERR_BUILD: cannot create " outDir) 1)))
+            ((err e) (do (drop! ll) (drop! tmp) (fail (str "ERR_BUILD: " (if (err? digest) e (str "cannot create " outDir ": " e))) 1)))
             ((ok _)
               (match (effectiveLibAndFlags! ctx clang lib mode (pairSecond shape))
                 ((err e) (do (drop! ll) (drop! tmp) (fail (str "ERR_BUILD: runtime variant: " e) 1)))
@@ -256,13 +261,11 @@ fn ! link! ctx: sys/Context clang: String lib: String target: String out: String
                         (cond
                           ((not (sys/isFile? part)) (do (drop! part) (fail (str "ERR_BUILD: clang link wrote no " part) 1)))
                           ((not removed) (do (drop! part) (fail (str "ERR_BUILD: cannot remove " tmp) 1)))
+                          ((not (stampWritten! out (resultOr digest ""))) (do (drop! part) (dropStale! out) (fail (str "ERR_BUILD: cannot write the stamp of " out) 1)))
                           (else
                             (match (pathRename part out)
                               ((err _) (do (drop! part) (fail (str "ERR_BUILD: cannot write " out) 1)))
-                              ((ok _) (do (match (fileWrite (stampPath out) (resultOr digest ""))
-                                            ((err e) (do (drop! out) (fail (str "ERR_BUILD: cannot write the stamp of " out ": " e) 1)))
-                                            ((ok _) 0))
-                                          (if (and (= (pairFirst linked) 1) (= (optionOr (listHead flags) "") "-O2")) true (sys/sayErr! (str "(:build :link (:parts " (stringFromInt64 (pairFirst linked)) " :opt \"" (optionOr (listHead flags) "") "\" :ms " (stringFromInt64 ms)
+                              ((ok _) (do (if (and (= (pairFirst linked) 1) (= (optionOr (listHead flags) "") "-O2")) true (sys/sayErr! (str "(:build :link (:parts " (stringFromInt64 (pairFirst linked)) " :opt \"" (optionOr (listHead flags) "") "\" :ms " (stringFromInt64 ms)
                                                              (if (stringEmpty? (pairSecond linked)) "" (str " :whole \"" (stringReplace (pairSecond linked) "\"" "'") "\"")) "))")))
                                           (sys/say! (str "built " out)) 0))))))))))))))))
 
