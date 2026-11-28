@@ -2163,6 +2163,16 @@ fn arenaEntry? callee: String -> Bool
 fn arenaFlatCallText -> String
   (str "call tailcc %Val @" (stringReplace (arenaFlatEntry) "." "$2E") "(")
 
+; (:m :ref STRCONST-LEN :do "the call renames skip global constant lines (they start with @): a string constant holding call text, as in this compiler's own tests, keeps the bytes its declared array length counts")
+fn renameCalls text: String from: String to: String -> String
+  (if (stringContains? text from)
+    (stringJoin (map (fn [(l String)] -> String (if (stringStartsWith? l "@") l (stringReplace l from to))) (stringSplit text "\n")) "\n")
+    text)
+
+fn callsIn? text: String needle: String -> Bool
+  (and (stringContains? text needle)
+       (listAny? (fn [(l String)] -> Bool (and (not (stringStartsWith? l "@")) (stringContains? l needle))) (stringSplit text "\n")))
+
 fn arenaFlatRunCall -> String
   "call tailcc %Val @aslRc.arenaRunFlat("
 
@@ -3146,14 +3156,14 @@ fn rcFinishTextCounted text: String asan: Bool notrace: Bool counted: Bool -> St
         (code (if (< cut n) (optionOr (stringSlice text 0 cut) "") (undeclaredInPlace text removed)))
         (section (if (< cut n) (keptDecls (optionOr (stringSlice text cut n) "") removed) ""))
         (rooted (rootedRuntime? (if (< cut n) section (declareSection code))))
-        (uses (or (stringContains? code (arenaCallText)) (stringContains? code (arenaFlatCallText))))
+        (uses (or (callsIn? code (arenaCallText)) (callsIn? code (arenaFlatCallText))))
         (active (and uses notrace))
         (guard (fn [(d String)] -> String (if active (arenaGuarded d) d)))
-        (arenaed (if uses (stringReplace (stringReplace code (arenaCallText) (arenaRunCall)) (arenaFlatCallText) (arenaFlatRunCall)) code))
-        (relink (and notrace (stringContains? arenaed (appendCallText))))
-        (appended (if relink (stringReplace arenaed (appendCallText) (appendOwnedCall)) arenaed))
-        (reversing (and notrace (and (stringContains? appended (reverseCallText)) (stringContains? appended (reverseOntoCallText)))))
-        (undeclared (if reversing (stringReplace appended (reverseCallText) (reverseOwnedCall)) appended))
+        (arenaed (if uses (renameCalls (renameCalls code (arenaCallText) (arenaRunCall)) (arenaFlatCallText) (arenaFlatRunCall)) code))
+        (relink (and notrace (callsIn? arenaed (appendCallText))))
+        (appended (if relink (renameCalls arenaed (appendCallText) (appendOwnedCall)) arenaed))
+        (reversing (and notrace (and (callsIn? appended (reverseCallText)) (callsIn? appended (reverseOntoCallText)))))
+        (undeclared (if reversing (renameCalls appended (reverseCallText) (reverseOwnedCall)) appended))
         (hashed (oneCharSplice (treapRt/treapSplice (strRt/strSplice (hashRt/hashSplice undeclared notrace) notrace) (and notrace (not uses)) (if (or asan counted) (statBump "inPlaceTAG" (statInPlace)) "")) notrace))
         (fin (finishChunks hashed (or asan counted) rooted active))
         (large (filter (fn [(c Int64)] -> Bool (>= c (smallClasses))) fin.classes))

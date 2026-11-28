@@ -7,6 +7,7 @@
       (asl-target-llvm/rtError :a rterr)
       (asl-target-llvm/gcAsl :a gc)
       (asl-target-llvm/rtOps :a opsrt)
+      (asl-target-llvm/strRt :a strrt)
       (asl-target-llvm/rtObject :a objrt)
       (asl-target-llvm/rtValue :a valrt)
       (asl-target-llvm/ffiRt :a ffirt)
@@ -3612,6 +3613,9 @@ fn strFunctions -> (List (Pair String String))
 fn strDecls -> (List String)
   (list "declare i32 @memcmp(ptr, ptr, i64)" "declare ptr @memmem(ptr, i64, ptr, i64)" "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)")
 
+fn strFrontDecls defs: String -> (List String)
+  (if (stringContains? defs (strrt/splitHeader)) (list "declare ptr @memmem(ptr, i64, ptr, i64)") (list))
+
 fn hostConstants -> (List (Pair String String))
   (listAppend (map (fn [(p (Pair String String))] -> (Pair String String) (pair (pairFirst p) (mathText (pairFirst p) (pairSecond p))))
                    (list (pair "@.hostrt.logVar" "ASL_SPAWN_LOG") (pair "@.hostrt.append" "a") (pair "@.hostrt.empty" "")))
@@ -3879,7 +3883,7 @@ fn assembleWith m: ty/SsaModule definitions: (List String) wasm: Bool fieldIds: 
         (moduleDecls (listAppend (listAppend (listAppend externs spill) externGlobals) (listAppend (usedDeclsIn defKeys defs (runtimeDecls)) (usedDeclsIn defKeys defs (intrinsicDecls)))))
         (formatDecls (fold (fn [(acc (List String)) (d String)] -> (List String)
                              (if (listAny? (fn [(e String)] -> Bool (= (declSymbol e) (declSymbol d))) (listAppend moduleDecls acc)) acc (listAppend acc (list d))))
-                           (list) (usedDeclsIn defKeys defs (listAppend (listAppend (listAppend (listAppend (listAppend (fmt/rtFormatDecls) (rterr/rtErrorDecls)) (seqDecls)) (strDecls)) (opsrt/rtOpsDecls)) (listAppend (listAppend (objrt/rtObjectDecls) (hostDecls)) (valrt/rtValueDecls))))))
+                           (list) (listAppend (strFrontDecls defs) (usedDeclsIn defKeys defs (listAppend (listAppend (listAppend (listAppend (listAppend (fmt/rtFormatDecls) (rterr/rtErrorDecls)) (seqDecls)) (strDecls)) (opsrt/rtOpsDecls)) (listAppend (listAppend (objrt/rtObjectDecls) (hostDecls)) (valrt/rtValueDecls)))))))
         (decls (filter (fn [(d String)] -> Bool (not (valueDefinedDecl? shimDefs d))) (listAppend moduleDecls formatDecls)))]
     (str "source_filename = \"" (llvmBytes m.name) "\"\n\n"
          (if (mentionsVal? defs (stringJoin decls "\n")) "%Val = type { i64, i64 }\n\n" "")

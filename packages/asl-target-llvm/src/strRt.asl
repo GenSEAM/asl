@@ -1,5 +1,5 @@
 (module asl-target-llvm/strRt
-  :x [strSplice joinFront splitFront]
+  :x [strSplice joinFront splitFront splitHeader]
   :i [])
 
 ; (:m :ref STRING-JOIN-SPLIT :do "stringJoin and stringSplit build their result by repeated stringConcat and stringSlice in the prelude (every join level copies the whole text again, a split copies the text to Bytes and scans it byte by byte in ASL); on the untraced RC build the compiled preludeJoinAll and preludeSplit get a native front that sums the part lengths and allocates once, and that finds each separator with memmem and cuts every piece once, the reference bodies stay as $ref for every shape the front does not handle (fewer than two parts, an element that is not a String, an empty separator, a split with a start or an accumulator)")
@@ -197,12 +197,9 @@ fn splitFront -> String
 fn addFront text: String header: String front: String -> String
   (if (stringContains? text header) (stringReplace text header front) text)
 
-; (:m :ref STRING-JOIN-SPLIT :do "a text without the compiled define (the exact header, so a changed prelude parameter list drops the front) is returned unchanged; the memmem declaration is added when the text has none (the runtime adds the memcpy one itself)")
+; (:m :ref STRING-JOIN-SPLIT :do "a text without the compiled define (the exact header, so a changed prelude parameter list drops the front) is returned unchanged; the memmem declaration is not added here: the module assembler declares it whenever the text carries the split header (ssa strFrontDecls), so a declare section and this text never hold two")
 fn strSplice text: String notrace: Bool -> String
   (if (not notrace) text
     (let [(joined (addFront text (joinHeader) (joinFront)))
           (both (addFront joined (splitHeader) (splitFront)))]
-      (if (= both text) text
-        (str both
-             (if (stringContains? both "declare ptr @memmem(") "" "\ndeclare ptr @memmem(ptr, i64, ptr, i64)\n")
-))))
+      both))
