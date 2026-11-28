@@ -1,5 +1,5 @@
 (module asl-tools/fleet/run
-  :x [niceWords niceStateRow cacheEnv! cacheRows Job Done Limits Proc ProcOut Running RunningSep Lease Forked ForkEnd ForkStep forkLimited! forkAdvance! forkKill! job limits defaultLimits runPool runPoolLimited runPoolEach runOne runOneLimited heavy runShell! gateOut gateOutHost gateFiles stubHost! stubHostIn! stubHostPath stubHostFor! stubRemove! stubSweepDead! stubTrustedIn! stubDirsOwnedBy ownerPidOf stubBase stubPrefix stubVerifiedIn! privateDir? stubHostText runGuarded Guarded GuardStep guardStart! guardBegin! guardAdvance! guardPoll! guardLoop guardFds spawn spawnSep reapStamp reapStaleLeases! fleetRunDir sweepOrphanTests! sweepStamp sweepLog orphanTestPids orphanTestPidsWith argsExe nativeTestExe? poolLeaseDeadline reapLeasesIn! reapLeasesAt! leaseDir leasePath writeLease! writeLeaseAt! bornIn sameStart? psPairs descendantsOf psSnapshot procsOf procsAt pinOf pinsOf procSnapshot treeOf fenceOf fenced? killTree! killTreeWith! judge judgeSep fleetInt fleetGroupAt drainConfig! Drain drainFd stopGuard! ownGroup shellOut childEnv secretName? executedOf errorLinesOf builtBinary! nativeCliPath! nativeCli! nativeCliFor legacyHost! sideEnv quoteArgv gateVerdict redEvidence? LoadAdmit admitLoad! loadCenti loadNote wallOver fitTimeoutS]
+  :x [niceWords niceStateRow cacheEnv! cacheRows Job Done Limits Proc ProcOut Running RunningSep Lease Forked ForkEnd ForkStep forkLimited! forkAdvance! forkKill! job limits defaultLimits runPool runPoolLimited runPoolEach runPoolEachSnap runOne runOneLimited heavy runShell! gateOut gateOutHost gateFiles stubHost! stubHostIn! stubHostPath stubHostFor! stubRemove! stubSweepDead! stubTrustedIn! stubDirsOwnedBy ownerPidOf stubBase stubPrefix stubVerifiedIn! privateDir? stubHostText runGuarded Guarded GuardStep guardStart! guardBegin! guardAdvance! guardPoll! guardLoop guardFds spawn spawnSep reapStamp reapStaleLeases! fleetRunDir sweepOrphanTests! sweepStamp sweepLog orphanTestPids orphanTestPidsWith argsExe nativeTestExe? poolLeaseDeadline reapLeasesIn! reapLeasesAt! leaseDir leasePath writeLease! writeLeaseAt! bornIn sameStart? psPairs descendantsOf psSnapshot procsOf procsAt pinOf pinsOf procSnapshot treeOf fenceOf fenced? killTree! killTreeWith! judge judgeSep fleetInt fleetGroupAt drainConfig! Drain drainFd stopGuard! ownGroup shellOut childEnv secretName? executedOf errorLinesOf builtBinary! nativeCliPath! nativeCli! nativeCliFor legacyHost! sideEnv quoteArgv gateVerdict redEvidence? LoadAdmit admitLoad! loadCenti loadNote wallOver fitTimeoutS]
   :i [(asl-tools/fleet/jobserver :a js) (asl-proc/jobPool :a jp) (asl-gates/suiteTimes :a st)])
 
 (schema Job
@@ -898,27 +898,27 @@ fn openFds rs: (List Running) -> (List (Pair Int64 Int64))
           (listAppend acc (listAppend (if r.outOpen (list (pair r.outFd 1)) (list)) (if r.errOpen (list (pair r.errFd 1)) (list)))))
         (list) rs)
 
-fn ! poolLoop jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (List Running) done: (List Done) lastCheck: Int64 admit: (fn [Int64] -> Bool) onDone: (fn [S Done] -> S) state: S -> (Pair (List Done) S)
+fn ! poolLoop jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (List Running) done: (List Done) lastCheck: Int64 jsSnap: (List js/Row) admit: (fn [Int64] -> Bool) onDone: (fn [S Done] -> S) state: S -> (Pair (List Done) S)
   (if (and (< (listLength running) slots) (< next (listLength jobs)))
     (if (not (admit next))
-      (let [(_ (js/dropTicket lim.jsDir lim.class (stringFromInt64 next)))] (poolLoop jobs (listLength jobs) slots lim running done lastCheck admit onDone state))
-      (let [(g (js/want lim.jsDir lim.class (stringFromInt64 next) lim.timeoutMs))]
+      (let [(_ (js/dropTicket lim.jsDir lim.class (stringFromInt64 next)))] (poolLoop jobs (listLength jobs) slots lim running done lastCheck jsSnap admit onDone state))
+      (let [(g (js/wantCached jsSnap lim.jsDir lim.class (stringFromInt64 next) lim.timeoutMs))]
         (cond
           ((= g.state "expired")
            (let [(d (Done :idx next :exit 124 :out (str "(:fleetRun :verdict :tokenWait :class " lim.class " :timeoutMs " lim.timeoutMs ")\n") :ms (/ (- (monotonicNs) g.startNs) 1000000) :verdict "tokenWait"))]
-             (poolLoop jobs (+ next 1) slots lim running (cons d done) lastCheck admit onDone (onDone state d))))
+             (poolLoop jobs (+ next 1) slots lim running (cons d done) lastCheck jsSnap admit onDone (onDone state d))))
           ((= g.state "wait")
            (if (listEmpty? running)
-             (let [(_ (sleepMs (js/backoffMs g.startNs)))] (poolLoop jobs next slots lim running done lastCheck admit onDone state))
-             (poolPump jobs next slots lim running done lastCheck admit onDone state)))
+             (let [(_ (sleepMs (js/backoffMs g.startNs)))] (poolLoop jobs next slots lim running done lastCheck jsSnap admit onDone state))
+             (poolPump jobs next slots lim running done lastCheck jsSnap admit onDone state)))
           (else
            (match (spawnPooled next (optionOr (listGet jobs next) (job (list) "." (list))))
-             ((err d) (let [(_ (js/releaseIdxs lim.jsDir g.idxs))] (poolLoop jobs (+ next 1) slots lim running (cons d done) lastCheck admit onDone (onDone state d))))
+             ((err d) (let [(_ (js/releaseIdxs lim.jsDir g.idxs))] (poolLoop jobs (+ next 1) slots lim running (cons d done) lastCheck jsSnap admit onDone (onDone state d))))
              ((ok r0) (let [(r (if (listEmpty? g.idxs) r0 (let [(_ (js/bind lim.jsDir g.idxs r0.pid lim.class g.startNs))] (startedAt r0 g.startNs))))
                             (wall (nowNs))
                             (_ (writeLeaseAt! r.pid (procSelf) r.startNs (poolLeaseDeadline r.startNs lim.timeoutMs) wall (/ wall 1000000000) 0))]
-                        (poolLoop jobs (+ next 1) slots lim (listAppend running (list r)) done lastCheck admit onDone state))))))))
-    (poolPump jobs next slots lim running done lastCheck admit onDone state))
+                        (poolLoop jobs (+ next 1) slots lim (listAppend running (list r)) done lastCheck jsSnap admit onDone state))))))))
+    (poolPump jobs next slots lim running done lastCheck jsSnap admit onDone state))
 
 fn startedAt r: Running ns: Int64 -> Running
   (Running :idx r.idx :pid r.pid :outFd r.outFd :errFd r.errFd :text r.text :outOpen r.outOpen :errOpen r.errOpen :startNs ns :killed r.killed :groups r.groups :known r.known :tmp r.tmp)
@@ -926,7 +926,7 @@ fn startedAt r: Running ns: Int64 -> Running
 fn startedAtSep r: RunningSep ns: Int64 -> RunningSep
   (RunningSep :pid r.pid :outFd r.outFd :errFd r.errFd :outText r.outText :errText r.errText :outOpen r.outOpen :errOpen r.errOpen :startNs ns :killed r.killed :groups r.groups :known r.known :tmp r.tmp)
 
-fn ! poolPump jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (List Running) done: (List Done) lastCheck: Int64 admit: (fn [Int64] -> Bool) onDone: (fn [S Done] -> S) state: S -> (Pair (List Done) S)
+fn ! poolPump jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (List Running) done: (List Done) lastCheck: Int64 jsSnap: (List js/Row) admit: (fn [Int64] -> Bool) onDone: (fn [S Done] -> S) state: S -> (Pair (List Done) S)
     (if (listEmpty? running)
       (pair (listSortBy (fn [(d Done)] -> Int64 d.idx) done) state)
       (let [(pumped (map pumpOne running))
@@ -946,7 +946,7 @@ fn ! poolPump jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (Li
             (nextState (fold onDone state finished))]
         ; (:m :ref RUNASL-POOLLOOP-FDPOLL-TYPE-20261017 :do "fix: the two if branches disagreed in type (fdPoll's own (Result (List (Pair Int64 Int64)) String) vs the else branch's bare Unit) -- a latent mismatch only a full native rebuild's whole-program check surfaces, not the normal incremental path; fdPoll's own result was always discarded here (it is called only to block until a socket is ready or the 50ms timeout passes, never consulted), so the true branch now discards it explicitly too, making both branches Unit with no change in runtime behavior")
         (do (if (and (not progress) (listEmpty? closed)) (let [(_ (fdPoll (openFds still) 50))] ()) ())
-            (poolLoop jobs next slots lim still (listAppend finished done) (if checked now lastCheck) admit onDone nextState))))
+            (poolLoop jobs next slots lim still (listAppend finished done) (if checked now lastCheck) jsSnap admit onDone nextState))))
 
 ; (:m :ref PROC-REAPER-ALL :do "a pool run reaps expired and ownerless leases and runs the throttled orphan sweep before it starts, and leases every child it spawns (pgid = the child's pid) until the child is judged, so bounded.asl and every other pool caller leave a lease a later start can reap when the owner dies")
 fn ! poolStart! -> Int64
@@ -968,11 +968,19 @@ fn ! fastStart! -> Int64
             (_ (fileWrite (reapStamp) (stringFromInt64 wall)))]
         (poolStart!))))
 
+; (:m :ref POOL-JOB-OVERHEAD :do "a pool of a jobserver class takes its one ps snapshot here (see js/wantCached); a caller-supplied snapshot is kept")
+fn ! poolSnap lim: Limits -> (List js/Row)
+  (if (stringEmpty? lim.class) (list) (js/snapshot))
+
 fn ! runPoolLimited jobs: (List Job) slots: Int64 lim: Limits -> (List Done)
-  (let [(_ (if (and (= lim.maxDesc 0) (stringEmpty? lim.class)) (fastStart!) (poolStart!)))] (pairFirst (poolLoop jobs 0 (if (< slots 1) 1 slots) lim (list) (list) 0 (fn [(i Int64)] -> Bool true) (fn [(n Int64) (d Done)] -> Int64 (+ n 1)) 0)))
+  (let [(_ (if (and (= lim.maxDesc 0) (stringEmpty? lim.class)) (fastStart!) (poolStart!)))] (pairFirst (poolLoop jobs 0 (if (< slots 1) 1 slots) lim (list) (list) 0 (poolSnap lim) (fn [(i Int64)] -> Bool true) (fn [(n Int64) (d Done)] -> Int64 (+ n 1)) 0)))
 
 fn ! runPoolEach jobs: (List Job) slots: Int64 lim: Limits admit: (fn [Int64] -> Bool) onDone: (fn [S Done] -> S) state: S -> (Pair (List Done) S)
-  (let [(_ (poolStart!))] (poolLoop jobs 0 (if (< slots 1) 1 slots) lim (list) (list) 0 admit onDone state))
+  (runPoolEachSnap jobs slots lim (poolSnap lim) admit onDone state)
+
+; (:m :ref POOL-JOB-OVERHEAD :do "runPoolEach with the jobserver snapshot given: a pool of a class asks every job from one ps table taken at its start; a test hands a fixture table to prove no ps is spawned per job")
+fn ! runPoolEachSnap jobs: (List Job) slots: Int64 lim: Limits jsSnap: (List js/Row) admit: (fn [Int64] -> Bool) onDone: (fn [S Done] -> S) state: S -> (Pair (List Done) S)
+  (let [(_ (poolStart!))] (poolLoop jobs 0 (if (< slots 1) 1 slots) lim (list) (list) 0 jsSnap admit onDone state))
 
 fn ! runPool jobs: (List Job) slots: Int64 -> (List Done)
   (runPoolLimited jobs slots (defaultLimits))

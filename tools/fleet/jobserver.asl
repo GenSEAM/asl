@@ -1,5 +1,5 @@
 (module asl-tools/fleet/jobserver
-  :x [Grant rootDir snapshot startOf tokenCount classRank want wantWith acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs]
+  :x [Grant Row rootDir snapshot startOf tokenCount classRank want wantWith wantCached acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs]
   :i [])
 
 ; (:m :ref MACHINE-JOBSERVER :do "a machine-wide CPU token pool: N token files under <dir>/tokens claimed with fileCreateExclusive, a dead owner's token reclaimed by pid liveness, and one waiting ticket per waiter under <dir>/wait ordered by class rank then arrival, so a higher class gets the next free token first; the dir is a call argument or ~/.asl/run/jobserver, N is the :tokens row of <dir>/config.asn or half the cores (FABLE-GATE-ADMIT), never env")
@@ -286,7 +286,23 @@ fn ! want dir: String cls: String key: String timeoutMs: Int64 -> Grant
 
 ; (:m :ref MACHINE-JOBSERVER :do "an empty ps snapshot means ps itself failed (process table exhausted): proceed without a token and say so, never queue behind tokens the caller's own parent may hold")
 fn ! wantWith snap: (List Row) dir: String cls: String key: String timeoutMs: Int64 -> Grant
-  (let [(rank (classRank cls))]
+  (wantAt snap false dir cls key timeoutMs)
+
+; (:m :ref POOL-JOB-OVERHEAD :do "a pool takes one ps snapshot for the whole run and asks every job from it: what want reads of a snapshot (this process own start time and its ancestors) cannot change while the pool runs, and one ps -A cost 76 ms at load 14 against 1 ms for the rest of a want (mac 2026-11-28), 90 of the 100 ms each job paid. Only the stale-token reap needs a current table (a token owner forked after the snapshot would look dead): it takes a fresh ps, and at most once per reapEveryNs across processes (a stamp beside the tokens), so waiting loops never spawn ps per tick. An empty cached snapshot is retaken")
+fn ! wantCached snap: (List Row) dir: String cls: String key: String timeoutMs: Int64 -> Grant
+  (wantAt snap true dir cls key timeoutMs)
+
+fn ! reapNow? root: String cached: Bool -> Bool
+  (if (not cached) true
+    (let [(stamp (str root "/reap.stamp"))
+          (now (nowNs))
+          (last (optionOr (stringToInt64 (stringTrim (resultOr (fileReadString stamp) ""))) 0))]
+      (if (< (- now last) 2000000000) false
+        (let [(_ (fileWrite stamp (stringFromInt64 now)))] true))))
+
+fn ! wantAt snap0: (List Row) cached: Bool dir: String cls: String key: String timeoutMs: Int64 -> Grant
+  (let [(rank (classRank cls))
+        (snap (if (and cached (>= rank 0) (listEmpty? snap0)) (snapshot) snap0))]
     (if (< rank 0) (Grant :state "none" :idxs (list) :startNs 0)
       (let [(root (rootDir dir))
             (owner (procSelf))
@@ -309,7 +325,7 @@ fn ! wantWith snap: (List Row) dir: String cls: String key: String timeoutMs: In
               ((not (head? root name start rank)) (Grant :state "wait" :idxs (list) :startNs start))
               (else
                (let [(first (takeFor cls root n owner ost now))
-                     (idxs (if (and (listEmpty? first) (> (reapStale root snap names (maxHoldNs dir)) 0)) (takeFor cls root n owner ost now) first))]
+                     (idxs (if (and (listEmpty? first) (reapNow? root cached) (> (reapStale root (if cached (snapshot) snap) names (maxHoldNs dir)) 0)) (takeFor cls root n owner ost now) first))]
                  (if (listEmpty? idxs)
                    (Grant :state "wait" :idxs (list) :startNs start)
                    (let [(_ (removeTicket root name))] (Grant :state "ready" :idxs idxs :startNs start)))))))))))))
