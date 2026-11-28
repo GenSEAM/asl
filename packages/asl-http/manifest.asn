@@ -9,5 +9,6 @@
    "asl-http/wsProtocol"
    "asl-http/download"
    "asl-http/client"
+   "asl-http/webhookVerify"
  ]
- :dependencies ["asl-proc"])
+ :dependencies ["asl-proc" "asl-crypto"])
