@@ -81,6 +81,7 @@ fn ! runMode mode: String -> Int64
          (do (assert (= done.exit 0) (str mode " run exits 0 (" done.verdict "): " done.out))
              (bytesAllocated (statsLine done.out)))))))
 
+; (:m :ref EMIT-MEM-TOP :do "limit adopted 2026-11-27: emit minus lower measured 226827707 B (tracing gcStats bytesAllocated, Darwin arm64, after the EMIT-MEM-TOP cuts) plus 2%")
 fn ! runTests -> Bool
   (let [(lowerOnly (runMode "lower"))
         (full (runMode "emit"))
@@ -88,5 +89,5 @@ fn ! runTests -> Bool
     (do
       (println (str "emitAlloc lower " lowerOnly " emit " full " delta " emitBytes))
       (assert (and (> lowerOnly 0) (> full lowerOnly)) "both runs report bytesAllocated and emission allocates")
-      (assert (< emitBytes 253400000) (str "jsonTest corpus emit allocates < 253.4 MB, got " emitBytes))
+      (assert (< emitBytes 231400000) (str "jsonTest corpus emit allocates < 231.4 MB, got " emitBytes))
       true))

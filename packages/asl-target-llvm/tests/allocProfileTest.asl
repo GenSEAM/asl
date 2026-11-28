@@ -23,11 +23,22 @@ fn synthetic -> String
                     "define ptr @f() {" "entry:" "  %o = call ptr @aslRc.alloc(i32 2, i64 24)" "  ret ptr %o" "}")
               "\n")
 
+; (:m :ref EMIT-MEM-TOP :do "a module function (m/a.g) calls two runtime helpers: valrt.mk allocates, valrt.nop does not; only the call into the allocating one is charged, so calls that cannot allocate cost the profile build nothing")
+fn charged -> String
+  (stringJoin (list "define internal void @aslRc.ctor() {" "entry:" "  ret void" "}"
+                    "define internal %Val @valrt.mk() {" "entry:" "  %o = call ptr @aslRc.alloc(i32 0, i64 24)" "  ret %Val zeroinitializer" "}"
+                    "define internal %Val @valrt.nop() {" "entry:" "  ret %Val zeroinitializer" "}"
+                    "define %Val @m$2Fa.g() {" "entry:" "  %x = call %Val @valrt.nop()" "  %y = call %Val @valrt.mk()" "  ret %Val %y" "}")
+              "\n")
+
 fn countOf text: String part: String -> Int64
   (- (listLength (stringSplit text part)) 1)
 
 fn siteRows stderr: String -> (List String)
   (filter (fn [(l String)] -> Bool (stringStartsWith? l "(:allocSite ")) (stringSplit stderr "\n"))
+
+fn callerRows stderr: String -> (List String)
+  (filter (fn [(l String)] -> Bool (stringStartsWith? l "(:allocCaller ")) (stringSplit stderr "\n"))
 
 fn field row: String key: String -> String
   (let [(tokens (filter (fn [(t String)] -> Bool (not (stringEmpty? t))) (stringSplit row " ")))]
@@ -46,10 +57,11 @@ fn ! checkRun libs: rc/Libs dir: String code: String -> Bool
               (run (rc/sh (str (rc/shellQuote exe) " 1000")))
               (rows (siteRows run.stderr))
               (wide (optionOr (listGet rows 0) ""))
-              (small (optionOr (listGet rows 1) ""))]
+              (small (optionOr (listGet rows 1) ""))
+              (label (optionOr (listHead (filter (fn [(r String)] -> Bool (stringEndsWith? (field r ":caller") "two.label")) (callerRows run.stderr))) ""))]
           (do (assert (= linked.exitCode 0) (str "the profile build links: " linked.stderr))
               (assert (= run.exitCode 0) (str "the profile build exits 0: " run.stderr))
-              (assert (= (stringTrim run.stdout) "1999000 499500") (str "the profile build prints what the program prints: " run.stdout))
+              (assert (= (stringTrim run.stdout) "1999000 499500 2890") (str "the profile build prints what the program prints: " run.stdout))
               (assert (stringContains? run.stderr "(:allocProfile :sites ") (str "the report has its header: " run.stderr))
               (assert (stringEndsWith? (field wide ":fn") "two.makeWide") (str "the most bytes come from makeWide: " run.stderr))
               (assert (= (field wide ":kind") ":record") (str "makeWide allocates records: " wide))
@@ -59,6 +71,9 @@ fn ! checkRun libs: rc/Libs dir: String code: String -> Bool
               (assert (= (field small ":cells") "2000") (str "makeSmall allocates exactly 2n cells: " small))
               (assert (= (field small ":bytes") "64000") (str "makeSmall allocates 2n 32-byte cells: " small))
               (assert (<= (listLength rows) 20) (str "at most 20 sites are printed: " (listLength rows)))
+              (assert (= (field label ":cells") "1000") (str "the n strings label formats are charged to label, the module caller of the runtime formatter: " run.stderr))
+              (assert (= (field label ":bytes") "27890") (str "label is charged n 25-byte string heads plus 2890 digits: " label))
+              (assert (<= (listLength (callerRows run.stderr)) 20) "at most 20 caller rows are printed")
               true)))))
 
 fn ! textChecks -> String
@@ -67,6 +82,9 @@ fn ! textChecks -> String
         (prof (emitIn "allocProfile"))]
     (do (assert (and (= (countOf (ap/profileText (synthetic)) "%aslProf0.cells.p = ") 1) (= (countOf (ap/profileText (synthetic)) "%aslProf1.") 0)) "only the instruction is a site, not the string constant holding the same text")
         (assert (stringContains? (ap/profileText (synthetic)) "@aslProf.cells = internal global [1 x i64]") "one site gets one counter slot")
+        (assert (= (countOf (ap/profileText (charged)) "store i64 1, ptr @aslProf.edge") 1) "the call from m/a.g into the allocating helper sets its edge")
+        (assert (= (countOf (ap/profileText (charged)) "ptr @aslProf.edge\n  %x = call") 0) "the call into the helper that cannot allocate is not charged")
+        (assert (stringContains? (ap/profileText (charged)) "%aslProf0.e = load i64, ptr @aslProf.edge") "the site inside the helper charges the current edge")
         (assert (and (ok? plain) (not (stringContains? (resultOr plain "aslProf") "aslProf"))) "a tracing build carries no profile code")
         (assert (and (ok? stats) (not (stringContains? (resultOr stats "aslProf") "aslProf"))) "a notraceStats build carries no profile code")
         (assert (stringContains? (resultOr prof "") "call i32 @atexit(ptr @aslProf.report)") "the profile build registers its report")

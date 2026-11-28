@@ -21,6 +21,12 @@ fn smallLoop i: Int64 n: Int64 acc: Int64 -> Int64
 fn wideLoop i: Int64 n: Int64 acc: Int64 -> Int64
   (if (= i n) acc (wideLoop (+ i 1) n (+ acc (makeWide i).f)))
 
+fn label i: Int64 -> String
+  (stringFromInt64 i)
+
+fn textLoop i: Int64 n: Int64 acc: Int64 -> Int64
+  (if (= i n) acc (textLoop (+ i 1) n (+ acc (stringLength (label i)))))
+
 fn main
   (let [(n (argInt args 0 1000))]
-    (println (str (smallLoop 0 (* n 2) 0) " " (wideLoop 0 n 0))))
+    (println (str (smallLoop 0 (* n 2) 0) " " (wideLoop 0 n 0) " " (textLoop 0 n 0))))

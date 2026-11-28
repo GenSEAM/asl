@@ -103,12 +103,19 @@ fn plainFrom? keep?: (fn [Int64 Int64] -> Bool) b: Bytes n: Int64 i: Int64 -> Bo
     ((keep? (bytesGet b i) i) (plainFrom? keep? b n (+ i 1)))
     (else false))
 
+; (:m :ref EMIT-MEM-TOP :do "the escaped text as kept runs sliced whole and one escape per other byte, joined once; the per-byte range, map and one-byte slices cost 5 MB of the emitAllocTest emit; kept bytes are ASCII, so every run is a byte-exact slice")
+fn escapeRuns s: String keep?: (fn [Int64 Int64] -> Bool) escape: (fn [Int64] -> String) b: Bytes n: Int64 i: Int64 start: Int64 acc: (List String) -> String
+  (cond
+    ((>= i n) (stringJoin (listReverse (if (< start n) (cons (optionOr (stringSlice s start n) "") acc) acc)) ""))
+    ((keep? (bytesGet b i) i) (escapeRuns s keep? escape b n (+ i 1) start acc))
+    (else (escapeRuns s keep? escape b n (+ i 1) (+ i 1) (cons (escape (bytesGet b i)) (if (< start i) (cons (optionOr (stringSlice s start i) "") acc) acc)))))
+
 fn escapeBytes s: String keep?: (fn [Int64 Int64] -> Bool) escape: (fn [Int64] -> String) -> String
   (let [(b (stringToBytes s))
         (n (bytesLength b))]
     (if (plainFrom? keep? b n 0)
       s
-      (stringJoin (map (fn [(i Int64)] -> String (let [(c (bytesGet b i))] (if (keep? c i) (byteAt s i) (escape c)))) (range 0 n)) "")))
+      (escapeRuns s keep? escape b n 0 0 (list))))
 
 fn llvmName s: String -> String
   (if (stringEmpty? s)
@@ -410,14 +417,15 @@ fn termOperands t: ty/SsaTerm -> (List String)
 fn allInstrs f: ty/SsaFunction -> (List ty/SsaInstr)
   (listReverse (fold (fn [(acc (List ty/SsaInstr)) (b ty/SsaBlock)] -> (List ty/SsaInstr) (fold (fn [(a (List ty/SsaInstr)) (ins ty/SsaInstr)] -> (List ty/SsaInstr) (cons ins a)) acc b.instrs)) (list) f.blocks))
 
-fn addCounts m: (NameIndex Int64) names: (List String) -> (NameIndex Int64)
-  (fold (fn [(acc (NameIndex Int64)) (n String)] -> (NameIndex Int64) (nameIndexSet acc n (+ 1 (optionOr (nameIndexGet acc n) 0)))) m names)
+; (:m :ref EMIT-MEM-TOP :do "use counts of only the names in keep: callers ask about a few dests, and counting every operand path-copied the index once per use (12.5 MB of the emitAllocTest emit)")
+fn useCountsOf f: ty/SsaFunction keep: (NameIndex Bool) -> (NameIndex Int64)
+  (let [(add (fn [(acc (NameIndex Int64)) (n String)] -> (NameIndex Int64) (if (nameIndexHas? keep n) (nameIndexSet acc n (+ 1 (optionOr (nameIndexGet acc n) 0))) acc)))
+        (addIns (fn [(a (NameIndex Int64)) (ins ty/SsaInstr)] -> (NameIndex Int64) (fold add a (ty/opOperands ins.op))))]
+    (fold (fn [(acc (NameIndex Int64)) (b ty/SsaBlock)] -> (NameIndex Int64) (fold add (fold addIns acc b.instrs) (termOperands b.term)))
+          (nameIndexEmpty) f.blocks))
 
-fn useCounts f: ty/SsaFunction -> (NameIndex Int64)
-  (fold (fn [(acc (NameIndex Int64)) (b ty/SsaBlock)] -> (NameIndex Int64)
-          (addCounts (fold (fn [(a (NameIndex Int64)) (ins ty/SsaInstr)] -> (NameIndex Int64) (addCounts a (ty/opOperands ins.op))) acc b.instrs)
-                     (termOperands b.term)))
-        (nameIndexEmpty) f.blocks)
+fn keySet names: (List String) -> (NameIndex Bool)
+  (fold (fn [(acc (NameIndex Bool)) (n String)] -> (NameIndex Bool) (nameIndexSet acc n true)) (nameIndexEmpty) names)
 
 fn unboxedValues f: ty/SsaFunction -> (NameIndex Bool)
   (fold (fn [(acc (NameIndex Bool)) (ins ty/SsaInstr)] -> (NameIndex Bool) (match ins.op ((ty/opUnbox v) (nameIndexSet acc v true)) (_ acc))) (nameIndexEmpty) (allInstrs f))
@@ -426,11 +434,12 @@ fn fieldOrVariantField? op: ty/SsaOp -> Bool
   (match op ((ty/opField _ _) true) ((ty/opVariantField _ _) true) (_ false))
 
 fn fusedInstrs f: ty/SsaFunction -> (List ty/SsaInstr)
-  (let [(uc (useCounts f)) (unboxed (unboxedValues f))]
-    (filter (fn [(ins ty/SsaInstr)] -> Bool
-              (and (fieldOrVariantField? ins.op)
-                   (and (= (optionOr (nameIndexGet uc ins.dest) 0) 1) (nameIndexHas? unboxed ins.dest))))
-            (allInstrs f)))
+  (let [(unboxed (unboxedValues f))
+        (candidates (filter (fn [(ins ty/SsaInstr)] -> Bool (and (fieldOrVariantField? ins.op) (nameIndexHas? unboxed ins.dest))) (allInstrs f)))]
+    (if (listEmpty? candidates)
+      (list)
+      (let [(uc (useCountsOf f (keySet (map (fn [(ins ty/SsaInstr)] -> String ins.dest) candidates))))]
+        (filter (fn [(ins ty/SsaInstr)] -> Bool (= (optionOr (nameIndexGet uc ins.dest) 0) 1)) candidates))))
 
 fn fusedMap f: ty/SsaFunction -> (NameIndex ty/SsaOp)
   (fold (fn [(acc (NameIndex ty/SsaOp)) (ins ty/SsaInstr)] -> (NameIndex ty/SsaOp) (nameIndexSet acc ins.dest ins.op)) (nameIndexEmpty) (fusedInstrs f))
@@ -441,18 +450,23 @@ fn fusedFieldNamesIn f: ty/SsaFunction -> (List String)
 fn fusedFieldNames m: ty/SsaModule -> (List String)
   (distinct (listFlatMap (fn [(f ty/SsaFunction)] -> (List String) (fusedFieldNamesIn f)) m.functions))
 
+; (:m :ref EMIT-MEM-TOP :do "a function without a field read names no field, so its record, def and fused indices are not built")
 fn typedFieldNamesIn menv: ModEnv f: ty/SsaFunction -> (List String)
-  (let [(recs (recordMap f)) (defs (functionDefs f)) (fused (fusedMap f))]
-    (listReverse (fold (fn [(acc (List String)) (ins ty/SsaInstr)] -> (List String)
-            (match ins.op
-              ((ty/opField base field) (if (and (not (some? (nameIndexGet fused ins.dest))) (some? (typedFieldIndexFor menv recs defs base field)))
-                                         (cons field acc)
-                                         acc))
-              (_ acc)))
-          (list) (allInstrs f))))
+  (let [(instrs (allInstrs f))]
+    (if (not (listAny? (fn [(ins ty/SsaInstr)] -> Bool (match ins.op ((ty/opField _ _) true) (_ false))) instrs))
+      (list)
+      (let [(recs (recordMap f)) (defs (functionDefs f)) (fused (fusedMap f))]
+        (listReverse (fold (fn [(acc (List String)) (ins ty/SsaInstr)] -> (List String)
+                (match ins.op
+                  ((ty/opField base field) (if (and (not (some? (nameIndexGet fused ins.dest))) (some? (typedFieldIndexFor menv recs defs base field)))
+                                             (cons field acc)
+                                             acc))
+                  (_ acc)))
+              (list) instrs)))))
 
-fn fieldIdNames m: ty/SsaModule -> (List String)
-  (let [(menv (moduleEnv m))]
+; (:m :ref EMIT-MEM-TOP :do "the module env is built once per emitted module and passed down: fieldIdNames, emitConstants, moduleNames, protoNames and emitDefinitionsKeyed each rebuilt all five indices (the strings one alone was 7.7 MB of the emitAllocTest emit)")
+fn fieldIdNames menv: ModEnv m: ty/SsaModule -> (List String)
+  (do
     (distinct (listAppend (fusedFieldNames m) (listFlatMap (fn [(f ty/SsaFunction)] -> (List String) (typedFieldNamesIn menv f)) m.functions))))
 
 ; (:m :do "record literals by dest, and boxes by dest so a record field store can take the raw source")
@@ -657,8 +671,18 @@ fn emitUnboxInline lhs: String dest: String t: ty/SsaTy v: String -> String
 fn entryUnboxWho name: String -> String
   (if (= name "stringSlice") "@.strrt.who.stringSlice" "@.strrt.who.stringFromInt64")
 
+; (:m :ref EMIT-MEM-TOP :do "the int operands entryUnboxes asks the use count of: those of stringFromInt64 with one argument and stringSlice with three")
+fn unboxEntryInts op: ty/SsaOp -> (List String)
+  (match op
+    ((ty/opEntry name args)
+      (cond
+        ((and (= name "stringFromInt64") (= (listLength args) 1)) args)
+        ((and (= name "stringSlice") (= (listLength args) 3)) (optionOr (listTail args) (list)))
+        (else (list))))
+    (_ (list)))
+
 fn entryUnboxes f: ty/SsaFunction -> (NameIndex (Pair String String))
-  (let [(uc (useCounts f))]
+  (let [(uc (useCountsOf f (keySet (listFlatMap (fn [(ins ty/SsaInstr)] -> (List String) (unboxEntryInts ins.op)) (allInstrs f)))))]
     (fold (fn [(acc (NameIndex (Pair String String))) (b ty/SsaBlock)] -> (NameIndex (Pair String String))
             (let [(positions (pairSecond (fold (fn [(walk (Pair Int64 (NameIndex Int64))) (ins ty/SsaInstr)] -> (Pair Int64 (NameIndex Int64))
                                                 (pair (+ (pairFirst walk) 1) (if (nameIndexHas? (pairSecond walk) ins.dest) (pairSecond walk) (nameIndexSet (pairSecond walk) ins.dest (pairFirst walk)))))
@@ -2608,8 +2632,8 @@ fn switchTypes m: ty/SsaModule -> (List String)
 fn typeVariants menv: ModEnv typeName: String -> (List String)
   (map (fn [(v ty/SsaVariant)] -> String v.name) (optionOr (nameIndexGet menv.types typeName) (list)))
 
-fn moduleNames m: ty/SsaModule -> (List String)
-  (let [(menv (moduleEnv m))]
+fn moduleNames menv: ModEnv m: ty/SsaModule -> (List String)
+  (do
     (distinct (listAppend
                 (listAppend
                   (gather opNames (allOps m))
@@ -2740,8 +2764,8 @@ fn valStringIndices m: ty/SsaModule -> (List Int64)
                 acc (allInstrs f)))
         (pair (nameIndexEmpty) (list)) m.functions)))
 
-fn protoNames m: ty/SsaModule -> (List String)
-  (let [(functions (moduleEnv m).functions)]
+fn protoNames menv: ModEnv m: ty/SsaModule -> (List String)
+  (let [(functions menv.functions)]
     (distinct (map (fn [(t String)] -> String (protoNameIn functions t)) (closureTargets m))))
 
 fn emitProto menv: ModEnv callee: String wasm: Bool -> String
@@ -2764,15 +2788,14 @@ fn ptrTable sym: String names: (List String) -> String
     (str sym " = private unnamed_addr constant [0 x ptr] zeroinitializer\n")
     (str sym " = private unnamed_addr constant [" (listLength names) " x ptr] [" (stringJoin (map (fn [(x String)] -> String (str "ptr " (nameSym x))) names) ", ") "]\n"))
 
-fn emitConstants m: ty/SsaModule wasm: Bool fieldIds: (List String) -> String
-  (let [(menv (moduleEnv m))
-        (strings m.strings)
+fn emitConstants menv: ModEnv m: ty/SsaModule wasm: Bool fieldIds: (List String) -> String
+  (let [(strings m.strings)
         (strLines (listReverse (pairSecond (fold (fn [(acc (Pair Int64 (List String))) (s String)] -> (Pair Int64 (List String))
                                              (pair (+ (pairFirst acc) 1) (cons (str "@str." (pairFirst acc) " = private unnamed_addr constant " (byteArray (llvmBytes s) (stringLength s)) "\n") (pairSecond acc))))
                                            (pair 0 (list)) strings))))
         (nameLines (map (fn [(n String)] -> String
                           (str (nameSym n) " = private unnamed_addr constant [" (+ (stringLength n) 1) " x i8] c\"" (llvmBytes n) "\x5c00\"\n"))
-                        (moduleNames m)))
+                        (moduleNames menv m)))
         (keyLines (map (fn [(t String)] -> String (ptrTable (variantsSym t) (typeVariants menv t))) (switchTypes m)))
         (idLines (map (fn [(t String)] -> String
                         (str (variantIdsSym t) " = internal global [" (listLength (typeVariants menv t)) " x i32] zeroinitializer\n"
@@ -2800,7 +2823,7 @@ fn emitConstants m: ty/SsaModule wasm: Bool fieldIds: (List String) -> String
                       (listAppend (cons "@protoFile.compiled = private unnamed_addr constant [11 x i8] c\"<compiled>\x5c00\"\n"
                                         (map (fn [(n String)] -> String
                                                (str (protoNameSym n) " = private unnamed_addr constant [" (+ (stringLength n) 1) " x i8] c\"" (llvmBytes n) "\x5c00\"\n"))
-                                             (protoNames m)))
+                                             (protoNames menv m)))
                                   (map (fn [(t String)] -> String (emitProto menv t wasm)) (closureTargets m)))))
         (cellLines (listAppend (map (fn [(n String)] -> String (str (nameIdCellSym n) " = internal global i32 -1\n")) (idCellNames m))
                                (map (fn [(i Int64)] -> String (str (strCellSym i) " = internal global %Val zeroinitializer\n")) (valStringIndices m))))
@@ -3750,12 +3773,12 @@ fn formatHelpers -> (List String)
   (listAppend (listAppend (listAppend (listAppend (fmt/rtFormatLlvm) (fmt/rtFormatValueLlvm)) (fmt/rtFormatValLlvm)) (fmt/rtFormatManyLlvm))
               (fmt/rtFormatTerminalLlvm))
 
-fn emitDefinitionsRooted m: ty/SsaModule entryCalls: String rooted: Bool fieldIds: (List String) -> (List String)
-  (pairFirst (emitDefinitionsKeyed m entryCalls rooted fieldIds))
+fn emitDefinitionsRooted menv: ModEnv m: ty/SsaModule entryCalls: String rooted: Bool fieldIds: (List String) -> (List String)
+  (pairFirst (emitDefinitionsKeyed menv m entryCalls rooted fieldIds))
 
 ; (:m :ref TEXTPASS :do "emitDefinitionsKeyed: the definitions and the key map of all their chunks, each treated as followed by more text; the entry text keys are added only to the map that closes the runtime pieces, so the second map is exact for any consumer that appends chunks after the definitions")
-fn emitDefinitionsKeyed m: ty/SsaModule entryCalls: String rooted: Bool fieldIds: (List String) -> (Pair (List String) (HashMap String Bool))
-  (let [(menv (boxedEnv (moduleEnv m) m))
+fn emitDefinitionsKeyed plain: ModEnv m: ty/SsaModule entryCalls: String rooted: Bool fieldIds: (List String) -> (Pair (List String) (HashMap String Bool))
+  (let [(menv (boxedEnv plain m))
         (framed (map (fn [(f ty/SsaFunction)] -> String (if (and (not rooted) (listBuilder? f)) (listBuilderText f) (emitFunctionRooted menv f rooted))) m.functions))
         (fns (if (listAny? (fn [(t String)] -> Bool (stringContains? t "@asl_gc_shadow_top")) framed) (cons (shadowTopDecl) framed) framed))
         (targets (closureTargets m))
@@ -3864,11 +3887,21 @@ fn cRuntimeModule -> String
                      (usedDecls defs (listAppend (listAppend (listAppend (rterr/rtErrorDecls) (valrt/rtValueDecls)) (objrt/rtObjectDecls)) (runtimeDecls)))))]
     (str "source_filename = \"aslRuntime\"\n\n%Val = type { i64, i64 }\n\n" defs "\n" (stringJoin decls "\n") "\n"))
 
-fn assemble m: ty/SsaModule definitions: (List String) wasm: Bool fieldIds: (List String) -> String
-  (assembleWith m definitions wasm fieldIds (none))
+; (:m :ref EMIT-MEM-TOP :do "the candidates whose symbol neither the module declarations nor an earlier kept candidate declares, in order; the symbols sit in an index, so each candidate costs one declSymbol instead of one per declaration already kept")
+fn newDecls known: (List String) candidates: (List String) -> (List String)
+  (listReverse
+    (pairSecond
+      (fold (fn [(acc (Pair (NameIndex Bool) (List String))) (d String)] -> (Pair (NameIndex Bool) (List String))
+              (let [(sym (declSymbol d))]
+                (if (nameIndexHas? (pairFirst acc) sym) acc (pair (nameIndexSet (pairFirst acc) sym true) (cons d (pairSecond acc))))))
+            (pair (keySet (map declSymbol known)) (list))
+            candidates)))
 
-fn assembleWith m: ty/SsaModule definitions: (List String) wasm: Bool fieldIds: (List String) known: (Option (HashMap String Bool)) -> String
-  (let [(consts (emitConstants m wasm fieldIds))
+fn assemble menv: ModEnv m: ty/SsaModule definitions: (List String) wasm: Bool fieldIds: (List String) -> String
+  (assembleWith menv m definitions wasm fieldIds (none))
+
+fn assembleWith menv: ModEnv m: ty/SsaModule definitions: (List String) wasm: Bool fieldIds: (List String) known: (Option (HashMap String Bool)) -> String
+  (let [(consts (emitConstants menv m wasm fieldIds))
         (defs (stringJoin definitions "\n"))
         (defKeys (match known ((some k) k) ((none) (rterr/refKeys defs))))
         (shimDefs (valrt/rtValueDefinedNames defs defKeys))
@@ -3881,9 +3914,7 @@ fn assembleWith m: ty/SsaModule definitions: (List String) wasm: Bool fieldIds: 
         (spill (if (stringContains? defs "@asl_rt_spill") (list (str "@asl_rt_spill = external global [" (spillCapacity) " x %Val]")) (list)))
         (externGlobals (map (fn [(n String)] -> String (str (externGlobalSym n) " = external global ptr")) (loadGlobalNames m)))
         (moduleDecls (listAppend (listAppend (listAppend externs spill) externGlobals) (listAppend (usedDeclsIn defKeys defs (runtimeDecls)) (usedDeclsIn defKeys defs (intrinsicDecls)))))
-        (formatDecls (fold (fn [(acc (List String)) (d String)] -> (List String)
-                             (if (listAny? (fn [(e String)] -> Bool (= (declSymbol e) (declSymbol d))) (listAppend moduleDecls acc)) acc (listAppend acc (list d))))
-                           (list) (listAppend (strFrontDecls defs) (usedDeclsIn defKeys defs (listAppend (listAppend (listAppend (listAppend (listAppend (fmt/rtFormatDecls) (rterr/rtErrorDecls)) (seqDecls)) (strDecls)) (opsrt/rtOpsDecls)) (listAppend (listAppend (objrt/rtObjectDecls) (hostDecls)) (valrt/rtValueDecls)))))))
+        (formatDecls (newDecls moduleDecls (listAppend (strFrontDecls defs) (usedDeclsIn defKeys defs (listAppend (listAppend (listAppend (listAppend (listAppend (fmt/rtFormatDecls) (rterr/rtErrorDecls)) (seqDecls)) (strDecls)) (opsrt/rtOpsDecls)) (listAppend (listAppend (objrt/rtObjectDecls) (hostDecls)) (valrt/rtValueDecls)))))))
         (decls (filter (fn [(d String)] -> Bool (not (valueDefinedDecl? shimDefs d))) (listAppend moduleDecls formatDecls)))]
     (str "source_filename = \"" (llvmBytes m.name) "\"\n\n"
          (if (mentionsVal? defs (stringJoin decls "\n")) "%Val = type { i64, i64 }\n\n" "")
@@ -4026,7 +4057,7 @@ fn emitLlvmModuleWasm32 m: ty/SsaModule -> (Result String (List ty/IrDiag))
 fn emitModuleWith m: ty/SsaModule wasm: Bool -> (Result String (List ty/IrDiag))
   (match (vfy/verifySsa m)
     ((err diags) (err diags))
-    ((ok _) (let [(e (entryBuiltins m)) (bad (emitDiags e)) (fids (fieldIdNames e))] (if (listEmpty? bad) (ok (assemble e (emitDefinitionsRooted e "" wasm fids) wasm fids)) (err bad)))))
+    ((ok _) (let [(e (entryBuiltins m)) (bad (emitDiags e)) (menv (moduleEnv e)) (fids (fieldIdNames menv e))] (if (listEmpty? bad) (ok (assemble menv e (emitDefinitionsRooted menv e "" wasm fids) wasm fids)) (err bad)))))
 
 fn replaceFunction text: String signature: String replacement: String -> String
   (match (stringIndexOf text signature)
@@ -4124,21 +4155,22 @@ fn emitProgramWith m: ty/SsaModule entry: String wasm: Bool -> (Result String (L
           ((some _) (let [(e (entryBuiltins m)) (bad (emitDiags e))] (if (not (listEmpty? bad)) (err bad) (emitEntry e entry wasm))))))))
 
 fn emitEntry m: ty/SsaModule entry: String wasm: Bool -> (Result String (List ty/IrDiag))
-  (let [(found (filter (fn [(f ty/SsaFunction)] -> Bool (= f.name entry)) m.functions))]
+  (let [(found (filter (fn [(f ty/SsaFunction)] -> Bool (= f.name entry)) m.functions))
+        (menv (moduleEnv m))]
         (match (listHead found)
           ((none) (err (entryDiag (str "entry function '" entry "' is not defined in the module") entry)))
 
           ((some f)
             (cond
-              ((takesArgList f) (let [(fids (fieldIdNames m)) (dk (emitDefinitionsKeyed m (emitArgsMain m f) wasm fids)) (defs (pairFirst dk)) (ve (valueExports defs))
+              ((takesArgList f) (let [(fids (fieldIdNames menv m)) (dk (emitDefinitionsKeyed menv m (emitArgsMain m f) wasm fids)) (defs (pairFirst dk)) (ve (valueExports defs))
                                       (mainText (if wasm (emitArgsMain m f) (onMainStack (emitArgsMain m f))))]
-                                  (ok (assembleWith m (listAppend (listAppend defs ve) (list mainText)) wasm fids (some (rterr/refKeysInto (rterr/refKeysMore (pairSecond dk) ve) mainText false))))))
+                                  (ok (assembleWith menv m (listAppend (listAppend defs ve) (list mainText)) wasm fids (some (rterr/refKeysInto (rterr/refKeysMore (pairSecond dk) ve) mainText false))))))
               ((not (and (listEmpty? f.params) (listEmpty? f.captures))) (err (entryDiag (str "entry function '" entry "' must take no parameters, or one Val parameter (the argument list) and return a Val Result, and no captures") entry)))
               (else
-                (let [(fids (fieldIdNames m))
-                      (dk (emitDefinitionsKeyed m (emitMain m f false) wasm fids))
+                (let [(fids (fieldIdNames menv m))
+                      (dk (emitDefinitionsKeyed menv m (emitMain m f false) wasm fids))
                       (defs (pairFirst dk))
                       (usesRuntime (or (not (listEmpty? (usedDeclsKeyed (pairSecond dk) defs (runtimeDecls)))) (= (ty/ssaAbiName f.retTy) "val")))
                       (ve (if usesRuntime (valueExports defs) (list)))
                       (mainText (if (and usesRuntime (not wasm)) (onMainStack (emitMain m f true)) (emitMain m f usesRuntime)))]
-                  (ok (assembleWith m (listAppend (listAppend defs ve) (list mainText)) wasm fids (some (rterr/refKeysInto (rterr/refKeysMore (pairSecond dk) ve) mainText false))))))))))
+                  (ok (assembleWith menv m (listAppend (listAppend defs ve) (list mainText)) wasm fids (some (rterr/refKeysInto (rterr/refKeysMore (pairSecond dk) ve) mainText false))))))))))
