@@ -1,5 +1,5 @@
 (module asl-target-llvm/rc
-  :x [rcModule rcFinishText rcFinishTextWith rcFinishTextCounted sanitized routeArrayAlloc dupName dropName pinName wrapperName runtimeText gcConsCall arenaCallText appendCallText]
+  :x [rcModule rcFinishText rcFinishTextWith rcFinishTextCounted sanitized routeArrayAlloc dupName dropName pinName wrapperName runtimeText gcConsCall arenaCallText appendCallText formatWriteCallText]
   :i [(asl-ir/types :a ty)
       (asl-target-llvm/ssa :a ssa)
       (asl-target-llvm/ssaOpt :a opt)
@@ -2243,6 +2243,22 @@ fn reverseOntoCallText -> String
 fn reverseOwnedCall -> String
   "call tailcc %Val @aslRc.reverseOwned("
 
+; (:m :do "the leading newline matches an emitted instruction, never a string constant that spells one, as in this compiler built by itself")
+fn formatWriteCallText -> String
+  "\n  call void @asl_rt_format_write("
+
+fn formatWriteOwnedCall -> String
+  "\n  call void @aslRc.formatWriteOwned("
+
+; (:m :ref LOOP-RSS-GROWTH :do "print, println and eprintln render their arguments into a fresh string the RC pass never sees, so under RC the write releases it; without this every printed line stays live")
+fn formatWriteOwnedText -> String
+  (lines (list "define internal void @aslRc.formatWriteOwned(%Val %text, i32 %fd) {"
+               "entry:"
+               "  call void @asl_rt_format_write(%Val %text, i32 %fd)"
+               (str "  %d = call tailcc i64 @" (dropName) "(%Val %text)")
+               "  ret void"
+               "}"))
+
 fn reverseOwnedText asan: Bool -> String
   (lines (list "define tailcc %Val @aslRc.reverseOwned(%Val %xs) {"
                "entry:"
@@ -3172,11 +3188,12 @@ fn rcFinishTextCounted text: String asan: Bool notrace: Bool counted: Bool -> St
         (sized (or active fin.sized))
         (body fin.text)
         (sizedDef (if sized (list (sizedAllocText asan rooted)) (list)))
-        (final (if active (arenaGetters body) body))]
-    (str final section "\n" (uncounted counted (runtimeTextIn final (if (< cut n) section (declareSection final)) asan notrace)) "\n"
+        (final (if active (arenaGetters body) body))
+        (writing (stringContains? final (formatWriteCallText)))]
+    (str (if writing (stringReplace final (formatWriteCallText) (formatWriteOwnedCall)) final) section "\n" (uncounted counted (runtimeTextIn final (if (< cut n) section (declareSection final)) asan notrace)) "\n"
          (uncounted counted (lines (map guard (listAppend (map (fn [(c Int64)] -> String (allocText (rcAllocSym c) (allocFastSym c) c asan)) large)
                                        (listAppend consDef (listAppend (map smallAllocText small) sizedDef))))))
-         "\n" (lines (map callOwnedText arities)) "\n" (lines (map (fn [(i Int64)] -> String (liveChecked asan (takeText i))) takes)) "\n" (if relink (str (appendOwnedText asan) "\n") "") (if reversing (str (reverseOwnedText asan) "\n") "")))
+         "\n" (lines (map callOwnedText arities)) "\n" (lines (map (fn [(i Int64)] -> String (liveChecked asan (takeText i))) takes)) "\n" (if relink (str (appendOwnedText asan) "\n") "") (if reversing (str (reverseOwnedText asan) "\n") "") (if writing (str (formatWriteOwnedText) "\n") "")))
 
 fn routeSized active: Bool text: String -> String
   (stringJoin (map (fn [(l String)] -> String

@@ -2305,6 +2305,7 @@ fn fileReadRangeFn k: (Map String Int64) pool: (Map String Int64) -> ty/SsaFunct
                           (fileCall "result" (ty/tyVal) "fileReadRangeFd" (list "path" "fd32" "offset.i" "length.i")))
         (ty/termReturn "result"))))
 
+; (:m :ref LOOP-RSS-GROWTH :do "the window is read into a buffer of want+1 bytes that the Bytes adopt, as READINTO does for whole files, so a read of n bytes peaks at n, not 2n")
 fn fileReadRangeFdFn k: (Map String Int64) pool: (Map String Int64) -> ty/SsaFunction
   (ty/ssaFunction (fileW "fileReadRangeFd") (list)
     (list (ty/ssaParam "path" (ty/tyVal)) (ty/ssaParam "fd" (ty/tyI32)) (ty/ssaParam "offset" (ty/tyI64)) (ty/ssaParam "length" (ty/tyI64))) (ty/tyVal)
@@ -2385,8 +2386,7 @@ fn fileReadRangeFdFn k: (Map String Int64) pool: (Map String Int64) -> ty/SsaFun
       (fileRet "readFail" (list (freeInstr "readFail.free" "buf") (fileClose "readFail.close" "fd")
                                 (fileCall "readFail.v" (ty/tyVal) "fileIoError" (list "readErr.e" "path"))) "readFail.v")
       (fileRet "done" (list (fileClose "done.close" "fd")
-                            (callInstr "bytes" (ty/tyVal) "mkBytes" (list "buf" "total"))
-                            (freeInstr "done.free" "buf")
+                            (callInstr "bytes" (ty/tyVal) "mkBytesOwn" (list "buf" "total"))
                             (constructResult "done.v" "ok" "bytes")) "done.v")))
 
 fn fileWriteCoreFn k: (Map String Int64) pool: (Map String Int64) name: String flags: (List String) exclusive: Bool -> ty/SsaFunction

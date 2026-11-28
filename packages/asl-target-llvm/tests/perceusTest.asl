@@ -32,9 +32,9 @@ fn same code: String -> String
 fn noGive code: String -> String
   (stringReplace (stringReplace code "  br i1 %fits, label %give, label %spare" "  br label %spare") "  br i1 %fitsHere, label %give, label %spare" "  br label %spare")
 
-; (:m :ref PERCEUS :do "cells the fixture holds at exit under notraceStats (globals, interned strings), measured on 981780430; a reset that stops releasing a unique cell's kids leaks thousands (audit mutant: 3061) in the reuse build and the reuse-off build alike, so held is pinned, not only compared")
+; (:m :ref PERCEUS :do "cells the fixture holds at exit under notraceStats (globals, interned strings), measured on 981780430, 21 until LOOP-RSS-GROWTH released the text each println renders, 14 since; a reset that stops releasing a unique cell's kids leaks thousands (audit mutant: 3061) in the reuse build and the reuse-off build alike, so held is pinned, not only compared")
 fn heldAtExit -> Int64
-  21
+  14
 
 fn body code: String name: String -> String
   (match (stringIndexOf code (str "define tailcc %Val @perceus$2E" name "("))
