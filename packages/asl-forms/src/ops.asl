@@ -550,7 +550,7 @@ fn runStepHeld! root: String id: Int64 op: String kw: (Map String String) args: 
       (let [(env (gateContext! root))
             (out (g/runGate! env (fn [(n Int64) (form String)] -> (Pair (List String) Int64)
                                   (let [(r (runNested! root n form (list)))] (pair r.lines r.errCount))) id op kw args))]
-        (StepOutcome :lines out.lines :errCount out.errCount)))
+        (stageGateOut! root held id op out)))
     (else
       (match (e/editOp! (resultOr (v/vfsContext! root) (v/vfsAt root (v/vfsRoot! root (envOr! "ASL_VFS_DIR") (envOr! "HOME")) (envOr! "ASL_SESSION")))
                     (editCheckers! (gateContext! root))
@@ -563,6 +563,17 @@ fn runStepHeld! root: String id: Int64 op: String kw: (Map String String) args: 
             (let [(out (d/runDelegate (delegateContext! root) id op kw args form))]
               (StepOutcome :lines (list out.line) :errCount out.errCount))
             (unimplemented id op))))))
+
+; (:m :ref FIX-APPLY-NOWRITE :do "a gate op that repairs, (:fix ... :apply true), hands its text back as :stage; it goes into the session buffer here, so the receipt's :staged true holds and a later (:flush) writes it; the text used to be dropped")
+fn stageGateOut! root: String held: (List String) id: Int64 op: String out: g/GateOutcome -> StepOutcome
+  (match out.stage
+    ((none) (StepOutcome :lines out.lines :errCount out.errCount))
+    ((some sp)
+      (let [(vs (resultOr (v/vfsContext! root) (v/vfsAt root (v/vfsRoot! root (envOr! "ASL_VFS_DIR") (envOr! "HOME")) (envOr! "ASL_SESSION"))))
+            (r (v/withLock! vs held (pairFirst sp) (fn [] -> (Result Unit String) (v/stage! vs (pairFirst sp) (pairSecond sp)))))]
+        (match (match r ((ok s) s) ((err e) (err e)))
+          ((ok _) (StepOutcome :lines out.lines :errCount out.errCount))
+          ((err e) (StepOutcome :lines (list (str "  (:step :id " (stringFromInt64 id) " :op \"" op "\" :status \"rejected\" :error-code \":ERR_WRITE_FAILED\" :message \"" (k/escapeAsnVal e) "\")")) :errCount 1))))))
 
 fn runStep! root: String id: Int64 form: String -> StepOutcome
   (runNested! root id form (list))

@@ -22,8 +22,8 @@ fn indentFields! path: String -> String
     ((ok text)
       (let [(g (ind/guideBroken text))]
         (if (listEmpty? g.edits)
-          ""
-          (str " :indent " (ind/editsAsnIn text g.edits) " :fix \"(:fix :file \\\"" (dyck/esc (dyck/esc path)) "\\\" :by :indent :apply true)\"")))))
+          (ind/itemDiag text)
+          (str (ind/itemDiag text) " :indent " (ind/editsAsnIn text g.edits) " :fix \"(:fix :file \\\"" (dyck/esc (dyck/esc path)) "\\\" :by :indent :apply true)\"")))))
 
 fn balanceReceipt! path: String -> String
   (pairSecond (dyck/reportFile! path (fn [(p String)] -> String (indentFields! p))))

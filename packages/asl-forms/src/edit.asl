@@ -1,4 +1,4 @@
-(module asl-forms/edit :x [SyntaxResult Checkers Verdict DelimDiag delimDiag delimError validateStaged! unifiedDiff! fnmatch parseOwns linesFailed stepReadOnly writeStep! editStep! diffStep! preflushStep! flushStep! flushCheckedStep! flushCheckDeadlineMs flushLimit discardStep! txnStep! editOp!] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/repair :a rep) (asl-coord/claims :a coord) (asl-forms/heal :a h) (asl-checker/hints :a hn)])
+(module asl-forms/edit :x [SyntaxResult Checkers Verdict DelimDiag delimDiag delimError validateStaged! unifiedDiff! fnmatch parseOwns linesFailed stepReadOnly writeStep! editStep! diffStep! preflushStep! flushStep! flushCheckedStep! flushCheckDeadlineMs flushLimit discardStep! txnStep! editOp!] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/repair :a rep) (asl-coord/claims :a coord) (asl-forms/heal :a h) (asl-checker/hints :a hn) (asl-forms/indent :a ind)])
 
 
 (schema SyntaxResult (:f status String) (:f message String) (:f before String) (:f host String))
@@ -269,7 +269,7 @@ fn ! validateAsl! ch: Checkers path: String lang: String before: (Option String)
             (detail (str " :byte " (stringFromInt64 d.byte) (if (stringEmpty? d.expected) "" (str " :expected " (quoted d.expected)))))]
         (if (or pre force)
           (Verdict :code "" :message "" :fields (str " :balanced false" detail (preOrForced pre)))
-          (Verdict :code ":ERR_UNBALANCED" :message d.msg :fields detail)))))
+          (Verdict :code ":ERR_UNBALANCED" :message d.msg :fields (str detail (ind/itemDiag after)))))))
 
 fn foreignOf ch: Checkers path: String lang: String content: String -> SyntaxResult
   (if (stringEmpty? (checkerOf lang))
@@ -309,16 +309,37 @@ fn receiptLine res: rep/RepairResult -> String
 fn leftCount res: rep/RepairResult -> Int64
   (listLength (rep/repairResultLeft res))
 
-fn unrepairable id: Int64 op: String rel: String res: rep/RepairResult -> k/EditOutcome
+fn unrepairable id: Int64 op: String rel: String res: rep/RepairResult tail: String -> k/EditOutcome
   (failStep id op ":ERR_UNREPAIRABLE"
-            (str " :file " (quoted rel) " " (receiptLine res) " :message \"repair left " (stringFromInt64 (leftCount res))
+            (str " :file " (quoted rel) " " (receiptLine res) tail " :message \"repair left " (stringFromInt64 (leftCount res))
                  " item(s); nothing staged (resend with :pick \\\"K.N\\\" to apply option N of item K, one pair per item)\""))
 
 fn stagedOrDisk! vs: v/Vfs path: String -> (Result (Option String) String)
   (match (v/stagedContent! vs path)
     ((some s) (ok (some s)))
     ((none) (if (k/isFile! path) (match (v/readText! path) ((ok t) (ok (some t))) ((err e) (err e))) (ok (none)))))
+; (:m :ref PARINFER-WRITE :do "ASL, and ASN spanning more than one line, take their closers from indentation; a single-line ASN text has no indentation to read")
+fn indentable? lang: String text: String -> Bool
+  (or (= lang "asl") (and (= lang "asn") (ind/multiLineBroken? text)))
 
+fn indentFix inf: ind/Inferred -> String
+  (str " :repaired " (ind/rowsAsn inf.rows) " :by :indent")
+
+; (:m :ref UNBALANCED-NAMES-FN :do "a refused unbalanced write or edit names the first unbalanced item, its line range and closer delta, why indentation did not decide, and the (:fix) form that stages the indentation repair")
+fn unbalancedTail rel: String text: String inf: ind/Inferred -> String
+  (str (ind/itemDiag text)
+       (cond ((= inf.status "rejected") (str " :indent " (quoted inf.message)))
+             ((= inf.status "repaired") " :indent \"the closers indentation implies do not pass the check\"")
+             (else ""))
+       " :fix " (quoted (str "(:fix :file \"" rel "\" :apply true :by indent)")))
+
+fn writeRepair! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: String rel: String prior: (Option String) content0: String lang: String repairing: Bool inf: ind/Inferred -> k/EditOutcome
+  (let [(res (if repairing (some (repairRun content0 lang -1 -1 (none) (k/kwOr kw "pick" ""))) (none)))]
+    (match res
+      ((some r) (if (= (leftCount r) 0) (writeChecked! vs ch id kw fpath rel prior (rep/repairResultText r) (str " " (receiptLine r))) (if (flagOn? kw "force") (writeChecked! vs ch id kw fpath rel prior content0 " :repairSkipped true") (unrepairable id "write" rel r (unbalancedTail rel content0 inf)))))
+      ((none) (writeChecked! vs ch id kw fpath rel prior content0 ""))))
+
+; (:m :ref PARINFER-WRITE :do "an unbalanced write first takes the closers its indentation implies; when indentation does not decide or that text fails the check, the minimal-edit repair runs as before")
 fn writeLocked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: String content0: String -> k/EditOutcome
   (let [(rel (k/relToRoot vs.root fpath))
         (lang (languageOf! fpath))]
@@ -326,18 +347,22 @@ fn writeLocked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: 
       ((err e) (failStep id "write" ":ERR_WRITE_FAILED" (msgTail e)))
       ((ok prior)
         (let [(repairing (and (not (autofixOff? kw)) (or (= lang "asl") (= lang "asn")) (some? (delimDiag content0))))
-              (res (if repairing (some (repairRun content0 lang -1 -1 (none) (k/kwOr kw "pick" ""))) (none)))]
-          (match res
-            ((some r) (if (= (leftCount r) 0) (writeChecked! vs ch id kw fpath rel prior (rep/repairResultText r) (str " " (receiptLine r))) (if (flagOn? kw "force") (writeChecked! vs ch id kw fpath rel prior content0 " :repairSkipped true") (unrepairable id "write" rel r))))
-            ((none) (writeChecked! vs ch id kw fpath rel prior content0 "")))))))
+              (inf (ind/infer (if (and repairing (indentable? lang content0)) content0 "") -1 -1))
+              (vd (if (= inf.status "repaired") (some (validateStaged! ch fpath prior inf.text false)) (none)))]
+          (match vd
+            ((some v) (if (stringEmpty? v.code) (writeStaged! vs id fpath rel inf.text v (indentFix inf)) (writeRepair! vs ch id kw fpath rel prior content0 lang repairing inf)))
+            ((none) (writeRepair! vs ch id kw fpath rel prior content0 lang repairing inf)))))))
 
 fn writeChecked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: String rel: String prior: (Option String) content: String fix: String -> k/EditOutcome
   (let [(vd (validateStaged! ch fpath prior content (flagOn? kw "force")))]
     (if (not (stringEmpty? vd.code))
       (failStep id "write" vd.code (str " :file " (quoted rel) vd.fields (msgTail (str vd.message "; pass :force true to stage anyway"))))
-      (match (v/stage! vs fpath content)
-        ((err e) (failStep id "write" ":ERR_WRITE_FAILED" (msgTail e)))
-        ((ok _) (okStep id "write" (str " :file " (quoted rel) " :bytes " (stringFromInt64 (stringLength content)) " :staged true :pendingFlush true" vd.fields fix))))))
+      (writeStaged! vs id fpath rel content vd fix)))
+
+fn writeStaged! vs: v/Vfs id: Int64 fpath: String rel: String content: String vd: Verdict fix: String -> k/EditOutcome
+  (match (v/stage! vs fpath content)
+    ((err e) (failStep id "write" ":ERR_WRITE_FAILED" (msgTail e)))
+    ((ok _) (okStep id "write" (str " :file " (quoted rel) " :bytes " (stringFromInt64 (stringLength content)) " :staged true :pendingFlush true" vd.fields fix))))
 
 fn writeStep! vs: v/Vfs ch: Checkers held: (List String) id: Int64 kw: (Map String String) args: (List String) -> k/EditOutcome
   (let [(raw (targetArg kw args))
@@ -414,6 +439,24 @@ fn spliceRaw raw: String lfs: (List Int64) oldLen: Int64 new: String offs: (List
             (end (+ (+ outLen (stringLength gap)) (stringLength nt)))]
         (spliceRaw raw lfs oldLen new (optionOr (listTail offs) (list)) re end end (cons nt (cons gap acc))))))
 
+fn lineAt text: String byte: Int64 -> Int64
+  (- (listLength (stringSplit (optionOr (stringSlice text 0 byte) "") "\n")) 1)
+
+fn editStaged! vs: v/Vfs id: Int64 fpath: String rel: String replaced: String occ: Int64 vd: Verdict fix: String -> k/EditOutcome
+  (match (v/stage! vs fpath replaced)
+    ((err e) (failStep id "edit" ":ERR_EDIT_FAILED" (msgTail e)))
+    ((ok _) (okStep id "edit" (str " :file " (quoted rel) " :staged true :replacements " (stringFromInt64 occ) " :bytes " (stringFromInt64 (stringLength replaced))
+                                   " :pendingFlush true" vd.fields fix))))
+
+fn editRepair! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: String rel: String base: String replaced: String occ: Int64 old: String all: Bool lang: String at: Int64 spanEnd: Int64 repairing: Bool inf: ind/Inferred -> k/EditOutcome
+  (if repairing
+    (let [(r (repairRun replaced lang at spanEnd (if all (none) (some old)) (k/kwOr kw "pick" "")))]
+      (if (and (= (leftCount r) 0) (repairInSpan? replaced (rep/repairResultText r) at spanEnd))
+        (editChecked! vs ch id kw fpath rel base (rep/repairResultText r) occ (str " " (receiptLine r)))
+        (if (flagOn? kw "force") (editChecked! vs ch id kw fpath rel base replaced occ " :repairSkipped true") (if (flagOn? kw "joint") (editPending! vs id fpath rel replaced occ) (unrepairable id "edit" rel r (unbalancedTail rel replaced inf))))))
+    (editChecked! vs ch id kw fpath rel base replaced occ ""))
+
+; (:m :ref PARINFER-WRITE :do "an unbalanced edit first takes the closers its indentation implies inside the items the replaced lines touch; otherwise the in-span minimal repair runs as before")
 fn editLocked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: String oldIn: String new: String -> k/EditOutcome
   (let [(rel (k/relToRoot vs.root fpath))
         (all (flagOn? kw "all"))]
@@ -438,12 +481,13 @@ fn editLocked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: S
                     (at (rawAt lfs (optionOr (listHead offs) 0)))
                     (spanEnd (pairSecond sp))
                     (repairing (and (not (autofixOff? kw)) (or (= lang "asl") (= lang "asn")) (some? (delimDiag replaced)) (none? (delimDiag base))))]
-                (if repairing
-                  (let [(r (repairRun replaced lang at spanEnd (if all (none) (some old)) (k/kwOr kw "pick" "")))]
-                    (if (and (= (leftCount r) 0) (repairInSpan? replaced (rep/repairResultText r) at spanEnd))
-                      (editChecked! vs ch id kw fpath rel base (rep/repairResultText r) occ (str " " (receiptLine r)))
-                      (if (flagOn? kw "force") (editChecked! vs ch id kw fpath rel base replaced occ " :repairSkipped true") (if (flagOn? kw "joint") (editPending! vs id fpath rel replaced occ) (unrepairable id "edit" rel r)))))
-                  (editChecked! vs ch id kw fpath rel base replaced occ "")))))))))
+                (let [(lo (lineAt replaced at))
+                      (hi (lineAt replaced spanEnd))
+                      (inf (ind/infer (if (and repairing (indentable? lang replaced)) replaced "") (if all -1 lo) (if all -1 hi)))
+                      (vd (if (= inf.status "repaired") (some (validateStaged! ch fpath (some base) inf.text false)) (none)))]
+                  (match vd
+                    ((some v) (if (stringEmpty? v.code) (editStaged! vs id fpath rel inf.text occ v (indentFix inf)) (editRepair! vs ch id kw fpath rel base replaced occ old all lang at spanEnd repairing inf)))
+                    ((none) (editRepair! vs ch id kw fpath rel base replaced occ old all lang at spanEnd repairing inf)))))))))))
 
 ; (:m :ref EDIT-JOINT-BALANCE :do "a repair is offered only inside the replaced span: the repaired text must keep every byte before the span and after it; one that reaches beyond is dropped")
 fn repairInSpan? replaced: String repaired: String at: Int64 spanEnd: Int64 -> Bool

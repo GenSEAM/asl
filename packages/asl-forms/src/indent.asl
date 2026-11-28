@@ -1,5 +1,5 @@
 (module asl-forms/indent
-  :x [IndentEdit Guided guide guideBroken editsAsn editsAsnIn]
+  :x [IndentEdit Guided Inferred guide guideBroken editsAsn editsAsnIn infer itemDiag rowsAsn multiLineBroken?]
   :i [])
 
 ; (:m :ref PAREN-DESIGN :do "indentation-guided closer repair: every closer the indentation agrees with is kept; a line at column x closes the open frames whose column is >= x (a missing closer, inserted at the previous code line's trail) and reopens the frames the previous trail closed whose column + 2 <= x (an extra closer, removed); a closer with nothing open is deleted and a closer of the wrong kind is replaced; each edit names its opener and the line that decided it")
@@ -237,3 +237,159 @@ fn editAsnIn lines: (List String) e: IndentEdit -> String
 fn editsAsnIn text: String es: (List IndentEdit) -> String
   (let [(lines (stringSplit text "\n"))]
     (str "(" (stringJoin (map (fn [(e IndentEdit)] -> String (editAsnIn lines e)) es) " ") ")"))
+
+; (:m :ref PARINFER-WRITE :do "a staged write or edit of unbalanced ASL takes its closers from indentation (parinfer indent mode, r3 of research wave2 parenTools): writers over-closed and under-closed fn bodies and lost rounds; status none leaves the text alone, repaired carries the text and one row per changed line, rejected says why the indentation does not decide")
+(schema Inferred (:f status String) (:f text String) (:f rows (List String)) (:f message String))
+
+fn segsOf lines: (List String) -> (Pair (List Int64) (List Int64))
+  (segWalk lines false -1 (list) false (list) (list))
+
+fn inSegs? segs: (List Int64) set: (List Int64) line: Int64 -> Bool
+  (listContains? set (segOf segs line))
+
+fn tabLed? b: Bytes n: Int64 i: Int64 -> Bool
+  (cond ((>= i n) false) ((= (bytesGet b i) 9) true) ((= (bytesGet b i) 32) (tabLed? b n (+ i 1))) (else false))
+
+fn firstTabLine lines: (List String) segs: (List Int64) broken: (List Int64) -> Int64
+  (optionOr (listHead (filter (fn [(li Int64)] -> Bool (and (inSegs? segs broken li) (let [(b (stringToBytes (optionOr (listGet lines li) "")))] (tabLed? b (bytesLength b) 0))))
+                              (range 0 (listLength lines))))
+            -1)
+
+fn trailStart b: Bytes i: Int64 lo: Int64 -> Int64
+  (if (and (> i lo) (let [(c (bytesGet b (- i 1)))] (or (= c 32) (closer? c)))) (trailStart b (- i 1) lo) i)
+
+; (:m :ref PARINFER-WRITE :do "the paren trail of a code line, the closers ending its code, is dropped so indentation alone puts them back; a line that ends inside a string, has no code or starts with a closer keeps its bytes")
+fn stripLine ln: String inStr: Bool -> (Pair String Bool)
+  (let [(b (stringToBytes ln))
+        (n (bytesLength b))
+        (lx (lexLoop b n 0 inStr (if inStr 0 -1) 0 (list)))
+        (keep (or lx.inStr (or (< lx.first 0) (and (not inStr) (closer? (bytesGet b lx.first))))))
+        (t (if keep lx.codeEnd (trailStart b lx.codeEnd lx.first)))]
+    (pair (if (or keep (= t lx.codeEnd)) ln (str (optionOr (stringSlice ln 0 t) "") (optionOr (stringSlice ln lx.codeEnd n) "")))
+          lx.inStr))
+
+fn stripBroken lines: (List String) li: Int64 segs: (List Int64) broken: (List Int64) inStr: Bool acc: (List String) -> (List String)
+  (match (listHead lines)
+    ((none) (listReverse acc))
+    ((some ln)
+     (let [(r (stripLine ln inStr))]
+       (stripBroken (optionOr (listTail lines) (list)) (+ li 1) segs broken (pairSecond r)
+                    (cons (if (inSegs? segs broken li) (pairFirst r) ln) acc)))))
+
+fn fixLines lines: (List String) segs: (List Int64) broken: (List Int64) -> (List String)
+  (applyLines lines 0 (filter (fn [(e IndentEdit)] -> Bool (inSegs? segs broken e.line)) (allEdits lines)) (list))
+
+fn changedLines a: (List String) b: (List String) -> (List Int64)
+  (filter (fn [(li Int64)] -> Bool (!= (listGet a li) (listGet b li))) (range 0 (listLength a)))
+
+fn lineNo li: Int64 -> String
+  (stringFromInt64 (+ li 1))
+
+; (:m :ref PARINFER-WRITE :do "an inferred text is taken only when it changes something, every item balances, a second pass over it agrees with its closers, and every changed line lies in an item the edit touched; otherwise the reason names the line")
+fn judge orig: (List String) out: (List String) segs: (List Int64) broken: (List Int64) allowed: (List Int64) -> String
+  (let [(changed (changedLines orig out))
+        (left (pairSecond (segsOf out)))
+        (again (filter (fn [(e IndentEdit)] -> Bool (inSegs? segs broken e.line)) (allEdits out)))
+        (outside (filter (fn [(li Int64)] -> Bool (and (not (listEmpty? allowed)) (not (inSegs? segs allowed li)))) changed))]
+    (cond
+      ((listEmpty? changed) "indentation implies no closer change")
+      ((not (listEmpty? left)) "closers inferred from indentation still leave an item unbalanced")
+      ((not (listEmpty? again)) (str "indentation disagrees with the inferred closers at line " (lineNo (optionOr (listHead (map (fn [(e IndentEdit)] -> Int64 e.line) again)) 0)) "; indent that line under the form it belongs to"))
+      ((not (listEmpty? outside)) (str "indentation implies closer edits at line " (lineNo (optionOr (listHead outside) 0)) ", outside the items the edit touched"))
+      (else "")))
+
+fn prefixLen a: Bytes b: Bytes i: Int64 n: Int64 -> Int64
+  (if (and (< i n) (= (bytesGet a i) (bytesGet b i))) (prefixLen a b (+ i 1) n) i)
+
+fn suffixLen a: Bytes b: Bytes la: Int64 lb: Int64 s: Int64 n: Int64 -> Int64
+  (if (and (< s n) (= (bytesGet a (- la (+ s 1))) (bytesGet b (- lb (+ s 1))))) (suffixLen a b la lb (+ s 1) n) s)
+
+fn backOverClosers a: Bytes p: Int64 -> Int64
+  (if (and (> p 0) (closer? (bytesGet a (- p 1)))) (backOverClosers a (- p 1)) p)
+
+fn fwdOverClosers a: Bytes la: Int64 s: Int64 -> Int64
+  (if (and (> s 0) (closer? (bytesGet a (- la s)))) (fwdOverClosers a la (- s 1)) s)
+
+fn escTok s: String -> String
+  (str "\"" (stringReplace (stringReplace s "\\" "\\\\") "\"" "\\\"") "\"")
+
+; (:m :ref PARINFER-WRITE :do "a changed line is shown as its closer run before and after, (:line 5 :was \")))\" :now \"))\"), widened over the closers around the bytes that differ")
+fn rowAsn li: Int64 was: String now: String -> String
+  (let [(a (stringToBytes was))
+        (b (stringToBytes now))
+        (la (bytesLength a))
+        (lb (bytesLength b))
+        (p0 (prefixLen a b 0 (min la lb)))
+        (s0 (suffixLen a b la lb 0 (- (min la lb) p0)))
+        (p (backOverClosers a p0))
+        (s (fwdOverClosers a la s0))]
+    (str "(:line " (lineNo li) " :was " (escTok (optionOr (stringSlice was p (- la s)) "")) " :now " (escTok (optionOr (stringSlice now p (- lb s)) "")) ")"))
+
+fn repairedOf orig: (List String) out: (List String) -> Inferred
+  (Inferred :status "repaired" :text (stringJoin out "\n")
+            :rows (map (fn [(li Int64)] -> String (rowAsn li (optionOr (listGet orig li) "") (optionOr (listGet out li) ""))) (changedLines orig out))
+            :message "")
+
+fn rejected text: String msg: String -> Inferred
+  (Inferred :status "rejected" :text text :rows (list) :message msg)
+
+; (:m :ref PARINFER-WRITE :do "lo and hi are the 0-based lines an edit replaced, -1 for a whole-file write; only items whose delimiters do not balance change: each code line's paren trail is dropped and every closer inferred from the next line's indentation, a line at column x closing the frames opened at column x or right of it; when that is refused the minimal closer edits of guide are tried")
+fn infer text: String lo: Int64 hi: Int64 -> Inferred
+  (let [(lines (stringSplit text "\n"))
+        (sb (segsOf lines))
+        (segs (pairFirst sb))
+        (broken (pairSecond sb))
+        (allowed (if (< lo 0) (list) (map (fn [(l Int64)] -> Int64 (segOf segs l)) (range lo (+ (max lo hi) 1)))))
+        (tab (firstTabLine lines segs broken))]
+    (cond
+      ((listEmpty? broken) (Inferred :status "none" :text text :rows (list) :message ""))
+      ((>= tab 0) (rejected text (str "line " (lineNo tab) " indents with a tab inside an unbalanced item, so its column is ambiguous")))
+      (else
+        (let [(b (fixLines (stripBroken lines 0 segs broken false (list)) segs broken))
+              (jb (judge lines b segs broken allowed))]
+          (if (stringEmpty? jb)
+            (repairedOf lines b)
+            (let [(a (fixLines lines segs broken))
+                  (ja (judge lines a segs broken allowed))]
+              (if (stringEmpty? ja) (repairedOf lines a) (rejected text jb))))))))
+
+; (:m :ref PARINFER-WRITE :do "row-per-line ASN carries no nesting in its indentation, and joint edits there balance only together (EDIT-JOINT-BALANCE); ASN takes closers from indentation only when an unbalanced item spans more than one line")
+fn multiLineBroken? text: String -> Bool
+  (let [(lines (stringSplit text "\n"))
+        (sb (segsOf lines))]
+    (listAny? (fn [(seg Int64)] -> Bool (> (listLength (segLines (pairFirst sb) lines seg)) 1)) (pairSecond sb)))
+
+fn rowsAsn rows: (List String) -> String
+  (str "(" (stringJoin rows " ") ")")
+
+fn segLines segs: (List Int64) lines: (List String) seg: Int64 -> (List Int64)
+  (filter (fn [(li Int64)] -> Bool (and (= (segOf segs li) seg) (not (stringEmpty? (stringTrim (optionOr (listGet lines li) "")))))) (range 0 (listLength lines)))
+
+fn delimDelta lines: (List String) los: (List Int64) -> Int64
+  (pairFirst (fold (fn [(acc (Pair Int64 Bool)) (li Int64)] -> (Pair Int64 Bool)
+                     (let [(b (stringToBytes (optionOr (listGet lines li) "")))
+                           (lx (lexLoop b (bytesLength b) 0 (pairSecond acc) (if (pairSecond acc) 0 -1) 0 (list)))]
+                       (pair (+ (pairFirst acc) (fold (fn [(d Int64) (p (Pair Int64 Int64))] -> Int64 (if (opener? (pairSecond p)) (+ d 1) (- d 1))) 0 lx.delims)) lx.inStr)))
+                   (pair 0 false) los))
+
+; (:m :ref UNBALANCED-NAMES-FN :do "the words naming an item, with the closers and quotes a one-line ASN row sticks to them dropped")
+fn itemNames ln: String -> (List String)
+  (filter (fn [(w String)] -> Bool (not (stringEmpty? w)))
+          (map (fn [(w String)] -> String (stringReplace (stringReplace (stringReplace (stringReplace w ")" "") "]" "") "}" "") "\"" "")) (itemWords ln)))
+
+; (:m :ref UNBALANCED-NAMES-FN :do "an unbalanced text names its first unbalanced top-level item, (:item (:kind \"fn\" :name \"f\" :lines (3 9)) :closerDelta 1), where closerDelta is how many closers its end lacks (negative: how many are extra), and how many items do not balance; empty when every item balances")
+fn itemDiag text: String -> String
+  (let [(lines (stringSplit text "\n"))
+        (sb (segsOf lines))
+        (segs (pairFirst sb))
+        (broken (listReverse (pairSecond sb)))]
+    (match (listHead broken)
+      ((none) "")
+      ((some seg)
+       (let [(los (segLines segs lines seg))
+             (first (optionOr (listHead los) 0))
+             (last (optionOr (listHead (listReverse los)) first))
+             (ws (if (>= seg 0) (itemNames (optionOr (listGet lines first) "")) (list)))]
+         (str " :item (:kind " (escTok (optionOr (listGet ws 0) "")) " :name " (escTok (optionOr (listGet ws 1) "")) " :lines (" (lineNo first) " " (lineNo last) "))"
+              " :closerDelta " (stringFromInt64 (delimDelta lines los))
+              (if (> (listLength broken) 1) (str " :unbalancedItems " (stringFromInt64 (listLength broken))) ""))))))

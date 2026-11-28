@@ -21,7 +21,7 @@ fn checkStray dir: String r: String -> Bool
   (do
     (assert (stringContains? r (str dir "/stray.asl:5:")) (str "the reader diagnostic keeps its path:line:col form: " r))
     (assert (stringContains? r "unmatched ')'") (str "the checker reports the reader's balance error: " r))
-    (assert (stringContains? r (str "(:indentFix :file \"" dir "/stray.asl\" :indent ((:delete \")\" :line 5 :col 22 :stray true))")) (str "followed by the closer edit indentation implies: " r))
+    (assert (stringContains? r (str "(:indentFix :file \"" dir "/stray.asl\" :item (:kind \"fn\" :name \"f\" :lines (3 5)) :closerDelta -1 :indent ((:delete \")\" :line 5 :col 22 :stray true))")) (str "followed by the closer edit indentation implies: " r))
     (assert (stringContains? r ":by :indent :apply true)") (str "and the form that stages it: " r))
     true)
 

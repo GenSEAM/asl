@@ -990,7 +990,7 @@ fn checkFile! env: GateEnv id: Int64 op: String raw: String resolved: String -> 
                              " :skipped [:dyck1Purity :syntaxIntegrity] :message \"no ASL checks apply to " lang " sources\")"))))
             (let [(derr (aslDelimiterError c))]
               (cond
-                ((not (stringEmpty? derr)) (rejectLine id op ":ERR_UNBALANCED_DELIMITERS" (str common (msgTail derr))))
+                ((not (stringEmpty? derr)) (rejectLine id op ":ERR_UNBALANCED_DELIMITERS" (str common (unbalancedFields (relOf env resolved) c) (msgTail derr))))
                 ((= lang "asn") (okLine (str (head id op) " :status \"ok\"" common " :valid true :balanced true)")))
                 (else
                   (match (checkNative! env resolved)
@@ -1079,6 +1079,17 @@ fn afterAsserts text: String from: Int64 -> String
           (sub text at e)
           (afterAsserts text (+ from rel 1))))))
 
+; (:m :ref UNBALANCED-NAMES-FN :do "an unbalanced check or test names the first unbalanced item, its line range and closer delta, and the (:fix) form that stages the indentation repair, before any checker or runner output")
+fn unbalancedFields rel: String text: String -> String
+  (str (ind/itemDiag text) " :fix " (q (str "(:fix :file \"" rel "\" :apply true :by indent)")))
+
+fn unbalancedText! env: GateEnv path: String -> String
+  (if (not (stringEndsWith? path ".asl"))
+    ""
+    (match (match (stagedContent env path) ((some c) (ok c)) ((none) (readText! path)))
+      ((ok t) (if (stringEmpty? (aslDelimiterError t)) "" t))
+      ((err _) "")))
+
 fn testStep! env: GateEnv id: Int64 kw: (Map String String) args: (List String) -> GateOutcome
   (let [(raw (fileArg kw args))]
     (if (stringEmpty? raw)
@@ -1088,6 +1099,9 @@ fn testStep! env: GateEnv id: Int64 kw: (Map String String) args: (List String) 
         (cond
           ((not (stringEmpty? (pairSecond res))) (rejectLine id "test" ":ERR_EXEC_FAILED" (msgTail (pairSecond res))))
           ((and (not (k/isFile! resolved)) (none? (stagedContent env resolved))) (rejectLine id "test" ":ERR_EXEC_FAILED" (msgTail (str "test file not found: " raw))))
+          ((not (stringEmpty? (unbalancedText! env resolved)))
+            (let [(t (unbalancedText! env resolved))]
+              (rejectLine id "test" ":ERR_UNBALANCED" (str " :file \"" (k/escapeAsnVal raw) "\"" (unbalancedFields (relOf env resolved) t) (msgTail (aslDelimiterError t))))))
           (else
             (match (runHost! env "test" resolved 120)
               ((err e)
