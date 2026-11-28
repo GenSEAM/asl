@@ -1,5 +1,5 @@
 (module asl-cli/nativeCli
-  :x [probeCommand kwPrev? plainArg? readOnly? readHeads toolchainMoved? kept? testPinned? testArgv? testPinOn? cacheDir! headPath toolchainRootPaths rootsText pinned? relayPinned? formsPinned? formsFallback? releaseTree? startBuild! formsOnly? formsPinOn? underRoot slotPid clangFacts! clangCommand! clangFor! clangCandidates clangPick configClang configNative nearestConfigText! clangOnPathIn! fresh? probe? alive? nsId! nsFromLink statRestOf statStartField statPpidField startOf! ancestorsOf! idText! idField lockStaleWhy lockStale! claimLock! dropStale! writeId! verbKind nativeGate! hostEntry! pruneEntries! pruneNativeCache! StoreEntry storeEntry! sweepEntries! sweepEntriesWith! treeBytes! headRoot! sweepNativeCache! entryStamp! treeStamp! leaseEntry! dropLeases! sharedFloorNs storeBytes dropEntry!]
+  :x [probeCommand kwPrev? plainArg? readOnly? readHeads toolchainMoved? kept? testPinned? testArgv? testPinOn? cacheDir! headPath toolchainRootPaths rootsText pinned? relayPinned? formsPinned? formsFallback? releaseTree? startBuild! formsOnly? formsPinOn? underRoot clangFacts! clangCommand! clangFor! clangCandidates clangPick configClang configNative nearestConfigText! clangOnPathIn! fresh? probe? alive? nsId! nsFromLink statRestOf statStartField statPpidField startOf! ancestorsOf! idText! idField lockStaleWhy lockStale! claimLock! dropStale! writeId! verbKind nativeGate! hostEntry! pruneEntries! pruneNativeCache! StoreEntry storeEntry! sweepEntries! sweepEntriesWith! treeBytes! headRoot! sweepNativeCache! entryStamp! treeStamp! leaseEntry! dropLeases! sharedFloorNs storeBytes dropEntry!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/cliClosure :a cc) (asl/packages/asl-remote/src/target :a rt) (asl-tools/fleet/run :a run) (asl-parser/reader :a rd)])
 
 fn ! cacheDir! -> String
@@ -801,14 +801,8 @@ fn headFile? name: String -> Bool
 fn storeName? name: String -> Bool
   (listAny? (fn [(p String)] -> Bool (stringStartsWith? name p)) (list "cli-" "asl1-" "seed-" "rt-"))
 
-; (:m :ref NATIVE-FAILMEMO-IO :do "a build slot is tmp.PID or tmp.PID.N (N claims the slot exclusively, so two builds of one pid or of one pid reused across namespaces never share a dir); the owner pid is the digits before the first dot, and a name that is no slot yields 0")
-fn slotPid name: String -> Int64
-  (if (stringStartsWith? name "tmp.")
-    (optionOr (stringToInt64 (optionOr (listHead (stringSplit (optionOr (stringSlice name 4 (stringLength name)) "") ".")) "")) 0)
-    0)
-
 fn ! tmpDead? name: String -> Bool
-  (and (stringStartsWith? name "tmp.") (not (alive? (slotPid name))))
+  (and (stringStartsWith? name "tmp.") (not (alive? (optionOr (stringToInt64 (optionOr (stringSlice name 4 (stringLength name)) "")) 0))))
 
 ; (:m :ref BIN-NO-PERSIST-20261026 :do "a sweep holds the build lock bin/asl and the CLI take (lock/pid made exclusively): a lock held by this process or one of its ancestors (bin/asl native_refresh runs the builder under its own lock) is used and left; one held by any other pid, live or not yet cleared, means no sweep this time")
 fn ! takeLock! cache: String -> (Option Bool)
@@ -850,7 +844,7 @@ fn ! liveLeases! cache: String -> (List String)
 
 ; (:m :ref BIN-NO-PERSIST-20261026 :do "a build in flight is a tmp.PID dir of a live pid; one that holds no lease yet (just started, or a builder from before leases) holds unknown entries, so nothing is swept while it runs")
 fn ! tmpPid name: String -> Int64
-  (slotPid name)
+  (if (stringStartsWith? name "tmp.") (optionOr (stringToInt64 (optionOr (stringSlice name 4 (stringLength name)) "")) 0) 0)
 
 fn ! unleasedBuild? cache: String names: (List String) -> Bool
   (let [(holders (map leasePid (resultOr (dirList (leaseDirOf cache)) (list))))]

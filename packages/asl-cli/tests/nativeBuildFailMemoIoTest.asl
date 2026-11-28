@@ -38,11 +38,16 @@ fn ! scenario! root: String tag: String msg: String -> (Pair (Pair String String
         (cleaned (pathRemove work))]
     (pair (pair (match first ((ok v) v) ((err e) e)) (match second ((ok v) v) ((err e) e))) (pair markerAfterFirst runs)))
 
+; (:m :ref NATIVE-FAILMEMO-IO :do "the base nativeCli#tmpDead? logic, kept in the fixture: it reads everything after tmp. as the pid, which is why the top-level slot name must stay tmp.PID (tmp.PID.N parsed to 0 and was reaped while live, 2026-11-28)")
+fn ! oldTmpDead? name: String -> Bool
+  (and (stringStartsWith? name "tmp.") (not (nc/alive? (optionOr (stringToInt64 (optionOr (stringSlice name 4 (stringLength name)) "")) 0))))
+
 fn ! runTests -> Bool
   (let [(root (resultOr (realPath ".") "."))
         (io (scenario! root "io" "ERR_IO cannot write /x/tmp.4/asl1.ll"))
         (ld (scenario! root "ld" "ld: cannot open output file /x/tmp.4/asl1.bin: No such file or directory"))
         (clang (scenario! root "clang" "clang: error: no such file or directory: '/x/tmp.4/asl1.ll.part0.ll'"))
+        (ld2 (scenario! root "ld2" "ld: open() failed, errno=2 for /x/tmp.4/cli.bin"))
         (real (scenario! root "real" "ERR_TYPE_MISMATCH operand of + expected Int64, found String"))
         (slotRoot (str root "/.asl/cache/nativeBuildFailMemoIoTest.slots." (stringFromInt64 (procSelf))))
         (madeSlots (dirCreate slotRoot))
@@ -58,9 +63,11 @@ fn ! runTests -> Bool
       (assert (nb/envFailure? "ERR_IO cannot write /x/tmp.4/asl1.ll") "ERR_IO is an environment failure")
       (assert (nb/transientFailure? "ld: cannot open output file /x/tmp.4/asl1.bin") "ld cannot open output is transient")
       (refute (nb/transientFailure? "clang -c of /tmp/x.ll.part0.ll exited 1: undefined symbol _foo") "an undefined symbol stays a real diagnostic")
-      (assert (= (nc/slotPid "tmp.123") 123) "slotPid reads a legacy tmp.PID")
-      (assert (= (nc/slotPid "tmp.123.4") 123) "slotPid reads the pid of tmp.PID.N")
-      (assert (= (nc/slotPid "cli-abc") 0) "slotPid of a non-slot is 0")
+      (assert (stringStartsWith? d1 (str slotRoot "/tmp." (stringFromInt64 (procSelf)) "/")) (str "a slot lives inside the top-level tmp.PID dir: " d1))
+      (refute (oldTmpDead? (sys/baseName (sys/parentOf d1))) "an older sweeper (base tmpDead? logic) does not read this live slot as dead")
+      (assert (stringContains? (pairFirst (pairFirst ld2)) "open() failed") "ld2 first call reports the compiler text")
+      (refute (pairFirst (pairSecond ld2)) "an ld open() failed errno=2 failure leaves no .failed marker")
+      (assert (= (pairSecond (pairSecond ld2)) 2) "the next build after an ld open() failed failure retries")
       (assert (stringContains? (pairFirst (pairFirst io)) "ERR_IO") (str "io first call reports the compiler text: " (pairFirst (pairFirst io))))
       (refute (pairFirst (pairSecond io)) "an ERR_IO failure leaves no .failed marker")
       (assert (= (pairSecond (pairSecond io)) 2) (str "the next build after an ERR_IO failure retries the compiler, runs=" (stringFromInt64 (pairSecond (pairSecond io)))))

@@ -77,7 +77,7 @@ fn lastLines text: String -> String
 fn envFailure? why: String -> Bool
   (let [(low (stringLower why))]
     (listAny? (fn [(p String)] -> Bool (stringContains? low p))
-      (list "err_io" "cannot open output" "no such file or directory" "cannot write " "cannot create " "cannot read " "no space left" "permission denied" "read-only file system")))
+      (list "err_io" "open() failed" "errno=" "cannot open" "no such file or directory" "cannot write " "cannot create " "cannot read " "no space left" "permission denied" "read-only file system")))
 
 fn transientFailure? why: String -> Bool
   (or (or (or (stringContains? why " was killed: ") (stringContains? why " did not run: "))
@@ -138,11 +138,11 @@ fn ! adopt! b: Build dir: String needs: (List String) -> Bool
                 (say! (str "(:adopt :entry " name " :from upstream)"))
                 (do (child! b (list "/bin/rm" "-rf" part)) false))))))
 
-; (:m :ref NATIVE-FAILMEMO-IO :do "a build's tmp slot is claimed atomically: cache/tmp.PID.N is made, then a claim file inside it is created exclusively, and a slot already claimed (an earlier build of this pid, a reused pid in another namespace) moves to the next N, so two builds never share a tmp dir")
+; (:m :ref NATIVE-FAILMEMO-IO :do "a build's tmp slot is claimed atomically under the top-level dir tmp.PID that every older sweeper still reads as a live pid (a changed top-level name made them reap a live slot): cache/tmp.PID/N is made, then a claim file inside it is created exclusively, and a slot already claimed (an earlier build of this pid, a reused pid in another namespace) moves to the next N, so two builds never share a tmp dir")
 fn ! claimSlotFrom! cache: String pid: String n: Int64 -> (Result String String)
   (if (> n 4096)
     (err (str "no free build slot under " cache))
-    (let [(dir (str cache "/tmp." pid "." (stringFromInt64 n)))]
+    (let [(dir (str cache "/tmp." pid "/" (stringFromInt64 n)))]
       (match (dirCreate dir)
         ((err e) (err (str "cannot create " dir ": " e)))
         ((ok _) (match (fileCreateExclusive (str dir "/claim") (str pid "\n"))
@@ -153,8 +153,10 @@ fn ! claimSlot! cache: String -> (Result String String)
   (claimSlotFrom! cache (stringFromInt64 (procSelf)) 0)
 
 fn ! dropSlots! cache: String -> Int64
-  (let [(self (procSelf))]
-    (listLength (filter (fn [(n String)] -> Bool (and (= (nc/slotPid n) self) (ok? (pathRemove (str cache "/" n))))) (resultOr (dirList cache) (list)))))
+  (let [(top (str cache "/tmp." (stringFromInt64 (procSelf))))
+        (n (listLength (resultOr (dirList top) (list))))
+        (_ (pathRemove top))]
+    n)
 
 ; (:m :ref NATIVE-FAILMEMO-IO :do "a replayed failure marker says so: its key, the unix second it was written, the original text and the command that clears it")
 fn ! replayText entry: String key: String marker: String text: String -> String
@@ -1063,7 +1065,7 @@ fn tmpOwner name: String -> Int64
 fn ! othersBuilding? cache: String self: Int64 -> Bool
   (or (listAny? (fn [(n String)] -> Bool (let [(pid (optionOr (stringToInt64 (optionOr (listLast (stringSplit n "@")) "")) 0))] (and (!= pid self) (nc/alive? pid))))
                 (resultOr (dirList (str cache "/leases")) (list)))
-      (listAny? (fn [(n String)] -> Bool (let [(pid (nc/slotPid n))] (and (!= pid self) (nc/alive? pid))))
+      (listAny? (fn [(n String)] -> Bool (let [(pid (if (stringStartsWith? n "tmp.") (optionOr (stringToInt64 (optionOr (stringSlice n 4 (stringLength n)) "")) 0) 0))] (and (!= pid self) (nc/alive? pid))))
                 (resultOr (dirList cache) (list))))
 
 fn metaKey name: String -> String
