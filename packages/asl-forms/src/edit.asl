@@ -1,4 +1,4 @@
-(module asl-forms/edit :x [SyntaxResult Checkers Verdict DelimDiag delimDiag delimError validateStaged! unifiedDiff! fnmatch parseOwns linesFailed stepReadOnly writeStep! editStep! diffStep! preflushStep! flushStep! flushCheckedStep! flushCheckDeadlineMs flushLimit discardStep! txnStep! editOp!] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/repair :a rep) (asl-coord/claims :a coord) (asl-forms/heal :a h) (asl-checker/hints :a hn) (asl-forms/indent :a ind)])
+(module asl-forms/edit :x [SyntaxResult Checkers Verdict DelimDiag delimDiag delimError validateStaged! unifiedDiff! fnmatch parseOwns linesFailed stepReadOnly writeStep! editStep! diffStep! preflushStep! flushStep! flushCheckedStep! flushCheckDeadlineMs flushLimit discardStep! txnStep! editOp! textArg! lineColAt] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/repair :a rep) (asl-coord/claims :a coord) (asl-forms/heal :a h) (asl-checker/hints :a hn) (asl-forms/indent :a ind)])
 
 
 (schema SyntaxResult (:f status String) (:f message String) (:f before String) (:f host String))
@@ -250,19 +250,23 @@ fn ! nearTail! text: String diag: String -> String
         (if (stringEmpty? name) "" (capNear (nearForm "" (list) (closestOf name (map pairFirst sigs)) sigs)))))
     (else ""))
 
+fn redText? before: (Option String) -> Bool
+  (match before ((some b) (some? (delimDiag b))) ((none) false))
+
 fn ! validateAsl! ch: Checkers path: String lang: String before: (Option String) after: String force: Bool -> Verdict
   (match (delimDiag after)
     ((none)
       (if (= lang "asn")
-        (Verdict :code "" :message "" :fields " :balanced true")
+        (Verdict :code "" :message "" :fields (if (redText? before) " :balanced true :redBefore true" " :balanced true"))
         (let [(r (ch.aslCheck path after before))
               (st r.status)
               (diag r.message)
               (chk " :checker \"asl-checker\"")
-              (pre (= r.before "error"))]
+              (pre (= r.before "error"))
+              (wasRed (or pre (redText? before)))]
           (cond
-            ((= st "deferred") (Verdict :code "" :message "" :fields " :balanced true :checkDeferred true"))
-            ((= st "ok") (Verdict :code "" :message "" :fields (str " :balanced true :syntax :ok" chk)))
+            ((= st "deferred") (Verdict :code "" :message "" :fields (str " :balanced true :checkDeferred true" (if wasRed " :redBefore true" ""))))
+            ((= st "ok") (Verdict :code "" :message "" :fields (str " :balanced true :syntax :ok" chk (if wasRed " :redBefore true" ""))))
             ((or pre force) (Verdict :code "" :message "" :fields (str " :balanced true :syntax :error" chk (preOrForced pre) " :syntaxMessage " (quoted diag))))
             (else (Verdict :code ":ERR_CHECK_FAILED" :message (if (stringEmpty? diag) (str "native check " st) (str diag (nearTail! after diag))) :fields (str " :balanced true :syntax :error" chk)))))))
     ((some d)
@@ -367,12 +371,14 @@ fn writeStaged! vs: v/Vfs id: Int64 fpath: String rel: String content: String vd
 
 fn writeStep! vs: v/Vfs ch: Checkers held: (List String) id: Int64 kw: (Map String String) args: (List String) -> k/EditOutcome
   (let [(raw (targetArg kw args))
-        (content (k/kwOr kw "content" (optionOr (listGet args 1) "")))
+        (cf (textArg! vs.root kw "contentFile" "content" (optionOr (listGet args 1) "")))
+        (content (pairFirst cf))
         (res (k/resolveInRoot! vs.root raw))
         (fpath (pairFirst res))]
     (cond
       ((stringEmpty? raw) (failStep id "write" ":ERR_MISSING_ARG" " :message \"Missing file argument\""))
-      ((and (none? (mapGet kw "content")) (< (listLength args) 2)) (failStep id "write" ":ERR_MISSING_ARG" " :message \"Missing :content (pass :content \\\"\\\" to stage an empty file)\""))
+      ((not (stringEmpty? (pairSecond cf))) (failStep id "write" ":ERR_TEXT_FILE" (msgTail (pairSecond cf))))
+      ((and (none? (mapGet kw "content")) (stringEmpty? (k/kwOr kw "contentFile" "")) (< (listLength args) 2)) (failStep id "write" ":ERR_MISSING_ARG" " :message \"Missing :content (pass :content \\\"\\\" to stage an empty file)\""))
       ((not (stringEmpty? (pairSecond res))) (failStep id "write" ":ERR_BOUNDARY_VIOLATION" (msgTail (pairSecond res))))
       ((k/isDir! fpath) (failStep id "write" ":ERR_IS_DIRECTORY" (msgTail (str "Target is a directory: " raw))))
       (else
@@ -493,7 +499,7 @@ fn editLocked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: S
                     (lang (languageOf! fpath))
                     (at (rawAt lfs (optionOr (listHead offs) 0)))
                     (spanEnd (pairSecond sp))
-                    (repairing (and (not (autofixOff? kw)) (or (= lang "asl") (= lang "asn")) (some? (delimDiag replaced)) (none? (delimDiag base))))]
+                    (repairing (and (not (autofixOff? kw)) (or (= lang "asl") (= lang "asn")) (some? (delimDiag replaced)) (none? (delimDiag base)) (not (flagOn? kw "joint"))))]
                 (let [(lo (lineAt replaced at))
                       (hi (lineAt replaced spanEnd))
                       (inf (ind/inferIn (if (and repairing (indentable? lang replaced)) replaced "") (if all -1 lo) (if all -1 hi) (= lang "asl")))
@@ -525,7 +531,16 @@ fn editPending! vs: v/Vfs id: Int64 fpath: String rel: String replaced: String o
                                        " :pendingFlush true :balanced false :pendingBalance true :byte " (stringFromInt64 d.byte) (lineColAt replaced d.byte)
                                        " :warning " (quoted (str d.msg "; staged unbalanced, a later edit of this file must balance it or the flush refuses the file"))))))))
 
+; (:m :ref EDIT-FINAL-STATE :do "an unbalanced edit whose file is edited again later in the same batch is staged as it is, with no repair of its own: the closers it lacks are the next edit's, and the batch end checks the final text of every touched file")
+fn jointPending? kw: (Map String String) path: String text: String -> Bool
+  (and (flagOn? kw "joint") (not (flagOn? kw "force")) (or (= (languageOf! path) "asl") (= (languageOf! path) "asn")) (some? (delimDiag text)))
+
 fn editChecked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: String rel: String base: String replaced: String occ: Int64 fix: String -> k/EditOutcome
+  (if (jointPending? kw fpath replaced)
+    (editPending! vs id fpath rel replaced occ)
+    (editCheckedNow! vs ch id kw fpath rel base replaced occ fix))
+
+fn editCheckedNow! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: String rel: String base: String replaced: String occ: Int64 fix: String -> k/EditOutcome
   (let [(vd (validateStaged! ch fpath (some base) replaced (flagOn? kw "force")))]
     (if (not (stringEmpty? vd.code))
       (failStep id "edit" vd.code (str " :file " (quoted rel) vd.fields fix (msgTail (str vd.message "; nothing staged (pass :force true)"))))
@@ -534,10 +549,26 @@ fn editChecked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: 
         ((ok _) (okStep id "edit" (str " :file " (quoted rel) " :staged true :replacements " (stringFromInt64 occ) " :bytes " (stringFromInt64 (stringLength replaced))
                                        " :pendingFlush true" vd.fields fix))))))
 
+; (:m :ref EDIT-TEXT-FILE :do "a replacement text with quotes, newlines and parens is hard to escape inside a shell heredoc; :oldFile, :newFile and :contentFile name a file under the root whose bytes are the text, so no escaping is needed")
+fn textArg! root: String kw: (Map String String) fileKey: String inlineKey: String fallback: String -> (Pair String String)
+  (let [(f (k/kwOr kw fileKey ""))]
+    (cond
+      ((stringEmpty? f) (pair (k/kwOr kw inlineKey fallback) ""))
+      ((some? (mapGet kw inlineKey)) (pair "" (str ":" fileKey " and :" inlineKey " are both given; pass one")))
+      (else
+        (let [(res (k/resolveInRoot! root f))]
+          (if (not (stringEmpty? (pairSecond res)))
+            (pair "" (pairSecond res))
+            (match (fileReadString (pairFirst res))
+              ((ok t) (pair t ""))
+              ((err e) (pair "" (str "cannot read :" fileKey " " f ": " e)))))))))
+
 fn editStep! vs: v/Vfs ch: Checkers held: (List String) id: Int64 kw: (Map String String) args: (List String) -> k/EditOutcome
   (let [(raw (targetArg kw args))
-        (old (k/kwOr kw "old" (optionOr (listGet args 1) "")))
-        (new (k/kwOr kw "new" (optionOr (listGet args 2) "")))
+        (oldF (textArg! vs.root kw "oldFile" "old" (optionOr (listGet args 1) "")))
+        (newF (textArg! vs.root kw "newFile" "new" (optionOr (listGet args 2) "")))
+        (old (pairFirst oldF))
+        (new (pairFirst newF))
         (res (k/resolveEditTarget! vs.root raw))
         (fpath (pairFirst res))
         (perr (pairSecond res))]
@@ -545,6 +576,8 @@ fn editStep! vs: v/Vfs ch: Checkers held: (List String) id: Int64 kw: (Map Strin
       ((stringEmpty? raw) (failStep id "edit" ":ERR_MISSING_ARG" " :message \"Missing file argument\""))
       ((not (stringEmpty? perr)) (failStep id "edit" (if (stringContains? perr "Ambiguous") ":ERR_AMBIGUOUS_PATH" ":ERR_BOUNDARY_VIOLATION") (msgTail perr)))
       ((and (not (k/isFile! fpath)) (none? (v/stagedContent! vs fpath))) (failStep id "edit" ":ERR_FILE_NOT_FOUND" (msgTail (str "File not found: " raw))))
+      ((not (stringEmpty? (pairSecond oldF))) (failStep id "edit" ":ERR_TEXT_FILE" (msgTail (pairSecond oldF))))
+      ((not (stringEmpty? (pairSecond newF))) (failStep id "edit" ":ERR_TEXT_FILE" (msgTail (pairSecond newF))))
       ((stringEmpty? old) (failStep id "edit" ":ERR_MISSING_ARG" " :message \"Missing :old target string\""))
       (else
         (match (v/withLock! vs held fpath (fn [] -> k/EditOutcome (editLocked! vs ch id kw fpath old new)))

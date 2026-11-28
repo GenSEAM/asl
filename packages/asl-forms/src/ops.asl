@@ -1,4 +1,4 @@
-(module asl-forms/ops :x [StepOutcome runStep! runStepJoint! runStepMode! targetPath! stagedOf! batchCheck! batchRestore! splitLinesKeepEnds pyInt gateContext!] :i [(asl-forms/kernel :a k) (asl-forms/similarity :a sm) (asl-forms/symbol :a sy) (asl-forms/delegate :a d) (asl-forms/search :a s) (asl-forms/tools :a t) (asl-forms/gate :a g) (asl-forms/vfs :a v) (asl-html/convert :a conv) (asl-ir/types :a ty) (asl-target-js/main :a jsc) (asl-target-py :a pyc) (asl-target-go :a goc) (asl-forms/edit :a e) (asl-forms/lens :a l) (asl-forms/evalOp :a ev) (asl-forms/memOp :a m) (asl-forms/docOp :a doc)])
+(module asl-forms/ops :x [StepOutcome runStep! runStepJoint! runStepMode! targetPath! stagedOf! batchCheck! batchRestore! splitLinesKeepEnds pyInt gateContext! recoverMutant!] :i [(asl-forms/kernel :a k) (asl-forms/similarity :a sm) (asl-forms/symbol :a sy) (asl-forms/delegate :a d) (asl-forms/search :a s) (asl-forms/tools :a t) (asl-forms/gate :a g) (asl-forms/vfs :a v) (asl-html/convert :a conv) (asl-ir/types :a ty) (asl-target-js/main :a jsc) (asl-target-py :a pyc) (asl-target-go :a goc) (asl-forms/edit :a e) (asl-forms/lens :a l) (asl-forms/evalOp :a ev) (asl-forms/memOp :a m) (asl-forms/docOp :a doc) (asl-forms/mutantOp :a mu)])
 
 
 (schema StepOutcome (:f lines (List String)) (:f errCount Int64))
@@ -523,6 +523,12 @@ fn targetRun! root: String id: Int64 kw: (Map String String) args: (List String)
             ((some staged) (StepOutcome :lines staged.lines :errCount staged.errCount))
             ((none) (rejected id "target" "ERR_WRITE_FAILED" " :message \"the staging buffer did not take the write\"")))))))
 
+; (:m :ref MUTANT-OP :do "a mutant a crashed run left on disk is restored at the start of the next forms call, unless the process that applied it is still alive")
+fn ! recoverMutant! root: String -> String
+  (match (v/vfsContext! root)
+    ((ok vs) (mu/mutantRecover! vs.dir))
+    ((err _) ""))
+
 fn delegateContext! root: String -> d/DelegateCtx
   (d/contextFromEnv! root (resultOr (realPath ".") root))
 
@@ -535,6 +541,9 @@ fn runStepHeld! root: String id: Int64 op: String kw: (Map String String) args: 
         (StepOutcome :lines out.lines :errCount out.errCount)))
     ((= op "doc")
       (let [(out (doc/docStep! root id kw))]
+        (StepOutcome :lines out.lines :errCount out.errCount)))
+    ((= op "mutant")
+      (let [(out (mu/mutantStep! root id kw))]
         (StepOutcome :lines out.lines :errCount out.errCount)))
     ((= op "ping") (done (str (stepHead id "ping") " :status \"ok\" :pong true)")))
     ((= op "read") (readStep! root id kw args))
@@ -643,7 +652,7 @@ fn batchCheck! root: String deferred: (List (Pair Int64 String)) last: String ->
                              ((none) (pair "" (cons path (pairSecond acc))))
                              ((some c)
                                (let [(vd (e/validateStaged! ch path (diskOf! path) c false))]
-                                 (pair (if (stringEmpty? vd.code) "" (str " :edit " (stringFromInt64 (pairFirst dp)) " :file \"" (k/escapeAsnVal (k/relToRoot root path)) "\" :code \"" vd.code "\" :checkMessage \"" (k/escapeAsnVal vd.message) "\"" vd.fields))
+                                 (pair (if (stringEmpty? vd.code) "" (str " :edit " (stringFromInt64 (pairFirst dp)) " :file \"" (k/escapeAsnVal (k/relToRoot root path)) "\" :code \"" vd.code "\" :checkMessage \"" (k/escapeAsnVal vd.message) "\"" vd.fields (match (e/delimDiag c) ((some dd) (e/lineColAt c dd.byte)) ((none) ""))))
                                        (cons path (pairSecond acc)))))))))
                      (pair "" (list)) deferred)))
 

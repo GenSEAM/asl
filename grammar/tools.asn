@@ -236,11 +236,13 @@
     (:op :edit
       :scope any
       :public "Stage a string replacement in the session buffer."
-      :form "(:edit :file <path> :old <str> :new <str> [:all <bool>] [:autofix <sym>] [:force <bool>])"
+      :form "(:edit :file <path> (:old <str> | :oldFile <path>) (:new <str> | :newFile <path>) [:all <bool>] [:autofix <sym>] [:force <bool>])"
       :params (
         (:file :type str :req true :note "path to target file")
-        (:old :type str :req true :note "exact target string to replace")
-        (:new :type str :req true :note "replacement string")
+        (:old :type str :default "" :note "exact target string to replace; give :old or :oldFile")
+        (:oldFile :type str :default "" :note "file under the root whose bytes are the target string, so a long multi-line text needs no escaping")
+        (:new :type str :default "" :note "replacement string; give :new or :newFile")
+        (:newFile :type str :default "" :note "file under the root whose bytes are the replacement, so quotes, newlines and parens need no escaping")
         (:all :type bool :default false :note "replace all occurrences")
         (:autofix :type sym :default :structural :note "repair unbalanced delimiters left by the replacement; :none stages the text as given")
         (:force :type bool :default false :note "stage despite balance or syntax errors")
@@ -249,17 +251,18 @@
       :examples (
         "(:edit :file \"asl/grammar/rules.asn\" :old \"rules\" :new \"rules\" :all true)"
       )
-      :errors (ERR_MISSING_ARG ERR_FILE_NOT_FOUND ERR_NO_MATCH ERR_AMBIGUOUS ERR_UNBALANCED ERR_UNREPAIRABLE)
-      :related (diff flush discard check txn)
-      :doc "Atomic string replacement staged in the session buffer; rejected when the staged result breaks delimiter balance or syntax.")
+      :errors (ERR_MISSING_ARG ERR_FILE_NOT_FOUND ERR_NO_MATCH ERR_AMBIGUOUS ERR_UNBALANCED ERR_UNREPAIRABLE ERR_TEXT_FILE)
+      :related (diff flush discard check txn mutant)
+      :doc "Atomic string replacement staged in the session buffer; rejected when the staged result breaks delimiter balance or syntax. In a batch only the final staged text of each file is checked: an unbalanced edit of a file edited again later in the batch is staged as it is, with no repair of its own, a final text that fails refuses the whole batch with the file, line and delimiter and stages nothing, and a file that was already red may be edited, the receipt saying :redBefore true.")
 
     (:op :write
       :scope any
       :public "Stage whole-file content in the session buffer."
-      :form "(:write :file <path> :content <str> [:force <bool>])"
+      :form "(:write :file <path> (:content <str> | :contentFile <path>) [:force <bool>])"
       :params (
         (:file :type str :req true :note "path to target file")
-        (:content :type str :req true :note "complete staged file content")
+        (:content :type str :default "" :note "complete staged file content; give :content or :contentFile")
+        (:contentFile :type str :default "" :note "file under the root whose bytes are the content, so a long text needs no escaping")
         (:force :type bool :default false :note "stage despite balance or syntax errors")
       )
       :accepts (path pick)
@@ -285,6 +288,27 @@
       :errors (ERR_PATH_NOT_FOUND ERR_NOT_A_DIRECTORY ERR_BOUNDARY_VIOLATION)
       :related (read query)
       :doc "Count files and directories under :path inside the workspace and list the files down to :depth, at most 200 of them (:more counts the rest).")
+
+    (:op :mutant
+      :scope any
+      :public "Apply a mutant to a file on disk, run a bounded command, and restore the original bytes."
+      :form "(:mutant :file <path> (:old <str> | :oldFile <path>) (:new <str> | :newFile <path>) :run <str> [:wall <int>] [:all <bool>])"
+      :params (
+        (:file :type str :req true :note "file to mutate on disk")
+        (:old :type str :default "" :note "text to replace; it must match once unless :all")
+        (:oldFile :type str :default "" :note "file under the root holding the text to replace")
+        (:new :type str :default "" :note "mutant text")
+        (:newFile :type str :default "" :note "file under the root holding the mutant text")
+        (:run :type str :req true :note "command words split on spaces, run without a shell through the bounded runner")
+        (:wall :type int :default 600 :note "wall seconds; the process tree is killed at the deadline")
+        (:all :type bool :default false :note "replace every occurrence")
+      )
+      :examples (
+        "(:mutant :file \"src/a.asl\" :old \"(> x 1)\" :new \"(< x 1)\" :run \"./bin/asl test tests/aTest.asl\")"
+      )
+      :errors (ERR_MISSING_ARG ERR_FILE_NOT_FOUND ERR_NO_MATCH ERR_AMBIGUOUS ERR_TEXT_FILE ERR_MUTANT_BUSY ERR_MUTANT_REVERT ERR_EXEC_FAILED)
+      :related (edit run-bounded test)
+      :doc "Applies the mutant to the disk file, runs :run, restores the original bytes and reports :exitCode and the :executed and :passed assert counts of the run; a mutant a crash left behind is restored by the next forms call. A red mutant is the expected exit, so the step status stays ok.")
 
     (:op :run-bounded
       :scope toolchain

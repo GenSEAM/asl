@@ -224,10 +224,11 @@ fn runPayloadText! ws: w/Workspace raw: String -> (Pair String Int64)
               (steps (map k/parseStep raws))]
           (if (or (listEmpty? raws) (listAny? (fn [(p k/ParsedStep)] -> Bool (stringEmpty? p.op)) steps))
             (pair (str (w/wireError "ERR_PARSE" "Empty form or no executable forms in input; nothing executed" "") "\n") 2)
-            (let [(sequential (or (k/batchSeq payload) (flushAfterMutation? steps false)))
+            (let [(rec (ops/recoverMutant! ws.root))
+                  (sequential (or (k/batchSeq payload) (flushAfterMutation? steps false)))
                   (d (drive! ws.root (zip raws steps) 0 sequential (Drive :lines (list) :failed (list) :heads (list) :errs 0 :stop "") (noRun)))
                   (wire (wireAll! ws d.lines d.failed d.heads))]
-              (pair (str (if (= (listLength wire) 1) (optionOr (listHead wire) "") (str "(:batch " (stringJoin wire " ") ")")) "\n")
+              (pair (str (if (stringEmpty? rec) "" (str rec "\n")) (if (= (listLength wire) 1) (optionOr (listHead wire) "") (str "(:batch " (stringJoin wire " ") ")")) "\n")
                     (driveExitCode d))))))))
 
 fn runPayload! ws: w/Workspace raw: String -> Int64
