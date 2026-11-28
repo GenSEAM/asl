@@ -1,0 +1,51 @@
+(:skill
+  :name "fleet"
+  :guide "SKILL.md"
+  :desc "Usage guide for the bounded process runner and the base-versus-head compare in asl/tools/fleet and tools/fleet. Use when a task must run a command with a timeout and a process limit, rerun suites against a base, or start any child process from ASL."
+  :prefer [
+    (:prefer :do "Start every child process through asl/tools/fleet/run.asl, or through bounded.asl for a one-line rerun: bin/asl run asl/tools/fleet/bounded.asl SECS -- CMD ARGV."
+             :over "A bare timeout, a perl alarm or a self-spawn of the running executable."
+             :why "At SECS the whole process tree and its groups are killed and a timeout verdict is printed with exit 124; a bare timeout kills only the direct child and leaves bin/asl descendants running."
+             :ref ["asl/tools/fleet/bounded.asl#main" "asl/tools/fleet/run.asl#killTree!" "tools/tests/noSelfHostTest.asl" "asl/tools/fleet/tests/boundedRunTest.asl"])
+    (:prefer :do "Pass --receipt FILE to bounded.asl for any run that may be killed."
+             :over "Reading the exit code alone."
+             :why "Every stop, an exit, a timeout or a runaway kill, leaves one ASN line with the verdict, exit code, SECS and run time, even when the command wrote no receipt itself."
+             :ref ["asl/tools/fleet/bounded.asl#receiptLine"])
+    (:prefer :do "Build a child environment with childEnv, and pass a temp HOME only together with the cache rows that cacheEnv! returns."
+             :over "Setting HOME alone for a test child."
+             :why "A child with another HOME reuses the shared compile and check caches only when it gets every cache row."
+             :ref ["asl/tools/fleet/run.asl#childEnv" "asl/tools/fleet/run.asl#cacheEnv!" "asl/tools/fleet/tests/cacheEnvTest.asl"])
+    (:prefer :do "Rerun suites with compare.asl --closure, the default, and keep --jobs at its default of 2 unless the machine is idle."
+             :over "Naming suites by hand with --suites."
+             :why "The closure selects every suite whose import closure reaches a changed file, which --touched misses across packages, and each suite verdict is keyed by the closure digest plus the CLI digest so an unchanged suite is answered from the cache."
+             :ref ["tools/fleet/compare.asl#parseOpts" "tools/fleet/compare.asl#cacheKeyFor" "tools/tests/fleetCompareTest.asl"])
+    (:prefer :do "Give a heavy child a machine-wide CPU token with heavy and a class name."
+             :over "Starting parallel suites with no class."
+             :why "The default class takes no token so short git and grep children never queue; a suite, build or bench child takes one before exec and frees it on exit."
+             :ref ["asl/tools/fleet/run.asl#heavy" "asl/tools/fleet/run.asl#defaultLimits"])
+  ]
+  :fast [
+    (:fast :do "Keep compare's verdict cache warm: an entry is a hit only when it ran something."
+           :cost "unmeasured"
+           :ref ["tools/fleet/compare.asl#usable?" "tools/fleet/compare.asl#hitKey"])
+    (:fast :do "Give a test child the shared cache rows with its own HOME."
+           :cost "a fresh-HOME run with ASL_CHECK_CACHE missing alone took 349894 ms against 4157 ms with the cache rows (node2, 2026-10-30, one vps.asl run each, recorded in the CACHE-HOME-LEAK note); a temp-HOME gateway serve took 36 to 39 s to start without the compile cache row (node2, 2026-10-31)"
+           :ref ["asl/tools/fleet/run.asl#cacheEnv!" "asl/tools/fleet/run.asl#childEnv"])
+  ]
+  :limit [
+    (:limit :text "compare.asl takes --jobs 1..16 (default 2), --timeout in seconds (default 1800) and requires --base and --head worktrees; --closure and --touched exclude each other, and --suites excludes both."
+            :fails "an error text and exit 2 with the usage line"
+            :ref ["tools/fleet/compare.asl#parseOpts" "tools/fleet/compare.asl#usage"])
+    (:limit :text "A bounded run counts its own launch toward SECS: exec, a ps for its age and the sentinel fork took 1.1 to 2.2 s warm at load 96 and over 3 s under heavier load, so a SECS below 3 can leave the command no time."
+            :fails "a timeout verdict, exit 124, before the command finished"
+            :ref ["asl/tools/fleet/bounded.asl#minSecs" "asl/tools/fleet/bounded.asl#launchMs!"])
+    (:limit :text "The default limits are a 1800 s timeout and 64 descendants; a child that forks more is killed with its tree."
+            :fails "a runaway verdict and a killed process tree"
+            :ref ["asl/tools/fleet/run.asl#defaultLimits" "asl/tools/fleet/run.asl#limits"])
+  ]
+  :tools [
+    (:tool :name "fleet-bounded-test" :command "./bin/asl test asl/tools/fleet/tests/boundedRunTest.asl" :purpose "Run the bounded runner suite")
+    (:tool :name "fleet-cache-env-test" :command "./bin/asl test asl/tools/fleet/tests/cacheEnvTest.asl" :purpose "Run the child cache environment suite")
+    (:tool :name "fleet-compare-test" :command "./bin/asl test tools/tests/fleetCompareTest.asl" :purpose "Run the compare suite")
+    (:tool :name "no-self-host-test" :command "./bin/asl test tools/tests/noSelfHostTest.asl" :purpose "Run the spawn safety scan")
+  ])

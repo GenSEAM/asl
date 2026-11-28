@@ -2,6 +2,7 @@
  :version "0.1.0"
  :entry "src/block.asl"
  :description "Typed first-class inline foreign blocks, escaping, and Bun/Node JS/TS & npm SDK runtime."
+ :public true
  :aslFirst true
  :modules ["asl-foreign/block" "asl-foreign/js"]
  :dependencies ["asl-proc" "asl-json"])

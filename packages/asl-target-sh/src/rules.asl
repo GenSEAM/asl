@@ -20,7 +20,7 @@
       workspaceRuleLines!
       insertBeforePack
       combinedRulesText!]
-  :i [(asl-target-sh/distrib :a dist)])
+  :i [(asl-target-sh/distrib :a dist) (asl-target-sh/guides :a gd)])
 
 (schema Ctx (:f root String) (:f mode String) (:f src String) (:f tools String) (:f home String))
 
@@ -523,6 +523,46 @@ fn outputStep! ctx: Ctx rep: Report row: (List String) -> Report
         ((ok _) (say rep2 (str "  rendered " name)))
         ((err e) (fail rep2 (str "  DRIFT " name " (" f ": " e ")"))))))
 
+; (:m :ref PKG-USAGE-GUIDES :do "a guide is read from its skill.asn and its optional :use file; a missing :use file is an error, never an empty section")
+fn guideInput! root: String dir: String -> (Result (Pair gd/Guide String) String)
+  (match (dist/readText! (str root "/" dir "/skill.asn"))
+    ((err e) (err (str dir ": " e)))
+    ((ok text)
+      (match (gd/guideOf text)
+        ((err e) (err (str dir ": " e)))
+        ((ok g)
+          (if (stringEmpty? g.use)
+            (ok (pair g ""))
+            (match (dist/readText! (str root "/" dir "/" g.use))
+              ((err e) (err (str dir ": :use file " g.use " unreadable: " e)))
+              ((ok useText) (ok (pair g useText)))))))))
+
+fn guideFile! ctx: Ctx rep: Report name: String f: String body: String -> Report
+  (let [(leaks (privateLeaks body ctx.home))
+        (rep1 (if (listEmpty? leaks) rep (fail rep (leakLine name leaks))))]
+    (if (= ctx.mode "check")
+      (if (= (dist/readText! f) (ok body)) (say rep1 (str "  ok   " name)) (fail rep1 (str "  DRIFT " name " (" f ")")))
+      (match (writeAtomic! f body)
+        ((ok _) (say rep1 (str "  rendered " name)))
+        ((err e) (fail rep1 (str "  DRIFT " name " (" f ": " e ")"))))))
+
+; (:m :ref PKG-USAGE-GUIDES :do "every skill.asn renders its SKILL.md and asl/grammar/packageGuides.md lists them, one line per guide; render writes, check compares, so drift fails --check-rules")
+fn guideSteps! ctx: Ctx rep: Report -> Report
+  (let [(dirs (gd/skillDirs! ctx.root))
+        (loaded (map (fn [(d String)] -> (Pair String (Result (Pair gd/Guide String) String)) (pair d (guideInput! ctx.root d))) dirs))
+        (rep1 (fold (fn [(r Report) (row (Pair String (Result (Pair gd/Guide String) String)))] -> Report
+                      (match (pairSecond row)
+                        ((err e) (fail r (str "  DRIFT guide " e)))
+                        ((ok gu) (let [(g (pairFirst gu))]
+                                   (guideFile! ctx r (str "guide " g.name) (str ctx.root "/" (pairFirst row) "/" g.guide) (gd/renderGuide g (pairSecond gu)))))))
+                    rep loaded))
+        (rows (fold (fn [(acc (List (Pair String gd/Guide))) (row (Pair String (Result (Pair gd/Guide String) String)))] -> (List (Pair String gd/Guide))
+                      (match (pairSecond row)
+                        ((ok gu) (listAppend acc (list (pair (pairFirst row) (pairFirst gu)))))
+                        ((err _) acc)))
+                    (list) loaded))]
+    (if (listEmpty? dirs) rep (guideFile! ctx rep1 "package-guides-index" (str ctx.root "/asl/grammar/packageGuides.md") (gd/renderGuideIndex rows))))
+
 fn installerCopies ctx: Ctx -> (List String)
   (let [(r ctx.root)]
     (list (str r "/asl/dist/install.sh") (str r "/asl/web/dist/install.sh") (str r "/asl/web/public/install.sh")))
@@ -582,7 +622,8 @@ fn rulesMain! ctx: Ctx -> Int64
                         (if (listEmpty? leaks) rep (fail rep (leakLine (str "toolbelt-template " tpl) leaks)))))
                     rep2 (list (str ctx.root "/asl/grammar/toolbeltSkill.md") (str ctx.root "/asl/grammar/llmsEntry.md"))))
         (rep4 (fold (fn [rep row] (outputStep! ctx rep row)) rep3 (outputRows ctx)))
-        (rep5 (emitStep! ctx rep4))
+        (rep4b (guideSteps! ctx rep4))
+        (rep5 (emitStep! ctx rep4b))
         (rep6 (if check (fold (fn [rep f] (copyStep! ctx rep f)) rep5 (installerCopies ctx)) rep5))
         (rep7 (if (= ctx.mode "home") (fold (fn [rep d] (homeStep! ctx rep d)) rep6 (homeSkillDirs ctx.home)) rep6))
         (rep8 (if (and check (= rep7.rc 0)) (say rep7 (str "rules: all surfaces identical to " ctx.src)) rep7))]

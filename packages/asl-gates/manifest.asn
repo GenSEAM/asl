@@ -27,10 +27,11 @@
    "asl-gates/auditGates"
    "asl-gates/auditLanded"
    "asl-gates/auditMain"
+   "asl-gates/guideLint"
    "asl-gates/docExtract"
    "asl-gates/docLedger"
    "asl-gates/runnerLedger"
    "asl-gates/runnerMain"
    "asl-gates/suiteTimes"
  ]
- :dependencies ["asl-parser" "asl-checker" "asl-compiler" "asl-text" "asl-syntax"])
+ :dependencies ["asl-parser" "asl-checker" "asl-compiler" "asl-text" "asl-syntax" "asl-target-sh"])

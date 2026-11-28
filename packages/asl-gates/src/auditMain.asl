@@ -3,7 +3,8 @@
   :i [(asl-gates/auditGates :a ag)
       (asl-gates/auditForeign :a af)
       (asl-gates/auditLanded :a al)
-      (asl-gates/auditDeps :a ad)])
+      (asl-gates/auditDeps :a ad)
+      (asl-gates/guideLint :a gl)])
 
 fn identLoop bs: Bytes n: Int64 i: Int64 -> Bool
   (if (>= i n)
@@ -49,10 +50,10 @@ fn stripRootArgs args: (List String) -> (List String)
 fn runAudit! root: String args: (List String) baseEnv: String inRunner: Bool -> ag/AuditRun
   (match (listHead args)
     ((none)
-     (ag/emit "none" (list (ag/failCheck "usage" "ERR_USAGE" "subcommands: build check closure consistency deps budget foreign gates landed steps" (none) (none))) "" "" false))
+     (ag/emit "none" (list (ag/failCheck "usage" "ERR_USAGE" "subcommands: build check closure consistency deps budget foreign gates guides landed steps" (none) (none))) "" "" false))
     ((some sub)
      (if (not (isSubcommandIdent? sub))
-       (ag/emit "none" (list (ag/failCheck "usage" "ERR_USAGE" "subcommands: build check closure consistency deps budget foreign gates landed steps" (none) (none))) "" "" false)
+       (ag/emit "none" (list (ag/failCheck "usage" "ERR_USAGE" "subcommands: build check closure consistency deps budget foreign gates guides landed steps" (none) (none))) "" "" false)
        (let [(rest (optionOr (listTail args) (list)))]
          (cond
            ((= sub "consistency") (ag/cmdConsistency! root rest))
@@ -62,6 +63,7 @@ fn runAudit! root: String args: (List String) baseEnv: String inRunner: Bool -> 
            ((= sub "gates") (ag/cmdGatesAt! root rest inRunner))
            ((= sub "landed") (al/cmdLanded! root rest))
            ((= sub "deps") (ad/cmdDeps! root rest))
+           ((= sub "guides") (gl/cmdGuides! root rest))
            ((= sub "budget") (ad/cmdBudget! root rest))
            ((= sub "closure") (ag/cmdClosure! root rest))
            ((= sub "steps") (ag/cmdSteps! root rest))

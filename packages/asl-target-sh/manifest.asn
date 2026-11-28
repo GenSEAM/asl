@@ -12,6 +12,7 @@
    "asl-target-sh/lower"
    "asl-target-sh/distrib"
    "asl-target-sh/rules"
+   "asl-target-sh/guides"
  ]
- :dependencies ["asl-runtime"]
+ :dependencies ["asl-runtime" "asl-syntax"]
  :capabilities ["codegen/target" "codegen/shell" "codegen/powershell" "codegen/distrib"])

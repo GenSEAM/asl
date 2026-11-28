@@ -1,0 +1,56 @@
+(:skill
+  :name "asl-forms"
+  :guide "SKILL.md"
+  :desc "Usage guide for asl/packages/asl-forms, the kernel behind the asl '(:edit ...) (:flush)' forms: how to stage, check and flush file edits so a batch lands once and a broken file never reaches disk. Use when writing or repairing .asl and .asn files through forms."
+  :prefer [
+    (:prefer :do "Stage changes with (:edit) or (:write) and end the same call with (:flush); the flush type-checks every staged .asl first and writes nothing when one check fails."
+             :over "Writing files outside the forms between staging and flush."
+             :why "One ERR_CHECK refuses the whole flush, so a half-checked file never reaches disk."
+             :ref ["asl/packages/asl-forms/src/edit.asl#flushCheckedStep!" "asl/packages/asl-forms/tests/flushCheckTest.asl"])
+    (:prefer :do "Split a change that is unbalanced on its own across two (:edit) forms of one call."
+             :over "Padding one edit with extra closers to make it balance."
+             :why "An unbalanced edit with no repair inside its span is staged with a warning, and the flush checks the combined file."
+             :ref ["asl/packages/asl-forms/src/edit.asl#editPending!" "asl/packages/asl-forms/tests/editJointBalanceTest.asl"])
+    (:prefer :do "After a rejected flush, match :old against the staged text, or send (:discard :file F) first."
+             :over "Re-sending :old text copied from the disk file."
+             :why "A rejected flush keeps the stage, so an :old that only matches the disk answers ERR_NO_MATCH and names the staged text it searched."
+             :ref ["asl/packages/asl-forms/src/edit.asl#stageKeptTail" "asl/packages/asl-forms/tests/editStaleStageTest.asl"])
+    (:prefer :do "Give intermediate steps of a multi-file change :deferCheck true and let the last step carry the type check."
+             :over "Forcing each step with :force true."
+             :why "Delimiter balance and foreign syntax are still checked at every step; only the type check waits for the end of the batch."
+             :ref ["asl/packages/asl-forms/src/edit.asl#chFor"])
+    (:prefer :do "Write ASL bodies indented and let the closers be inferred, then read the (:fix :by indent) edit list before the flush."
+             :over "Counting closing parentheses by hand."
+             :why "An unbalanced ASL write first takes the closers its indentation implies."
+             :ref ["asl/packages/asl-forms/src/edit.asl#indentable?" "asl/packages/asl-forms/tests/fixApplyStagesTest.asl"])
+  ]
+  :fast [
+    (:fast :do "Put every form of a task into one asl call."
+           :cost "unmeasured"
+           :ref ["asl/grammar/llmsEntry.md#forms of one call run as one batch"])
+    (:fast :do "Expect the first bin/asl call after a source change in a worktree to rebuild the native CLI, and make that call something useful."
+           :cost "131 s wall for the first bin/asl call in a new worktree (time of one asl test call, including the wait on another worktree's cold build lock), 2026-11-28; a warm asl audit guides call took 4.6 s wall the same day"
+           :ref ["asl/packages/asl-cli/src/nativeRefresh.asl#staleFail" "asl/packages/asl-cli/src/nativeCli.asl#awaitStaleRebuild!"])
+  ]
+  :limit [
+    (:limit :text "A native CLI older than its sources is rebuilt before any form runs, so a half-edited pair of CLI source files blocks every form."
+            :fails "ERR_NATIVE_STALE on stdout, exit 2, progress and the build log path on stderr"
+            :ref ["asl/packages/asl-cli/src/nativeRefresh.asl#staleFail" "asl/packages/asl-cli/src/nativeCli.asl#awaitStaleRebuild!"])
+    (:limit :text "The type check of one staged .asl at flush has a deadline of 30000 ms; a caller :checkMs may lower it and never raise it, and an overrun is refused as unchecked."
+            :fails "ERR_CHECK at flush, nothing written"
+            :ref ["asl/packages/asl-forms/src/edit.asl#flushCheckDeadlineMs" "asl/packages/asl-forms/src/edit.asl#flushLimit" "asl/packages/asl-forms/tests/flushCheckTest.asl"])
+    (:limit :text "Indentation decides closers only for ASL and for ASN that spans several lines; a single-line ASN text has no indentation to read."
+            :fails "ERR_UNBALANCED or ERR_UNREPAIRABLE with the line, column and the delete or insert options"
+            :ref ["asl/packages/asl-forms/src/edit.asl#indentable?"])
+    (:limit :text "An indentation fix can close a (fn [..] -> T) lambda early when its body sits on the next line; the file stays balanced and the checker later reports unbound names."
+            :fails "ERR_UNKNOWN_SYMBOL or ERR_UNKNOWN_TYPE at flush, seen 2026-11-28; define a named helper function instead of a multi-line lambda"
+            :ref ["asl/packages/asl-forms/tests/fixApplyStagesTest.asl"])
+    (:limit :text "A (:m ...) comment may use only the keys :ref :do :tags :effect :adopted :gate :note; a :why key, even quoted inside the comment text as a key, is rejected."
+            :fails "ERR_READ_COMMENT at the column of the key"
+            :ref ["asl/packages/asl-parser/src/ast.asl#commentReason" "asl/packages/asl-parser/tests/commentEradicationTest.asl"])
+  ]
+  :tools [
+    (:tool :name "forms-flush-check-test" :command "./bin/asl test asl/packages/asl-forms/tests/flushCheckTest.asl" :purpose "Run the flush gate suite")
+    (:tool :name "forms-joint-balance-test" :command "./bin/asl test asl/packages/asl-forms/tests/editJointBalanceTest.asl" :purpose "Run the joint-balance edit suite")
+    (:tool :name "forms-stale-stage-test" :command "./bin/asl test asl/packages/asl-forms/tests/editStaleStageTest.asl" :purpose "Run the stale-stage suite")
+  ])

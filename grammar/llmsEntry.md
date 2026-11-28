@@ -25,6 +25,10 @@ AgentSlang is two things.
 - `asl '(:help :op read)'` shows an op's form (or only its parameters when the entry is long; `:full true` prints the whole entry), defaults, errors and related ops.
 - `asl '(:help :topic staging)'` explains a topic; topics: {{TOPICS}}.
 
+## Package guides
+
+- Per-package usage guides (what works best, what is fast, what the limits are, each claim pointing at code, a test or a measured row) are listed in asl/grammar/packageGuides.md; each guide is a SKILL.md beside its skill.asn.
+
 ## Operations
 
 {{OPS}}

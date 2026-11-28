@@ -1,0 +1,46 @@
+(:skill
+  :name "asl-gateway"
+  :guide "SKILL.md"
+  :desc "Usage guide for asl/packages/asl-gateway (package aslGateway), the model gateway that routes chat calls over provider chains, limits and a node hub, and for the client side in asl-agent that calls it. Use when configuring providers and limits, wiring a client to the hub, or reading a gateway error code."
+  :prefer [
+    (:prefer :do "Declare the hub socket of a node in HOME/.asl/hub.asn as :sock."
+             :over "An environment variable or a per-call setting."
+             :why "The client reads the hub transport only from hub.asn in the home of the gateway config; calls then carry X-Asl-Class and X-Asl-Unit and wait out a refused or busy hub."
+             :ref ["asl/packages/asl-agent/src/providers.asl#hubAsnPath" "asl/packages/asl-agent/tests/providersHubTest.asl"])
+    (:prefer :do "Give a provider a :secret row in the secrets file, or list key files under (:gateway :keyFiles)."
+             :over "Relying on the key variable of the caller's shell."
+             :why "A :secret wins over :keyEnv, key files are read before the process environment, and a secret missing from the file is ERR_SECRET_MISSING that names the id and never falls back to the environment."
+             :ref ["asl/packages/asl-gateway/src/config.asl#resolveProviderCredential!" "asl/packages/asl-gateway/tests/configSecretsTest.asl"])
+    (:prefer :do "Put aliases that share one plan quota into a (:group) row and limit them with :scope group."
+             :over "One :model limit per alias."
+             :why "The listed aliases of one provider draw from the same budget, so a plan quota or a free-tier daily count is counted once across them."
+             :ref ["asl/packages/asl-gateway/src/config.asl#GatewayGroup" "asl/packages/asl-gateway/src/config.asl#GatewayLimit"])
+    (:prefer :do "Name :firstByteSec on a model row whose non-stream answers legitimately take longer than the default."
+             :over "Raising the caller timeout."
+             :why "The default cuts a silent non-stream attempt at 900 s so the cascade can move on; a row that needs longer must say so."
+             :ref ["asl/packages/asl-gateway/src/config.asl#defaultNonStreamFirstByteSec" "asl/packages/asl-gateway/tests/providerWaitTest.asl"])
+  ]
+  :fast [
+    (:fast :do "Mark a model row :stream true when its answers are slow, so a silent attempt is cut early."
+           :cost "a stream row is cut at 90 s without a first byte and 60 s idle after it, a non-stream row at 900 s; the 900 s default comes from node2 successful non-stream calls over the 72 h to 2026-11-21 (synGlm53 p99 533 s, max 540 s, read from gatewayCalls.asn)"
+           :ref ["asl/packages/asl-gateway/src/config.asl#defaultStreamFirstByteSec" "asl/packages/asl-gateway/src/config.asl#defaultStreamIdleSec" "asl/packages/asl-gateway/tests/providerWaitTest.asl"])
+  ]
+  :limit [
+    (:limit :text "The gateway cannot be reached: the transport call exits non-zero, with a hint to start it."
+            :fails "ERR_GATEWAY_OFFLINE, treated as transient by the retry layers"
+            :ref ["asl/packages/asl-agent/src/providers.asl#readCurl" "asl/packages/asl-agent/src/retry.asl" "asl/packages/asl-agent/tests/providersHubTest.asl"])
+    (:limit :text "A hub socket that keeps refusing connections past :downAfterMs, with no :fallback inProcess declared in hub.asn."
+            :fails "ERR_GATEWAY_DOWN naming the socket and the milliseconds waited"
+            :ref ["asl/packages/asl-agent/src/providers.asl#hubPost!" "asl/packages/asl-agent/tests/hubRetryTest.asl"])
+    (:limit :text "An in-process gateway config must sit at HOME/.asl/gateway.asn, because the secrets, ledger and sessions live beside it."
+            :fails "ERR_CONFIG_PATH with the path it got"
+            :ref ["asl/packages/asl-agent/src/providers.asl#configPathRefusal"])
+    (:limit :text "A provider limit scope counts calls, tokens or usd over a window; a call parked behind a full :concurrency limit asks again every 250 ms by default and a held slot is lost after 600 s by default."
+            :fails "the call waits up to its queue budget before it is refused"
+            :ref ["asl/packages/asl-gateway/src/config.asl#GatewayLimit"])
+  ]
+  :tools [
+    (:tool :name "gateway-provider-wait-test" :command "./bin/asl test asl/packages/asl-gateway/tests/providerWaitTest.asl" :purpose "Run the first-byte and idle default suite")
+    (:tool :name "gateway-secrets-test" :command "./bin/asl test asl/packages/asl-gateway/tests/configSecretsTest.asl" :purpose "Run the secrets and key file suite")
+    (:tool :name "gateway-hub-client-test" :command "./bin/asl test asl/packages/asl-agent/tests/providersHubTest.asl" :purpose "Run the hub client suite")
+  ])

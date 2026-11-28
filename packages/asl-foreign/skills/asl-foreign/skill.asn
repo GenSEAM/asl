@@ -1,0 +1,38 @@
+(:skill
+  :name "asl-foreign"
+  :guide "SKILL.md"
+  :desc "Usage guide for asl/packages/asl-foreign: typed inline foreign blocks (js py sh sql html css llvm c) and the escapers that put an ASL value into each language safely. Use when embedding another language's text in an .asl file."
+  :prefer [
+    (:prefer :do "Wrap foreign code in the block tags imported from asl-foreign/block, such as (js ...) or (sh ...)."
+             :over "A bare string passed to a runner."
+             :why "asl check finds blocks by their import alias and checks the js, css and html ones in process, so a syntax error is reported before the code runs."
+             :ref ["asl/packages/asl-forms/src/foreignBlock.asl#foreignAliases" "asl/packages/asl-forms/src/foreignBlock.asl#checkForeignBlocks" "asl/packages/asl-forms/tests/foreignBlockCheckTest.asl"])
+    (:prefer :do "Pass every interpolated value through the escaper of its context: jsStr, shArg, pyStr, sqlStr, htmlText, htmlAttr or cssStr."
+             :over "Joining the value into the block text with str."
+             :why "Each escaper handles the characters that end its context; shArg single-quotes a value for a shell word and sqlStr doubles single quotes."
+             :ref ["asl/packages/asl-foreign/src/block.asl#shArg" "asl/packages/asl-foreign/src/block.asl#sqlStr" "asl/packages/asl-foreign/src/block.asl#htmlAttr" "asl/packages/asl-foreign/tests/blockTest.asl"])
+    (:prefer :do "Use htmlAttr for an attribute value and htmlText for element text."
+             :over "htmlText inside a quoted attribute."
+             :why "htmlAttr also escapes both quote characters; htmlText does not."
+             :ref ["asl/packages/asl-foreign/src/block.asl#htmlAttr" "asl/packages/asl-foreign/src/block.asl#htmlText"])
+  ]
+  :fast [
+    (:fast :do "Use the block tags freely: each is the identity function on its text."
+           :cost "unmeasured"
+           :ref ["asl/packages/asl-foreign/src/block.asl#js"])
+  ]
+  :limit [
+    (:limit :text "Only js, css and html block literals have a local syntax checker; py, sh, sql, llvm and c blocks are not checked."
+            :fails "a skipped verdict reading no local checker for LANGUAGE, never an error"
+            :ref ["asl/packages/asl-forms/src/foreignBlock.asl#skippedVerdict" "asl/packages/asl-forms/src/foreignBlock.asl#checkerPath"])
+    (:limit :text "jsStr escapes a value for a quoted JS string literal (backslash, both quotes, line breaks and the closing script tag); it does not escape a backtick or a template placeholder."
+            :fails "no error; a value with a backtick or a placeholder changes meaning inside a JS template literal"
+            :ref ["asl/packages/asl-foreign/src/block.asl#jsStr" "asl/packages/asl-foreign/tests/blockTest.asl"])
+    (:limit :text "jsNum takes an Int64 only; a float or a string is a type error."
+            :fails "a type error from asl check"
+            :ref ["asl/packages/asl-foreign/src/block.asl#jsNum"])
+  ]
+  :tools [
+    (:tool :name "foreign-block-test" :command "./bin/asl test asl/packages/asl-foreign/tests/blockTest.asl" :purpose "Run the escaper suite")
+    (:tool :name "foreign-check-test" :command "./bin/asl test asl/packages/asl-forms/tests/foreignBlockCheckTest.asl" :purpose "Run the foreign block check suite")
+  ])

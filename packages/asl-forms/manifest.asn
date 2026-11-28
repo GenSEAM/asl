@@ -2,6 +2,7 @@
  :version "0.1.0"
  :entry "src/main.asl"
  :description "Agent-plane forms kernel in pure ASL"
+ :public true
  :aslFirst true
  :modules [
    "asl-forms/main"
