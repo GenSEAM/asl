@@ -1,4 +1,4 @@
-(module asl-forms/ops :x [StepOutcome runStep! runStepJoint! splitLinesKeepEnds pyInt gateContext!] :i [(asl-forms/kernel :a k) (asl-forms/similarity :a sm) (asl-forms/symbol :a sy) (asl-forms/delegate :a d) (asl-forms/search :a s) (asl-forms/tools :a t) (asl-forms/gate :a g) (asl-forms/vfs :a v) (asl-html/convert :a conv) (asl-ir/types :a ty) (asl-target-js/main :a jsc) (asl-target-py :a pyc) (asl-target-go :a goc) (asl-forms/edit :a e) (asl-forms/lens :a l) (asl-forms/evalOp :a ev) (asl-forms/memOp :a m) (asl-forms/docOp :a doc)])
+(module asl-forms/ops :x [StepOutcome runStep! runStepJoint! runStepMode! targetPath! stagedOf! batchCheck! batchRestore! splitLinesKeepEnds pyInt gateContext!] :i [(asl-forms/kernel :a k) (asl-forms/similarity :a sm) (asl-forms/symbol :a sy) (asl-forms/delegate :a d) (asl-forms/search :a s) (asl-forms/tools :a t) (asl-forms/gate :a g) (asl-forms/vfs :a v) (asl-html/convert :a conv) (asl-ir/types :a ty) (asl-target-js/main :a jsc) (asl-target-py :a pyc) (asl-target-go :a goc) (asl-forms/edit :a e) (asl-forms/lens :a l) (asl-forms/evalOp :a ev) (asl-forms/memOp :a m) (asl-forms/docOp :a doc)])
 
 
 (schema StepOutcome (:f lines (List String)) (:f errCount Int64))
@@ -577,6 +577,54 @@ fn stageGateOut! root: String held: (List String) id: Int64 op: String out: g/Ga
 
 fn runStep! root: String id: Int64 form: String -> StepOutcome
   (runNested! root id form (list))
+
+; (:m :ref EDIT-STAGE-SEMANTICS :do "a mutating step followed by another in the same batch runs with kw deferCheck: its delimiters are still checked, its ASL type check waits for the end of the run of edits, where batchCheck! checks every deferred file once against the combined staged state")
+fn runStepMode! root: String id: Int64 form: String joint: Bool defer: Bool -> StepOutcome
+  (if defer
+    (let [(p (k/parseStep form))
+          (bad (t/unknownKeys! (knowContext! root) p.op p.kwargs))]
+      (if (and (listEmpty? (pairFirst bad)) (listEmpty? (t/badTypes! (knowContext! root) p.op p.kwargs)))
+        (runStepHeld! root id p.op (mapSet (if joint (mapSet p.kwargs "joint" "true") p.kwargs) "deferCheck" "true") p.args (list) form)
+        (runNestedJ! root id form (list) joint)))
+    (runNestedJ! root id form (list) joint))
+
+fn sessionVfs! root: String -> v/Vfs
+  (resultOr (v/vfsContext! root) (v/vfsAt root (v/vfsRoot! root (envOr! "ASL_VFS_DIR") (envOr! "HOME")) (envOr! "ASL_SESSION")))
+
+fn targetPath! root: String op: String raw: String -> String
+  (pairFirst (if (= op "write") (k/resolveInRoot! root raw) (k/resolveEditTarget! root raw)))
+
+fn stagedOf! root: String path: String -> (Option String)
+  (v/stagedContent! (sessionVfs! root) path)
+
+; (:m :ref EDIT-STAGE-SEMANTICS :do "a refused run of edits stages nothing: every file it touched gets back the staged content it had before the run, or leaves the buffer when it had none")
+fn batchRestore! root: String snaps: (List (Pair String (Option String))) -> Bool
+  (let [(vs (sessionVfs! root))]
+    (fold (fn [(acc Bool) (s (Pair String (Option String)))] -> Bool
+            (let [(r (match (pairSecond s)
+                       ((some c) (v/stage! vs (pairFirst s) c))
+                       ((none) (if (some? (v/stagedContent! vs (pairFirst s))) (v/unstage! vs (pairFirst s)) (ok ())))))]
+              (and acc (ok? r))))
+          true snaps))
+
+fn diskOf! path: String -> (Option String)
+  (if (k/isFile! path) (match (v/readText! path) ((ok t) (some t)) ((err _) (none))) (none))
+
+; (:m :ref EDIT-STAGE-SEMANTICS :do "deferred is (step id, path), newest first, so the id named for a file is its last edit; every file is checked against its disk text, since against the run's staged midpoint the errors the run itself left there pass as preexisting")
+fn batchCheck! root: String deferred: (List (Pair Int64 String)) last: String -> String
+  (let [(ch (editCheckers! (gateContext! root)))
+        (vs (sessionVfs! root))]
+    (pairFirst (fold (fn [(acc (Pair String (List String))) (dp (Pair Int64 String))] -> (Pair String (List String))
+                       (let [(path (pairSecond dp))]
+                         (if (or (not (stringEmpty? (pairFirst acc))) (or (= path last) (listContains? (pairSecond acc) path)))
+                           acc
+                           (match (v/stagedContent! vs path)
+                             ((none) (pair "" (cons path (pairSecond acc))))
+                             ((some c)
+                               (let [(vd (e/validateStaged! ch path (diskOf! path) c false))]
+                                 (pair (if (stringEmpty? vd.code) "" (str " :edit " (stringFromInt64 (pairFirst dp)) " :file \"" (k/escapeAsnVal (k/relToRoot root path)) "\" :code \"" vd.code "\" :checkMessage \"" (k/escapeAsnVal vd.message) "\"" vd.fields))
+                                       (cons path (pairSecond acc)))))))))
+                     (pair "" (list)) deferred)))
 
 fn runStepJoint! root: String id: Int64 form: String joint: Bool -> StepOutcome
   (runNestedJ! root id form (list) joint)

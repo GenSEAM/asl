@@ -20,6 +20,7 @@ fn testFixApplyFlushes! -> Bool
     (do
       (assert seeded "the over-closed file is seeded")
       (assert (stringContains? out.out ":staged true") (str "the fix reports the repair staged: " out.out))
+      (assert (stringContains? out.out ":staged true :pendingFlush true") (str "and says a flush is needed, as (:write) and (:edit) do: " out.out))
       (assert (stringContains? out.out ":stagedCount 1") (str "and the session buffer holds it: " out.out))
       (assert (stringContains? out.out ":persisted true") (str "so the flush writes it: " out.out))
       (assert (= disk (pc/p1)) (str "the file on disk is the repaired program: " disk))

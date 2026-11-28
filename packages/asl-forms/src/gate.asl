@@ -1152,7 +1152,7 @@ fn indentFix! id: Int64 kw: (Map String String) path: String rel: String fileF: 
         (patch (if changed (stringJoin (e/unifiedDiff! (pySplitLines text true) (pySplitLines g.text true) (str "current/" rel) (str "repaired/" rel) 1) "") ""))
         (skipped (if (listEmpty? g.skipped) "" (str " :skipped " (ind/editsAsn (listTake g.skipped 6)) " :skippedCount " (stringFromInt64 (listLength g.skipped)))))
         (leftF (if (stringEmpty? left) " :balanced true" (str " :balanced false :left " (q left))))]
-    (GateOutcome :lines (list (str (head id "fix") " :status \"ok\"" fileF " :by :indent :edits " (ind/editsAsn g.edits) skipped leftF " :staged " (if stage "true" "false") (if changed (str " :patch " (q patch)) "") ")"))
+    (GateOutcome :lines (list (str (head id "fix") " :status \"ok\"" fileF " :by :indent :edits " (ind/editsAsn g.edits) skipped leftF " :staged " (if stage "true :pendingFlush true" "false") (if changed (str " :patch " (q patch)) "") ")"))
                  :errCount 0
                  :stage (if stage (some (pair path g.text)) (none))))
 
@@ -1189,7 +1189,7 @@ fn fixStep! env: GateEnv id: Int64 kw: (Map String String) args: (List String) -
                             (rej (stringJoin (map (fn [(r Repair)] -> String (repairAsn (some r))) run.rejected) " "))
                             (basisF (str " :basis :" basis (rankAsn run.repair) (if (or (= basis "indentation") (= basis "heuristic")) (str " :rejected [" rej "]") "")))
                             (note (if (and apply (not stage)) " :message \"indentation-based repair; pass :apply :indentation to stage it\"" ""))]
-                        (GateOutcome :lines (list (str (head id "fix") " :status \"ok\"" fileF " :fault \"" fault "\" :repair " (repairAsn run.repair) basisF " :staged " (if stage "true" "false") note " :patch " (q patch) ")"))
+                        (GateOutcome :lines (list (str (head id "fix") " :status \"ok\"" fileF " :fault \"" fault "\" :repair " (repairAsn run.repair) basisF " :staged " (if stage "true :pendingFlush true" "false") note " :patch " (q patch) ")"))
                                      :errCount 0
                                      :stage (if stage (some (pair path run.text)) (none)))))
                     ((= status "ambiguous")

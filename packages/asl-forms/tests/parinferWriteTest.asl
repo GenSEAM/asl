@@ -3,7 +3,7 @@
 ; (:m :ref PARINFER-WRITE :do "indentation-authoritative closers without the write path: the corpus lands on the intended tree except the cases indentation cannot decide, balanced texts come back byte-identical, rows name the closer run, an edit repairs only the items it touched, and a refusal names the item")
 
 fn outcome k: pc/Case -> String
-  (let [(r (ind/infer k.broken -1 -1))]
+  (let [(r (ind/inferIn k.broken -1 -1 (!= (pc/fileOf k) "t.asn")))]
     (cond
       ((stringEmpty? k.broken) "badcase")
       ((= k.broken k.intended) "noop")

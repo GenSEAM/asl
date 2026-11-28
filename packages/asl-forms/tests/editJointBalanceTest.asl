@@ -61,7 +61,7 @@ fn testRepairInsideSpan! -> Bool
       (assert (stringContains? after "\n(:row :id c :text \"keep\")\n") (str "text after the span is untouched: " after))
       true))
 
-; (:m :ref EDIT-JOINT-BALANCE :do "an unbalanced edit followed by a later edit that does not complete it is staged with a warning, and the flush refuses the file with the line and column, leaving the disk as it was")
+; (:m :ref EDIT-JOINT-BALANCE :do "an unbalanced edit followed by a later edit that does not complete it is staged with a warning; since EDIT-STAGE-SEMANTICS the batch check at the end of the run refuses the combined file, naming the edit and the item lines, before any flush, leaving the disk as it was")
 fn testIncompleteRefusedAtFlush! -> Bool
   (let [(root (setup! "aslFormsEjbInc"))
         (out (formsRun! root (str (edit1) " (:edit :file \"t.asn\" :old \"keep\" :new \"kept\") (:flush)")))
@@ -69,8 +69,8 @@ fn testIncompleteRefusedAtFlush! -> Bool
         (_ (pathRemove root))]
     (do
       (assert (stringContains? out.out ":pendingBalance true") (str "the first edit is staged with a warning: " out.out))
-      (assert (stringContains? out.out "ERR_SYNTAX_MALFORMATION") (str "the flush refuses the combined file: " out.out))
-      (assert (stringContains? out.out " line ") (str "the refusal names the line: " out.out))
+      (assert (stringContains? out.out "ERR_BATCH_CHECK_FAILED :edit 2 :file \"t.asn\" :code \":ERR_UNBALANCED\"") (str "the batch check refuses the combined file: " out.out))
+      (assert (stringContains? out.out " :lines (") (str "the refusal names the lines: " out.out))
       (assert (= after (before)) (str "the disk file is unchanged: " after))
       true))
 

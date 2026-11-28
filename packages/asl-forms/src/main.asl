@@ -108,6 +108,9 @@ fn driveExitCode d: Drive -> Int64
   (if (> d.errs 0) 1 0)
 
 fn driveOutcome! root: String rest: (List (Pair String k/ParsedStep)) id: Int64 sequential: Bool d: Drive p: k/ParsedStep out: ops/StepOutcome -> Drive
+  (driveOutcomeIn! root rest id sequential d p out (noRun))
+
+fn driveOutcomeIn! root: String rest: (List (Pair String k/ParsedStep)) id: Int64 sequential: Bool d: Drive p: k/ParsedStep out: ops/StepOutcome run: Run -> Drive
   (let [(op p.op)
         (n (listLength out.lines))
         (stepFailed (stepFailed? out.lines out.errCount))
@@ -117,7 +120,47 @@ fn driveOutcome! root: String rest: (List (Pair String k/ParsedStep)) id: Int64 
                 ""))]
     (drive! root rest id sequential
            (Drive :lines (listAppend d.lines out.lines) :failed (listAppend d.failed (repeat (> out.errCount 0) n))
-                  :heads (listAppend d.heads (map (fn [(l String)] -> String op) out.lines)) :errs (+ d.errs stepErrs) :stop stop)))
+                  :heads (listAppend d.heads (map (fn [(l String)] -> String op) out.lines)) :errs (+ d.errs stepErrs) :stop stop)
+           run))
+
+; (:m :ref EDIT-STAGE-SEMANTICS :do "a run is the consecutive edit and write steps of a batch: snaps holds each touched file's staged content before the run, deferred the steps whose type check waits for the run's end")
+(schema Run (:f snaps (List (Pair String (Option String)))) (:f deferred (List (Pair Int64 String))))
+
+fn noRun -> Run
+  (Run :snaps (list) :deferred (list))
+
+fn mutating? p: k/ParsedStep -> Bool
+  (or (= p.op "edit") (= p.op "write"))
+
+fn deferNext? rest: (List (Pair String k/ParsedStep)) -> Bool
+  (match (listHead rest) ((some r) (mutating? (pairSecond r))) ((none) false))
+
+fn snapped? run: Run path: String -> Bool
+  (listAny? (fn [(s (Pair String (Option String)))] -> Bool (= (pairFirst s) path)) run.snaps)
+
+fn runLine id: Int64 op: String code: String run: Run verdict: String -> String
+  (str "  (:step :id " (stringFromInt64 id) " :op \"" (k/escapeAsnVal op) "\" :status \"rejected\" :error-code \"" code "\"" verdict
+       " :rolledBack (" (stringJoin (map (fn [(dp (Pair Int64 String))] -> String (stringFromInt64 (pairFirst dp))) (listReverse run.deferred)) " ") ")"
+       " :message \"the edits of this batch were checked together and refused; nothing the batch staged is kept\")")
+
+; (:m :ref EDIT-STAGE-SEMANTICS :do "4 writers on 2026-11-27 needed :force per edit to land a signature change with its callers, since each edit was type-checked alone; a run's edits now stage with balance checked per edit and the type check once at the run's end, and a refused run restores what it staged")
+fn mutateStep! root: String rest: (List (Pair String k/ParsedStep)) id: Int64 sequential: Bool d: Drive p: k/ParsedStep raw: String run: Run -> Drive
+  (let [(defer (deferNext? rest))
+        (inRun (or defer (not (listEmpty? run.snaps))))
+        (path (ops/targetPath! root p.op (editTarget p)))
+        (run1 (if (and inRun (not (snapped? run path))) (with run :snaps (cons (pair path (ops/stagedOf! root path)) run.snaps)) run))
+        (out (ops/runStepMode! root id raw (jointLater? p rest) defer))
+        (failed (stepFailed? out.lines out.errCount))
+        (run2 (if defer (with run1 :deferred (cons (pair id path) run1.deferred)) run1))
+        (endRun (and inRun (or failed (not defer))))
+        (verdict (if (and endRun (not failed)) (ops/batchCheck! root (cons (pair id path) run2.deferred) "") ""))
+        (bad (and endRun (or failed (not (stringEmpty? verdict)))))
+        (restored (if bad (ops/batchRestore! root run2.snaps) true))
+        (out2 (cond
+                ((not (stringEmpty? verdict)) (ops/StepOutcome :lines (listAppend out.lines (list (runLine id p.op ":ERR_BATCH_CHECK_FAILED" run2 verdict))) :errCount (+ out.errCount 1)))
+                ((and bad (not (listEmpty? run2.deferred))) (ops/StepOutcome :lines (listAppend out.lines (list (runLine id p.op ":ERR_BATCH_ROLLED_BACK" run2 (if restored "" " :restoreFailed true")))) :errCount out.errCount))
+                (else out)))]
+    (driveOutcomeIn! root rest id sequential d p out2 (if endRun (noRun) run2)))
 
 fn coordinationStep! root: String id: Int64 p: k/ParsedStep -> ops/StepOutcome
   (let [(op p.op)
@@ -139,7 +182,7 @@ fn jointLater? p: k/ParsedStep rest: (List (Pair String k/ParsedStep)) -> Bool
   (and (= p.op "edit")
        (listAny? (fn [(r (Pair String k/ParsedStep))] -> Bool (let [(q (pairSecond r))] (and (or (= q.op "edit") (= q.op "write")) (= (editTarget q) (editTarget p))))) rest))
 
-fn drive! root: String steps: (List (Pair String k/ParsedStep)) idx: Int64 sequential: Bool d: Drive -> Drive
+fn drive! root: String steps: (List (Pair String k/ParsedStep)) idx: Int64 sequential: Bool d: Drive run: Run -> Drive
   (match (listHead steps)
     ((none) d)
     ((some rp)
@@ -147,13 +190,17 @@ fn drive! root: String steps: (List (Pair String k/ParsedStep)) idx: Int64 seque
             (rest (optionOr (listTail steps) (list)))
             (op p.op)
             (id (+ idx 1))]
-        (if (not (stringEmpty? d.stop))
-          (drive! root rest id sequential
-                 (with d :lines (listAppend d.lines (list (str "  (:step :id " (stringFromInt64 id) " :op \"" (k/escapeAsnVal op) "\" :status \"skipped\" :reason \"" d.stop "\")"))) :failed (listAppend d.failed (list false)) :heads (listAppend d.heads (list op))))
-          (let [(out (if (or (= op "claim") (= op "claims") (= op "release"))
-                       (coordinationStep! root id p)
-                       (ops/runStepJoint! root id (pairFirst rp) (jointLater? p rest))))]
-            (driveOutcome! root rest id sequential d p out))))))
+        (cond
+          ((not (stringEmpty? d.stop))
+            (drive! root rest id sequential
+                   (with d :lines (listAppend d.lines (list (str "  (:step :id " (stringFromInt64 id) " :op \"" (k/escapeAsnVal op) "\" :status \"skipped\" :reason \"" d.stop "\")"))) :failed (listAppend d.failed (list false)) :heads (listAppend d.heads (list op)))
+                   run))
+          ((mutating? p) (mutateStep! root rest id sequential d p (pairFirst rp) run))
+          (else
+            (let [(out (if (or (= op "claim") (= op "claims") (= op "release"))
+                         (coordinationStep! root id p)
+                         (ops/runStepJoint! root id (pairFirst rp) (jointLater? p rest))))]
+              (driveOutcomeIn! root rest id sequential d p out run)))))))
 
 fn wireAll! ws: w/Workspace lines: (List String) failed: (List Bool) heads: (List String) -> (List String)
   (map (fn [(t (Pair (Pair String Bool) String))] -> String (w/wireReceipt! ws (pairFirst (pairFirst t)) (pairSecond (pairFirst t)) (pairSecond t)))
@@ -178,7 +225,7 @@ fn runPayloadText! ws: w/Workspace raw: String -> (Pair String Int64)
           (if (or (listEmpty? raws) (listAny? (fn [(p k/ParsedStep)] -> Bool (stringEmpty? p.op)) steps))
             (pair (str (w/wireError "ERR_PARSE" "Empty form or no executable forms in input; nothing executed" "") "\n") 2)
             (let [(sequential (or (k/batchSeq payload) (flushAfterMutation? steps false)))
-                  (d (drive! ws.root (zip raws steps) 0 sequential (Drive :lines (list) :failed (list) :heads (list) :errs 0 :stop "")))
+                  (d (drive! ws.root (zip raws steps) 0 sequential (Drive :lines (list) :failed (list) :heads (list) :errs 0 :stop "") (noRun)))
                   (wire (wireAll! ws d.lines d.failed d.heads))]
               (pair (str (if (= (listLength wire) 1) (optionOr (listHead wire) "") (str "(:batch " (stringJoin wire " ") ")")) "\n")
                     (driveExitCode d))))))))

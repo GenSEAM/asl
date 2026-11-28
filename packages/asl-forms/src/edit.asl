@@ -261,6 +261,7 @@ fn ! validateAsl! ch: Checkers path: String lang: String before: (Option String)
               (chk " :checker \"asl-checker\"")
               (pre (= r.before "error"))]
           (cond
+            ((= st "deferred") (Verdict :code "" :message "" :fields " :balanced true :checkDeferred true"))
             ((= st "ok") (Verdict :code "" :message "" :fields (str " :balanced true :syntax :ok" chk)))
             ((or pre force) (Verdict :code "" :message "" :fields (str " :balanced true :syntax :error" chk (preOrForced pre) " :syntaxMessage " (quoted diag))))
             (else (Verdict :code ":ERR_CHECK_FAILED" :message (if (stringEmpty? diag) (str "native check " st) (str diag (nearTail! after diag))) :fields (str " :balanced true :syntax :error" chk)))))))
@@ -347,7 +348,7 @@ fn writeLocked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: 
       ((err e) (failStep id "write" ":ERR_WRITE_FAILED" (msgTail e)))
       ((ok prior)
         (let [(repairing (and (not (autofixOff? kw)) (or (= lang "asl") (= lang "asn")) (some? (delimDiag content0))))
-              (inf (ind/infer (if (and repairing (indentable? lang content0)) content0 "") -1 -1))
+              (inf (ind/inferIn (if (and repairing (indentable? lang content0)) content0 "") -1 -1 (= lang "asl")))
               (vd (if (= inf.status "repaired") (some (validateStaged! ch fpath prior inf.text false)) (none)))]
           (match vd
             ((some v) (if (stringEmpty? v.code) (writeStaged! vs id fpath rel inf.text v (indentFix inf)) (writeRepair! vs ch id kw fpath rel prior content0 lang repairing inf)))
@@ -483,7 +484,7 @@ fn editLocked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: S
                     (repairing (and (not (autofixOff? kw)) (or (= lang "asl") (= lang "asn")) (some? (delimDiag replaced)) (none? (delimDiag base))))]
                 (let [(lo (lineAt replaced at))
                       (hi (lineAt replaced spanEnd))
-                      (inf (ind/infer (if (and repairing (indentable? lang replaced)) replaced "") (if all -1 lo) (if all -1 hi)))
+                      (inf (ind/inferIn (if (and repairing (indentable? lang replaced)) replaced "") (if all -1 lo) (if all -1 hi) (= lang "asl")))
                       (vd (if (= inf.status "repaired") (some (validateStaged! ch fpath (some base) inf.text false)) (none)))]
                   (match vd
                     ((some v) (if (stringEmpty? v.code) (editStaged! vs id fpath rel inf.text occ v (indentFix inf)) (editRepair! vs ch id kw fpath rel base replaced occ old all lang at spanEnd repairing inf)))
@@ -1218,13 +1219,20 @@ fn scopeFlushCheck! vs: v/Vfs kw: (Map String String) args: (List String) -> (Op
       ((ok _) (none))
       ((err e) (some e))))
 
+; (:m :ref EDIT-STAGE-SEMANTICS :do "with kw deferCheck the ASL type check of this step is left to the end of its batch run; delimiter balance and foreign syntax are still checked here")
+fn chFor ch: Checkers kw: (Map String String) -> Checkers
+  (if (flagOn? kw "deferCheck")
+    (Checkers :aslCheck (fn [(path String) (content String) (before (Option String))] -> SyntaxResult (SyntaxResult :status "deferred" :message "" :host "" :before ""))
+              :foreignCheck ch.foreignCheck)
+    ch)
+
 fn editOp! vs: v/Vfs ch: Checkers run: (fn [Int64 String (List String)] -> k/EditOutcome) held: (List String) id: Int64 op: String kw: (Map String String) args: (List String) -> (Option k/EditOutcome)
   (cond
-    ((= op "write") (some (writeStep! vs ch held id kw args)))
+    ((= op "write") (some (writeStep! vs (chFor ch kw) held id kw args)))
     ((= op "edit")
       (match (scopeEditCheck! vs kw args)
         ((some refusal) (some (failStep id "edit" ":ERR_SCOPE_REFUSED" (str " :receipt " refusal))))
-        ((none) (some (editStep! vs ch held id kw args)))))
+        ((none) (some (editStep! vs (chFor ch kw) held id kw args)))))
     ((= op "diff") (some (diffStep! vs id kw args)))
     ((= op "preflush") (some (preflushStep! vs id kw args)))
     ((= op "flush")

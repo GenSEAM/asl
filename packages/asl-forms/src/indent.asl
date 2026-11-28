@@ -1,5 +1,5 @@
 (module asl-forms/indent
-  :x [IndentEdit Guided Inferred guide guideBroken editsAsn editsAsnIn infer itemDiag rowsAsn multiLineBroken?]
+  :x [IndentEdit Guided Inferred guide guideBroken editsAsn editsAsnIn infer inferIn itemDiag rowsAsn multiLineBroken?]
   :i [])
 
 ; (:m :ref PAREN-DESIGN :do "indentation-guided closer repair: every closer the indentation agrees with is kept; a line at column x closes the open frames whose column is >= x (a missing closer, inserted at the previous code line's trail) and reopens the frames the previous trail closed whose column + 2 <= x (an extra closer, removed); a closer with nothing open is deleted and a closer of the wrong kind is replaced; each edit names its opener and the line that decided it")
@@ -258,22 +258,35 @@ fn firstTabLine lines: (List String) segs: (List Int64) broken: (List Int64) -> 
 fn trailStart b: Bytes i: Int64 lo: Int64 -> Int64
   (if (and (> i lo) (let [(c (bytesGet b (- i 1)))] (or (= c 32) (closer? c)))) (trailStart b (- i 1) lo) i)
 
-; (:m :ref PARINFER-WRITE :do "the paren trail of a code line, the closers ending its code, is dropped so indentation alone puts them back; a line that ends inside a string, has no code or starts with a closer keeps its bytes")
-fn stripLine ln: String inStr: Bool -> (Pair String Bool)
+; (:m :ref PARINFER-WRITE :do "trail closers that close an opener of their own line stay: ((some c) over an arm body indented past it is a closed pattern, not an open form; only closers reaching into earlier lines are inferred again")
+fn localClosers ds: (List (Pair Int64 Int64)) t: Int64 stack: (List Int64) acc: String -> String
+  (match (listHead ds)
+    ((none) acc)
+    ((some d)
+      (let [(rest (optionOr (listTail ds) (list)))
+            (c (pairSecond d))
+            (top (optionOr (listHead stack) 0))]
+        (cond
+          ((opener? c) (localClosers rest t (cons c stack) acc))
+          ((= top (openerFor c)) (localClosers rest t (optionOr (listTail stack) (list)) (if (>= (pairFirst d) t) (str acc (charText c)) acc)))
+          (else (localClosers rest t stack acc))))))
+
+; (:m :ref PARINFER-WRITE :do "the paren trail of a code line, the closers ending its code, is dropped so indentation alone puts the outer ones back; a line that ends inside a string, has no code or starts with a closer keeps its bytes")
+fn stripLine ln: String inStr: Bool code: Bool -> (Pair String Bool)
   (let [(b (stringToBytes ln))
         (n (bytesLength b))
         (lx (lexLoop b n 0 inStr (if inStr 0 -1) 0 (list)))
         (keep (or lx.inStr (or (< lx.first 0) (and (not inStr) (closer? (bytesGet b lx.first))))))
         (t (if keep lx.codeEnd (trailStart b lx.codeEnd lx.first)))]
-    (pair (if (or keep (= t lx.codeEnd)) ln (str (optionOr (stringSlice ln 0 t) "") (optionOr (stringSlice ln lx.codeEnd n) "")))
+    (pair (if (or keep (= t lx.codeEnd)) ln (str (optionOr (stringSlice ln 0 t) "") (if code (localClosers lx.delims t (list) "") "") (optionOr (stringSlice ln lx.codeEnd n) "")))
           lx.inStr))
 
-fn stripBroken lines: (List String) li: Int64 segs: (List Int64) broken: (List Int64) inStr: Bool acc: (List String) -> (List String)
+fn stripBroken lines: (List String) li: Int64 segs: (List Int64) broken: (List Int64) inStr: Bool code: Bool acc: (List String) -> (List String)
   (match (listHead lines)
     ((none) (listReverse acc))
     ((some ln)
-     (let [(r (stripLine ln inStr))]
-       (stripBroken (optionOr (listTail lines) (list)) (+ li 1) segs broken (pairSecond r)
+     (let [(r (stripLine ln inStr code))]
+       (stripBroken (optionOr (listTail lines) (list)) (+ li 1) segs broken (pairSecond r) code
                     (cons (if (inSegs? segs broken li) (pairFirst r) ln) acc)))))
 
 fn fixLines lines: (List String) segs: (List Int64) broken: (List Int64) -> (List String)
@@ -335,6 +348,10 @@ fn rejected text: String msg: String -> Inferred
 
 ; (:m :ref PARINFER-WRITE :do "lo and hi are the 0-based lines an edit replaced, -1 for a whole-file write; only items whose delimiters do not balance change: each code line's paren trail is dropped and every closer inferred from the next line's indentation, a line at column x closing the frames opened at column x or right of it; when that is refused the minimal closer edits of guide are tried")
 fn infer text: String lo: Int64 hi: Int64 -> Inferred
+  (inferIn text lo hi true)
+
+; (:m :ref PARINFER-WRITE :do "code is true for ASL: a trail closer of an opener on its own line stays, so a match arm ((some c) over a body indented past it holds; ASN data aligns list elements one column in, so there every trail closer is inferred again")
+fn inferIn text: String lo: Int64 hi: Int64 code: Bool -> Inferred
   (let [(lines (stringSplit text "\n"))
         (sb (segsOf lines))
         (segs (pairFirst sb))
@@ -345,7 +362,7 @@ fn infer text: String lo: Int64 hi: Int64 -> Inferred
       ((listEmpty? broken) (Inferred :status "none" :text text :rows (list) :message ""))
       ((>= tab 0) (rejected text (str "line " (lineNo tab) " indents with a tab inside an unbalanced item, so its column is ambiguous")))
       (else
-        (let [(b (fixLines (stripBroken lines 0 segs broken false (list)) segs broken))
+        (let [(b (fixLines (stripBroken lines 0 segs broken false code (list)) segs broken))
               (jb (judge lines b segs broken allowed))]
           (if (stringEmpty? jb)
             (repairedOf lines b)

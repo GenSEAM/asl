@@ -1,4 +1,4 @@
-(module asl-forms/tests/parinferCorpus :x [Case cases squash breakAt fileOf undecidable? p1 p2 p3 p4 p5 p6 p7] :i [])
+(module asl-forms/tests/parinferCorpus :x [Case cases squash breakAt fileOf undecidable? p1 p2 p3 p4 p5 p6 p7 p8] :i [])
 
 ; (:m :ref PARINFER-WRITE :do "the corpus gate of indentation-authoritative closers: realistic broken edits of seven programs (over- and under-closed fn bodies, let, match and cond nests, a multi-line string and comments holding parens, a fold lambda, a multi-line ASN plan) either land on the intended tree or are refused with the item named; balanced texts stay byte-identical")
 (schema Case (:f name String) (:f intended String) (:f broken String))
@@ -23,6 +23,9 @@ fn p6 -> String
 
 fn p7 -> String
   "(:plan :id x\n  :rows ((:r :id a :v 1)\n         (:r :id b :v 2))\n  :end true)\n(:plan :id y :end false)\n"
+
+fn p8 -> String
+  "fn pick o: (Option Int64) -> Int64\n  (match o\n    ((some v)\n      (+ v 1))\n    ((none) 0))\n\nfn twice o: (Option Int64) -> Int64\n  (* 2 (pick o))\n"
 
 fn breakAt text: String old: String new: String -> String
   (match (stringIndexOf text old)
@@ -72,7 +75,10 @@ fn cases -> (List Case)
     (c "p6 under-closed lambda param vector" (p6) "[(a Int64) (x Int64)]" "[(a Int64) (x Int64)")
     (c "p7 over-closed asn row" (p7) "(:r :id a :v 1)" "(:r :id a :v 1))")
     (c "p7 under-closed asn rows" (p7) "(:r :id b :v 2))" "(:r :id b :v 2)")
-    (c "p7 over-closed asn plan" (p7) ":end true)" ":end true))"))
+    (c "p7 over-closed asn plan" (p7) ":end true)" ":end true))")
+    (c "p8 over-closed match with a multi-line arm" (p8) "((none) 0))" "((none) 0)))")
+    (c "p8 under-closed multi-line arm body" (p8) "(+ v 1))" "(+ v 1)")
+    (c "p8 over-closed fn after a multi-line arm" (p8) "(* 2 (pick o))" "(* 2 (pick o)))"))
 
 fn fileOf kase: Case -> String
   (if (stringStartsWith? kase.name "p7") "t.asn" "t.asl")
