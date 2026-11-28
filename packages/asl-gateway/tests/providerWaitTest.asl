@@ -178,10 +178,16 @@ fn ! drive! step: ch/ChatStep labels: String n1Reply: ch/HttpReply fuel: Int64 -
          (_ (drive! (k ch/outDone) labels n1Reply (- fuel 1)))))))
 
 fn unitConfig provider: String m1: String m2: String -> String
-  (str "(:gateway :v 2 :providers ((:provider :id fp :kind openai :base \"http://127.0.0.1:1\" :keyEnv FP_KEY" provider ")) :models ((:model :id m1 :provider fp :name \"n1\" :rpm 5" m1 ") (:model :id m2 :provider fp :name \"n2\" :rpm 5" m2 ")) :profiles ((:profile :id default :routes ((:intent any :chain (m1 m2))))) :uses ((:use :for default :profile default)))")
+  (unitConfigChain provider m1 m2 "m1 m2")
+
+fn unitConfigChain provider: String m1: String m2: String chain: String -> String
+  (str "(:gateway :v 2 :providers ((:provider :id fp :kind openai :base \"http://127.0.0.1:1\" :keyEnv FP_KEY" provider ")) :models ((:model :id m1 :provider fp :name \"n1\" :rpm 5" m1 ") (:model :id m2 :provider fp :name \"n2\" :rpm 5" m2 ")) :profiles ((:profile :id default :routes ((:intent any :chain (" chain ")))))  :uses ((:use :for default :profile default)))")
 
 fn ! run! provider: String m1: String m2: String n1Reply: ch/HttpReply -> String
-  (match (c/gatewayConfigParse! (unitConfig provider m1 m2) "default" ".asl/mem/calibration/index.asn")
+  (runChain! provider m1 m2 "m1 m2" n1Reply)
+
+fn ! runChain! provider: String m1: String m2: String chain: String n1Reply: ch/HttpReply -> String
+  (match (c/gatewayConfigParse! (unitConfigChain provider m1 m2 chain) "default" ".asl/mem/calibration/index.asn")
     ((err e) (str "config: " e))
     ((ok table)
       (match (u/upstreamSettings (mapEmpty))
@@ -206,7 +212,9 @@ fn ! testResolve -> Bool
         (nonStreamStall (run! retryCfg "" "" (cut (u/firstByteDeadlineText))))
         (retryControl (run! retryCfg "" "" (cut "Operation timed out")))
         (responsesStream (run! "" " :stream true :api responses" "" (cut (u/firstByteDeadlineText))))
-        (modelKeys (run! " :firstByteSec 40 :idleSec 30" " :stream true :firstByteSec 7 :idleSec 5" " :idleSec 9" (cut (u/idleDeadlineText))))]
+        (modelKeys (run! " :firstByteSec 40 :idleSec 30" " :stream true :firstByteSec 7 :idleSec 5" " :idleSec 9" (cut (u/idleDeadlineText))))
+        (soloStall (runChain! "" " :stream true" "" "m1" (cut (u/idleDeadlineText))))
+        (soloFirst (runChain! "" "" "" "m1" (cut (u/firstByteDeadlineText))))]
     (do (assert (stringContains? bare "|http:n1:900.0:0.0|") (str "a row that is not a stream and names no key takes the 900 s non-stream first-byte default and no idle limit: " bare))
         (assert (and (stringContains? bare "|note:timeout") (stringContains? bare "|breaker:reset503:fp:m1") (not (stringContains? bare "noteTimeout"))) (str "an ordinary timeout keeps its outcome and its breaker event: " bare))
         (assert (stringContains? streamBare "|http:n1:90.0:60.0|") (str "a stream row that names no key takes the 90 s and 60 s defaults: " streamBare))
@@ -224,6 +232,8 @@ fn ! testResolve -> Bool
         (assert (and (stringContains? responsesStream "|note:firstByteTimeout") (not (stringContains? responsesStream "|note:stall"))) (str "a stream row on the responses api is never labelled stall: " responsesStream))
         (assert (and (= (ch/rowDeadlines none "chat") (u/CallDeadlines :firstByteSec 900.0 :idleSec 0.0)) (= (ch/stallText none "chat" "fx" (u/firstByteDeadlineText)) "stall: no first byte in 900s from fx")) "a row with no v2 config takes the 900 s non-stream limit and its cut reads as a stall")
         (assert (stringContains? modelKeys "|http:n1:7.0:5.0|") (str "a model's own keys win over its provider's: " modelKeys))
+        (assert (and (stringContains? soloStall "|note:idleTimeout") (stringContains? soloStall "|breaker:reset503:fp:m1") (not (stringContains? soloStall "noteTimeout"))) (str "a one-alias chain counts no timeout strike on a stalled stream, so its pool never closes into a 503: " soloStall))
+        (assert (and (stringContains? soloFirst "|note:stall") (stringContains? soloFirst "|breaker:reset503:fp:m1") (not (stringContains? soloFirst "noteTimeout"))) (str "a one-alias chain counts no timeout strike on a silent attempt: " soloFirst))
         (assert (stringContains? modelKeys "|http:n2:40.0:0.0|") (str "an :idleSec on a row that is not a stream sets no idle limit: " modelKeys))
         true))
 

@@ -1083,7 +1083,7 @@ fn checkFirstByteSec props: (Map String rd/SExpr) what: String cur: GatewayParam
               (pair cur (cons (str what ": :firstByteSec must be a positive number") errs))))
           (_ (pair cur (cons (str what ": :firstByteSec must be a positive number") errs)))))))
 
-; (:m :ref NATIVE-TOOLS-DEFAULT :do "a model row's :nativeTools false marks a route that rejects or mishandles native tools: the gateway strips tools and tool_choice from the body it sends there, so the caller's text contract carries the turn; absent means tools pass through")
+; (:m :ref TLE-2-PROVIDER-WAIT :do "reads :idleSec of a provider or model row: a positive number of seconds, else an error naming the row")
 fn checkIdleSec props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
   (match (mapGet props "idleSec")
     ((none) (pair cur errs))

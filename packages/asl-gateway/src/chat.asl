@@ -1971,8 +1971,8 @@ fn raisedFinal cx: Ctx l: Loop a: Attempt timeout: Bool text: String -> ChatStep
                       (tellAll (list (effUsageFallback prov a.alias) (effLog (str "[Gateway Cascade] Model " a.model " error: " text ". Cascading to next...\n")))
                         (fn [] -> ChatStep (loopStep cx (advance l1 l1.body))))
                       (loopStep cx (advance l1 l1.body)))))))]
-    ; (:m :ref TLE-2-PROVIDER-WAIT :do "an attempt cut for silence counts a timeout strike on its own pool, as a 503 counts one: the third in a row closes the pool for the breaker cooldown, so later calls skip it instead of waiting out the deadline again; any answer clears the count")
-    (if (stringEmpty? pool) (rest) (tell (effBreakerEvent (if (stringEmpty? (deadlineOutcome text)) "reset503" "noteTimeout") pool 0) rest)))
+    ; (:m :ref TLE-2-PROVIDER-WAIT :do "an attempt cut for silence counts a timeout strike on its own pool, as a 503 counts one: the third in a row closes the pool for the breaker cooldown, so later calls skip it instead of waiting out the deadline again; any answer clears the count. A chain of one member counts no strike (it resets the count instead): with no second alias a closed pool turns a slow answer into a 503 for the whole cooldown, so that chain fails open and waits out each deadline")
+    (if (stringEmpty? pool) (rest) (tell (effBreakerEvent (if (or (stringEmpty? (deadlineOutcome text)) (<= cx.cascadeLen 1)) "reset503" "noteTimeout") pool 0) rest)))
 
 (schema Projection
   (:f resp j/Json)
