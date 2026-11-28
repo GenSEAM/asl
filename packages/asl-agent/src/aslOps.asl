@@ -602,6 +602,23 @@ fn validIntelSubop? sub: String -> Bool
 fn repairNote fixed: (Option (Pair String String)) -> String
   (match fixed ((some f) (pairSecond f)) ((none) ""))
 
+; (:m :ref FIX-B3 :do "the repair the forms layer itself did (indentation closers, `:repaired ROWS :by :indent` in the txn step) as the agent receipt note, so a write that landed repaired never looks like a verbatim one; empty when the step carries none")
+fn indentRepairNote out: String -> String
+  (match (stringIndexOf out ":repaired ")
+    ((none) "")
+    ((some i)
+      (let [(rest (optionOr (stringSlice out (+ i 10) (stringLength out)) ""))]
+        (match (stringIndexOf rest " :by :indent")
+          ((none) "")
+          ((some j) (str "(:repaired " (optionOr (stringSlice rest 0 j) "") " :by :indent :left ())"))))))
+
+; (:m :ref FIX-B3 :do "the receipt rows for a landed repair: the agent's own closer repair when it ran, else the forms layer's indentation repair read from the txn output")
+fn repairRows usable: Bool fixed: (Option (Pair String String)) out: String -> (List (Pair String RVal))
+  (cond
+    (usable (list (pair "repaired" (rStr (repairNote fixed)))))
+    ((stringEmpty? (indentRepairNote out)) (list))
+    (else (list (pair "repaired" (rStr (indentRepairNote out))))))
+
 fn buildWriteForm filePath: String content: String force: Bool owns: (List String) -> String
   (let [ownsAsn (stringJoin (map (fn [o] (str "\"" (pyStrip o) "\"")) (if (listEmpty? owns) (list "**") owns)) " ")
         forceAsn (if force " :force true" "")]
@@ -973,7 +990,7 @@ fn ! execAslOpMemo! op: (List (Pair String c/KvVal)) owns: (List String) root: S
                 (pair "error" (if (= code 0) (rNone) (rStr err0)))
                 (pair "message" (if (= code 0) (rNone) (rStr refMsg)))
                 (pair "cmd" (rStr (str "asl txn write " filePath))))
-              (if usable (list (pair "repaired" (rStr (repairNote fixed)))) (list)))
+              (repairRows usable fixed out))
             (listAppend
               (match balance ((some b) (list (pair "balance" (rStr b)))) ((none) (list)))
               (listAppend
@@ -1018,14 +1035,16 @@ fn ! execAslOpMemo! op: (List (Pair String c/KvVal)) owns: (List String) root: S
                         errText (aslRunErr res)
                         ref (if (!= code 0) (t/txnRefusal out errText "ERR_REPLACEDEF_FAILED" (some newText)) (pair "" ""))
                         err0 (cond ((= code 0) "") ((stringContains? out "ERR_OWNS") "ERR_OWNS") (else (pairFirst ref)))]
-                    (list (pair "id" (rStr rid)) (pair "op" (rStr "replaceDef")) (pair "file" (rStr filePath)) (pair "symbol" (rStr symbol))
-                      (pair "status" (rStr (if (= code 0) "ok" "rejected")))
-                      (pair "error" (if (= code 0) (rNone) (rStr err0)))
-                      (pair "message" (if (= code 0) (rNone) (rStr (pairSecond ref))))
-                      (pair "replaced" (rPair (optionOr hitA 0) (optionOr hitB 0)))
-                      (pair "cmd" (rStr (str "asl txn write " filePath)))
-                      (pair "exit" (rInt code)) (pair "stdout" (rStr out)) (pair "persisted" (rBool (= code 0)))
-                      (pair "hint" (if (= code 0) (rNone) (rStr "the file is unchanged; :content must be the one whole definition with balanced delimiters, or use edit")))))))))))
+                    (listAppend
+                      (list (pair "id" (rStr rid)) (pair "op" (rStr "replaceDef")) (pair "file" (rStr filePath)) (pair "symbol" (rStr symbol))
+                        (pair "status" (rStr (if (= code 0) "ok" "rejected")))
+                        (pair "error" (if (= code 0) (rNone) (rStr err0)))
+                        (pair "message" (if (= code 0) (rNone) (rStr (pairSecond ref))))
+                        (pair "replaced" (rPair (optionOr hitA 0) (optionOr hitB 0)))
+                        (pair "cmd" (rStr (str "asl txn write " filePath)))
+                        (pair "exit" (rInt code)) (pair "stdout" (rStr out)) (pair "persisted" (rBool (= code 0)))
+                        (pair "hint" (if (= code 0) (rNone) (rStr "the file is unchanged; :content must be the one whole definition with balanced delimiters, or use edit"))))
+                      (repairRows false (none) out)))))))))
       ((= opName "edit")
         (let [filePath (getKvStr op "file")
               old (getKvStr op "old")
@@ -1081,7 +1100,7 @@ fn ! execAslOpMemo! op: (List (Pair String c/KvVal)) owns: (List String) root: S
                   (pair "error" (if (= code 0) (rNone) (rStr err0)))
                   (pair "message" (if (= code 0) (rNone) (rStr finalMsg)))
                   (pair "cmd" (rStr (str "asl txn edit " filePath))))
-                (if usable (list (pair "repaired" (rStr (repairNote fixed)))) (list)))
+                (repairRows usable fixed out))
               (listAppend
                 (match balance ((some b) (list (pair "balance" (rStr b)))) ((none) (list)))
                 (listAppend

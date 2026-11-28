@@ -156,6 +156,12 @@ fn notNone rec: (List (Pair String Val)) k: String -> Bool
 fn fieldStr rec: (List (Pair String Val)) k: String dflt: String -> String
   (match (recGet rec k) ((some v) (pyStr v)) ((none) dflt))
 
+; (:m :ref FIX-B3 :do "a repair a write, edit or replaceDef did, in the receipt as :repaired (ROWS :left ()): the note (:repaired ROWS ...) of aslOps.repairNote or indentRepairNote loses its head and gains the wrapping paren")
+fn repairedText note: String -> String
+  (if (stringStartsWith? note "(:repaired ")
+    (str " :repaired (" (optionOr (stringSlice note 11 (stringLength note)) ""))
+    (str " :repaired " note))
+
 fn fromAsl v: o/RVal -> Val
   (match v
     ((o/rStr s) (vStr s))
@@ -342,7 +348,9 @@ fn formatOpReceipt rec: (List (Pair String Val)) readCap: Int64 -> String
                 (if (notNone rec "arrived") (str " :arrived \"" (escField rec "arrived") "\"") "")
                 (if (notNone rec "hint") (str " :hint \"" (escField rec "hint") "\"") "")
                 (if (truthyField rec "echoed") " :echoed true" "")
-                (if (truthyField rec "rawPlace") " :repaired (:raw adjacent)" "")
+                (if (and (truthyField rec "repaired") (listContains? (list "write" "edit" "replaceDef") op))
+                  (repairedText (fieldStr rec "repaired" ""))
+                  (if (truthyField rec "rawPlace") " :repaired (:raw adjacent)" ""))
                 (if (notNone rec "balance") (str " :balance \"" (escField rec "balance") "\"") "")
                 (if (truthyField rec "nearest") (str " :nearest \"" (escField rec "nearest") "\"") "")
                 (if (truthyField rec "terminal") (str " :terminal (" (quotedList (field "terminal")) ")") "")

@@ -39,6 +39,15 @@ fn ! case! env: ex/ExecEnv root: String repo: String file: String text: String s
               env (r/newProcs) (fn [] "gid") (fn [p] true) (fn [a b n] true) run).rec]
     (pair rec (resultOr (fileReadString path) "<unreadable>")))
 
+; (:m :ref FIX-B3 :do "write of a new file through the same engine as case!: replaceDef and write must agree on one unbalance, both repair it (receipt carries :repaired :by :indent) or both refuse it")
+fn ! writeCase! env: ex/ExecEnv root: String repo: String file: String content: String -> (Pair (List (Pair String ex/Val)) String)
+  (let [path (str root "/" file)
+        reset (ok? (pathRemove path))
+        run (fn [f d] (let [x (o/runAsl repo f d 120 (none) "subprocess")] (t/aslRun (o/runExit x) (o/runStdout x) (o/runStderr x))))
+        rec (ex/execOp! (stepOp "write" (list (pair "file" (c/kvStr file)) (pair "content" (c/kvStr content))))
+              env (r/newProcs) (fn [] "gid") (fn [p] true) (fn [a b n] true) run).rec]
+    (pair rec (resultOr (fileReadString path) "<absent>")))
+
 fn ! runTests -> Bool
   (let [root (rk/freshRecorderRoot! "editBySymbolE2e")
         tmp root
@@ -58,8 +67,10 @@ fn ! runTests -> Bool
         cS (case! env root repo "big.asl" base "strParens" "fn strParens -> String\n  (str \"(( new\" \")\" \"x) y (z\" \")))\")")
         cD (case! env root repo "big.asl" base "dup" "fn dup -> Int64\n  3")
         cN (case! env root repo "big.asl" base "mid4x" "fn mid4x -> Int64\n  0")
-        bad (str base "\n(fn broken (((\n")
-        cB (case! env root repo "bad.asl" bad "alpha" "fn alpha -> Int64\n  (+ 10 20")
+        cB (case! env root repo "big.asl" base "alpha" "fn alpha -> Int64\n  (+ 10 20")
+        cU (case! env root repo "big.asl" base "alpha" "fn alpha -> String\n  (str \"abc)")
+        cWB (writeCase! env root repo "wb.asl" "(module fixture/wb :x [alpha])\n\nfn alpha -> Int64\n  (+ 10 20")
+        cWU (writeCase! env root repo "wu.asl" "(module fixture/wu :x [alpha])\n\nfn alpha -> String\n  (str \"abc)")
         cT (case! env root repo "plain.txt" "just text\nno defs\n" "alpha" "fn alpha -> Int64\n  1")
         shapeText (str base "\nschema Shape\n  (:f a Int64)\n\nfn Shape -> Int64\n  5\n")
         cH (case! env root repo "shape.asl" shapeText "Shape" "fn Shape -> Int64\n  6")
@@ -73,7 +84,12 @@ fn ! runTests -> Bool
       (assert (= (pairSecond cS) (stringReplace base "fn strParens -> String\n  (str \"(( unbalanced\" \")\" \"a) b (c\")" "fn strParens -> String\n  (str \"(( new\" \")\" \"x) y (z\" \")))\")")) (str "a def with parens in strings lands byte-exact, got " (strField (pairFirst cS) "error") " " (strField (pairFirst cS) "message")))
       (assert (and (= (strField (pairFirst cD) "error") "ERR_AMBIGUOUS_SYMBOL") (= (pairSecond cD) base)) (str "a name defined twice is refused and the file is unchanged, got " (strField (pairFirst cD) "error")))
       (assert (and (= (strField (pairFirst cN) "error") "ERR_NO_SYMBOL") (< (stringLength (strField (pairFirst cN) "message")) 400)) (str "an unknown name is refused with a bounded list, got " (strField (pairFirst cN) "error") " " (stringFromInt64 (stringLength (strField (pairFirst cN) "message")))))
-      (assert (and (!= (strField (pairFirst cB) "status") "ok") (= (pairSecond cB) bad)) (str "a body that unbalances the file is refused and the file is unchanged, got " (strField (pairFirst cB) "status")))
+      (assert (and (= (strField (pairFirst cB) "status") "ok") (= (pairSecond cB) (stringReplace base "fn alpha -> Int64\n  (+ 1 2)" "fn alpha -> Int64\n  (+ 10 20)"))) (str "a body missing a closer is repaired from indentation and lands, got " (strField (pairFirst cB) "status") " " (strField (pairFirst cB) "error")))
+      (assert (and (!= (strField (pairFirst cU) "status") "ok") (= (pairSecond cU) base)) (str "a body whose delimiters indentation cannot repair is refused and the file is unchanged, got " (strField (pairFirst cU) "status") " " (strField (pairFirst cU) "error") (stringSlice (stringReplace (pairSecond cU) "
+" "~") 60 400)))
+      (assert (and (stringContains? (strField (pairFirst cB) "repaired") ":by :indent") (stringContains? (strField (pairFirst cB) "repaired") ":left ()")) (str "replaceDef reports the repair it landed, got " (strField (pairFirst cB) "repaired")))
+      (assert (and (= (strField (pairFirst cWB) "status") "ok") (stringContains? (strField (pairFirst cWB) "repaired") ":by :indent") (= (pairSecond cWB) "(module fixture/wb :x [alpha])\n\nfn alpha -> Int64\n  (+ 10 20)")) (str "write of the same unbalance repairs it too and reports it, got " (strField (pairFirst cWB) "status") " " (strField (pairFirst cWB) "repaired") " " (pairSecond cWB)))
+      (assert (and (!= (strField (pairFirst cWU) "status") "ok") (= (pairSecond cWU) "<absent>") (= (strField (pairFirst cU) "repaired") "")) (str "write refuses what replaceDef refuses (the unterminated string) and writes nothing, got " (strField (pairFirst cWU) "status")))
       (assert (!= (strField (pairFirst cT) "status") "ok") (str "a text file has no definitions, got " (strField (pairFirst cT) "error")))
       (assert (= (strField (pairFirst cA) "status") "ok") "the landed receipt is ok")
       (assert (and (= (strField (pairFirst cH) "error") "ERR_AMBIGUOUS_SYMBOL") (= (pairSecond cH) shapeText)) (str "a schema and a fn of one name are two definitions: refused, file unchanged, got " (strField (pairFirst cH) "error")))
