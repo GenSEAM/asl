@@ -135,16 +135,65 @@ fn ! testLateUse libs: rc/Libs dir: String code: String -> Bool
                            (str "the use after free names its site rcVerifySeed.main#" late ": " run.stderr))
                    true))))
 
+fn tablePath stderr: String -> String
+  (match (stringIndexOf stderr ":table \"")
+    ((none) "")
+    ((some at) (let [(rest (optionOr (stringSlice stderr (+ at 8) (stringLength stderr)) ""))]
+                 (optionOr (stringSlice rest 0 (optionOr (stringIndexOf rest "\"") 0)) ""))))
+
+fn footNumber stderr: String key: String -> Int64
+  (match (stringIndexOf stderr "(:rcVerify :leaks ")
+    ((none) -1)
+    ((some at) (let [(foot (optionOr (stringSlice stderr at (stringLength stderr)) ""))]
+                 (match (stringIndexOf foot (str ":" key " "))
+                   ((none) -1)
+                   ((some k) (optionOr (stringToInt64 (optionOr (listHead (stringSplit (optionOr (stringSlice foot (+ k (+ (stringLength key) 2)) (stringLength foot)) "") " ")) "")) -1))))))
+
+fn rankLines stderr: String -> (List String)
+  (filter (fn [(l String)] -> Bool (stringStartsWith? l "(:rcVerify :leakSite :rank ")) (stringLines stderr))
+
+fn cellsOf line: String -> Int64
+  (match (stringIndexOf line ":cells ")
+    ((none) -1)
+    ((some at) (optionOr (stringToInt64 (stringReplace (optionOr (stringSlice line (+ at 7) (stringLength line)) "") ")" "")) -1)))
+
+fn ! tableRows path: String -> (List String)
+  (filter (fn [(l String)] -> Bool (stringStartsWith? l "(:leakSite ")) (stringLines (resultOr (fileReadString path) "")))
+
+; (:m :ref RCVERIFY-HISTOGRAM :do "a seeded leak shows as per-site rows: the record and its name string are two sites of one cell each, both shown, none hidden, and the table file holds the same two rows")
 fn ! testLeak libs: rc/Libs dir: String code: String -> Bool
   (match (verified! libs dir "leak" (noDrop code))
     ((err e) (do (assert false e) false))
-    ((ok vr) (let [(run (pairSecond vr))]
+    ((ok vr) (let [(run (pairSecond vr)) (path (tablePath run.stderr)) (rows (tableRows path))]
                (do (assert (= run.exitCode 70) (str "a leaked cell fails the run with exit 70: " run.exitCode " " run.stderr))
-                   (assert (stringContains? run.stderr "(:rcVerify :leak :type record :refs 1 :op alloc :site \"rcVerifySeed.pointAt#")
-                           (str "the leaked record is listed by type and alloc site: " run.stderr))
+                   (assert (listAny? (fn [(l String)] -> Bool (and (stringContains? l ":site \"rcVerifySeed.pointAt#") (stringContains? l ":op alloc :type record :cells 1)"))) (rankLines run.stderr))
+                           (str "the leaked record is ranked by its alloc site and type: " run.stderr))
                    (assert (stringContains? run.stderr "(:rcVerify :leaks 2 ") (str "the record and its name string are the only leaks: " run.stderr))
+                   (assert (stringContains? run.stderr ":sites 2 :shown 2 :hidden 0 :hiddenCells 0 :hiddenPct 0 :table \"") (str "two sites, both shown: " run.stderr))
+                   (assert (= (listLength rows) 2) (str "the table file " path " holds both sites: " rows))
                    (refute (stringContains? run.stderr "(:rcVerify :ok") (str "a leaking run is not ok: " run.stderr))
+                   (assert (ok? (pathRemove path)) (str "table file removed: " path))
                    true))))
+
+; (:m :ref RCVERIFY-HISTOGRAM :do "every drop in the thirty-site module removed: leaks spread over more than 20 sites, so stderr ranks exactly 20 by non-increasing cells, the footer counts the rest as hidden, and the file lists every site")
+fn ! testHistogram libs: rc/Libs dir: String -> Bool
+  (match (emit! "many")
+    ((err e) (do (assert false e) false))
+    ((ok code) (match (verified! libs dir "noDrops" (stringReplace code "= call tailcc i64 @aslRcDrop(" "= add i64 0, 0 ; ("))
+                 ((err e) (do (assert false e) false))
+                 ((ok vr) (let [(run (pairSecond vr)) (ranks (rankLines run.stderr)) (cells (map cellsOf ranks))
+                                (sites (footNumber run.stderr "sites")) (path (tablePath run.stderr)) (rows (tableRows path))]
+                            (do (assert (= run.exitCode 70) (str "the drop-free build fails with exit 70: " run.exitCode))
+                                (assert (= (listLength ranks) 20) (str "stderr ranks the top 20 sites: " (listLength ranks) " " run.stderr))
+                                (assert (listAll? (fn [(p (Pair Int64 Int64))] -> Bool (>= (pairFirst p) (pairSecond p))) (zip cells (optionOr (listTail cells) (list))))
+                                        (str "ranks run by non-increasing cells: " cells))
+                                (assert (> sites 20) (str "more than 20 leaking sites: " sites))
+                                (assert (= (footNumber run.stderr "hidden") (- sites 20)) (str "hidden counts the sites past the top 20: " run.stderr))
+                                (assert (= (footNumber run.stderr "hiddenCells") (- (footNumber run.stderr "leaks") (fold (fn [(a Int64) (c Int64)] -> Int64 (+ a c)) 0 cells)))
+                                        (str "hidden cells are the leaks outside the shown rows: " run.stderr))
+                                (assert (= (listLength rows) sites) (str "the table file lists every site: " (listLength rows) " of " sites))
+                                (assert (ok? (pathRemove path)) (str "table file removed: " path))
+                                true))))))
 
 ; (:m :ref GCR-RCVERIFY :do "fail loud: a real module whose obj check or free-path header lost the text the pass rewrites is refused with the anchor named, never verified half way")
 fn ! testAnchors code: String -> Bool
@@ -173,6 +222,7 @@ fn ! runTests -> Bool
                                           (assert (testSilentWithout libs dir code) "control without the pass")
                                           (assert (testDoubleDrop libs dir code) "double drop")
                                           (assert (testLateUse libs dir code) "use after free")
-                                          (assert (testLeak libs dir code) "leak listing")))))))
+                                          (assert (testLeak libs dir code) "leak listing")
+                                          (assert (testHistogram libs dir) "leak histogram")))))))
         (assert (clean dir) "work directory removed")
         true))

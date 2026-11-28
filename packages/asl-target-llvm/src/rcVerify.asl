@@ -244,8 +244,6 @@ fn runtimeText fnCount: Int64 globals: (List String) flushTy: String exitTy: Str
     "@aslRcV.qi = internal global i64 0"
     (str "@aslRcV.dir = internal global [" (dirSize) " x ptr] zeroinitializer")
     (cString "aslRcV.faultFmt" "(:rcVerify :fault %s :op %s :site \"%s#%llu\" :freedBy %s :freedAt \"%s#%llu\" :cell %p)\n")
-    (cString "aslRcV.leakFmt" "(:rcVerify :leak :type %s :refs %llu :op %s :site \"%s#%llu\" :cell %p)\n")
-    (cString "aslRcV.leaksFmt" "(:rcVerify :leaks %llu :cells %llu)\n")
     (cString "aslRcV.okFmt" "(:rcVerify :ok :cells %llu)\n")
     (cString "aslRcV.dropKind" "dropBelowZero")
     (cString "aslRcV.useKind" "useAfterFree")
@@ -453,21 +451,12 @@ fn runtimeText fnCount: Int64 globals: (List String) flushTy: String exitTy: Str
     "  br i1 %skip, label %cellNext, label %leak"
     "leak:"
     "  %n5 = add i64 %n2, 1"
-    "  %loud = icmp ule i64 %n5, 64"
-    "  br i1 %loud, label %say, label %cellNext"
-    "say:"
-    "  %tyOk = icmp ult i64 %ty, 8"
-    "  %tyx = select i1 %tyOk, i64 %ty, i64 0"
-    "  %tnp = getelementptr ptr, ptr @aslRcV.types, i64 %tyx"
-    "  %tn = load ptr, ptr %tnp"
-    "  %refs = add i64 %rc, 1"
     "  %at = call i64 @aslRcV.siteAt(ptr %o)"
-    (lines (siteArgs "at"))
-    "  %sd = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @aslRcV.leakFmt, ptr %tn, i64 %refs, ptr %at.op, ptr %at.fn, i64 %at.k, ptr %o)"
+    "  call void @aslRcV.tally(i64 %at, i64 %ty)"
     "  br label %cellNext"
     "cellNext:"
-    "  %n4 = phi i64 [ %n2, %cellBody ], [ %n2, %look ], [ %n5, %leak ], [ %n5, %say ]"
-    "  %c4 = phi i64 [ %c2, %cellBody ], [ %c5, %look ], [ %c5, %leak ], [ %c5, %say ]"
+    "  %n4 = phi i64 [ %n2, %cellBody ], [ %n2, %look ], [ %n5, %leak ]"
+    "  %c4 = phi i64 [ %c2, %cellBody ], [ %c5, %look ], [ %c5, %leak ]"
     "  %i1 = add i64 %i, 1"
     "  br label %cell"
     "cellsDone:"
@@ -489,11 +478,196 @@ fn runtimeText fnCount: Int64 globals: (List String) flushTy: String exitTy: Str
     "  %so = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @aslRcV.okFmt, i64 %cR)"
     "  ret void"
     "leaky:"
-    "  %sl = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @aslRcV.leaksFmt, i64 %nR, i64 %cR)"
+    "  call void @aslRcV.histogram(i64 %nR, i64 %cR)"
     (callLine flushTy "%fl" "@fflush(ptr null)")
     (callLine exitTy "%ex" "@_exit(i32 70)")
     "  unreachable"
     "}"))
+
+fn topSites -> Int64
+  20
+
+; (:m :ref RCVERIFY-HISTOGRAM :do "leaks are tallied per alloc site in an open-addressed table sized at pass time to at least twice the module's site count, so it never fills; the listing rule: the full table goes to TMPDIR/rcVerify.PID.asn, stderr gets the top 20 sites by cells and a footer with shown, total, hidden and the hidden share")
+fn histogramText fnCount: Int64 cap: Int64 decls: (List String) -> String
+  (lines (list
+    "@aslRcV.tab = internal global ptr null"
+    (cString "aslRcV.tmpEnv" "TMPDIR")
+    (cString "aslRcV.tmpDefault" "/tmp")
+    (cString "aslRcV.pathFmt" "%s/rcVerify.%d.asn")
+    (cString "aslRcV.writeMode" "w")
+    (cString "aslRcV.unwritten" "unwritten")
+    (cString "aslRcV.rowFmt" "(:leakSite :site \"%s#%llu\" :op %s :type %s :cells %llu)\n")
+    (cString "aslRcV.topFmt" "(:rcVerify :leakSite :rank %llu :site \"%s#%llu\" :op %s :type %s :cells %llu)\n")
+    (cString "aslRcV.footFmt" "(:rcVerify :leaks %llu :cells %llu :sites %llu :shown %llu :hidden %llu :hiddenCells %llu :hiddenPct %llu :table \"%s\")\n")
+    "define internal void @aslRcV.tally(i64 %site, i64 %ty) {"
+    "entry:"
+    "  %t0 = load ptr, ptr @aslRcV.tab"
+    "  %none = icmp eq ptr %t0, null"
+    "  br i1 %none, label %make, label %probe"
+    "make:"
+    (str "  %tn = call ptr @calloc(i64 " cap ", i64 24)")
+    "  %tz = icmp eq ptr %tn, null"
+    "  br i1 %tz, label %oom, label %made"
+    "oom:"
+    "  call void @llvm.trap()"
+    "  unreachable"
+    "made:"
+    "  store ptr %tn, ptr @aslRcV.tab"
+    "  br label %probe"
+    "probe:"
+    "  %tab = phi ptr [ %t0, %entry ], [ %tn, %made ]"
+    "  %key = add i64 %site, 1"
+    "  %h0 = mul i64 %key, -7046029254386353131"
+    "  %h1 = lshr i64 %h0, 29"
+    "  %h = xor i64 %h0, %h1"
+    (str "  %i0 = and i64 %h, " (- cap 1))
+    "  br label %loop"
+    "loop:"
+    "  %i = phi i64 [ %i0, %probe ], [ %i1, %next ]"
+    "  %off = mul i64 %i, 24"
+    "  %e = getelementptr inbounds i8, ptr %tab, i64 %off"
+    "  %k = load i64, ptr %e"
+    "  %hit = icmp eq i64 %k, %key"
+    "  br i1 %hit, label %bump, label %miss"
+    "miss:"
+    "  %empty = icmp eq i64 %k, 0"
+    "  br i1 %empty, label %claim, label %next"
+    "next:"
+    "  %ia = add i64 %i, 1"
+    (str "  %i1 = and i64 %ia, " (- cap 1))
+    "  br label %loop"
+    "claim:"
+    "  store i64 %key, ptr %e"
+    "  %cp0 = getelementptr inbounds i8, ptr %e, i64 8"
+    "  store i64 1, ptr %cp0"
+    "  %tp0 = getelementptr inbounds i8, ptr %e, i64 16"
+    "  %ty1 = add i64 %ty, 1"
+    "  store i64 %ty1, ptr %tp0"
+    "  ret void"
+    "bump:"
+    "  %cp = getelementptr inbounds i8, ptr %e, i64 8"
+    "  %c = load i64, ptr %cp"
+    "  %c1 = add i64 %c, 1"
+    "  store i64 %c1, ptr %cp"
+    "  ret void"
+    "}"
+    "define internal ptr @aslRcV.typeName(i64 %t1) {"
+    "entry:"
+    "  %t = sub i64 %t1, 1"
+    "  %ok = icmp ult i64 %t, 8"
+    "  %x = select i1 %ok, i64 %t, i64 0"
+    "  %p = getelementptr ptr, ptr @aslRcV.types, i64 %x"
+    "  %n = load ptr, ptr %p"
+    "  ret ptr %n"
+    "}"
+    "define internal void @aslRcV.histogram(i64 %n, i64 %cells) noinline {"
+    "entry:"
+    (str "  %fnCount = add i64 0, " fnCount)
+    "  %path = alloca [512 x i8]"
+    "  %tab = load ptr, ptr @aslRcV.tab"
+    "  %env = call ptr @getenv(ptr @aslRcV.tmpEnv)"
+    "  %noEnv = icmp eq ptr %env, null"
+    "  %dir = select i1 %noEnv, ptr @aslRcV.tmpDefault, ptr %env"
+    (callLine (optionOr (declaredType decls "getpid") "i32") "%pidRaw" "@getpid()")
+    (if (= (optionOr (declaredType decls "getpid") "i32") "i64") "  %pid = trunc i64 %pidRaw to i32" "  %pid = add i32 %pidRaw, 0")
+    (str "  %pw = call " (optionOr (declaredType decls "snprintf") "i32") " (ptr, i64, ptr, ...) @snprintf(ptr %path, i64 512, ptr @aslRcV.pathFmt, ptr %dir, i32 %pid)")
+    "  %fp = call ptr @fopen(ptr %path, ptr @aslRcV.writeMode)"
+    "  %noFile = icmp eq ptr %fp, null"
+    "  %tableName = select i1 %noFile, ptr @aslRcV.unwritten, ptr %path"
+    "  br label %row"
+    "row:"
+    "  %i = phi i64 [ 0, %entry ], [ %i1, %rowNext ]"
+    "  %d = phi i64 [ 0, %entry ], [ %d1, %rowNext ]"
+    (str "  %rowMore = icmp ult i64 %i, " cap)
+    "  br i1 %rowMore, label %rowBody, label %rowsDone"
+    "rowBody:"
+    "  %roff = mul i64 %i, 24"
+    "  %re = getelementptr inbounds i8, ptr %tab, i64 %roff"
+    "  %rk = load i64, ptr %re"
+    "  %rUsed = icmp ne i64 %rk, 0"
+    "  br i1 %rUsed, label %rowUsed, label %rowNext"
+    "rowUsed:"
+    "  %r = sub i64 %rk, 1"
+    (lines (siteArgs "r"))
+    "  %rcp = getelementptr inbounds i8, ptr %re, i64 8"
+    "  %rc = load i64, ptr %rcp"
+    "  %rtp = getelementptr inbounds i8, ptr %re, i64 16"
+    "  %rt = load i64, ptr %rtp"
+    "  %rtn = call ptr @aslRcV.typeName(i64 %rt)"
+    "  %dU = add i64 %d, 1"
+    "  br i1 %noFile, label %rowNext, label %rowWrite"
+    "rowWrite:"
+    (str "  %rw = call " (optionOr (declaredType decls "fprintf") "i32") " (ptr, ptr, ...) @fprintf(ptr %fp, ptr @aslRcV.rowFmt, ptr %r.fn, i64 %r.k, ptr %r.op, ptr %rtn, i64 %rc)")
+    "  br label %rowNext"
+    "rowNext:"
+    "  %d1 = phi i64 [ %d, %rowBody ], [ %dU, %rowUsed ], [ %dU, %rowWrite ]"
+    "  %i1 = add i64 %i, 1"
+    "  br label %row"
+    "rowsDone:"
+    "  br i1 %noFile, label %top, label %close"
+    "close:"
+    (callLine (optionOr (declaredType decls "fclose") "i32") "%fc" "@fclose(ptr %fp)")
+    "  br label %top"
+    "top:"
+    "  %rank = phi i64 [ 0, %rowsDone ], [ 0, %close ], [ %rank1, %said ]"
+    "  %shownCells = phi i64 [ 0, %rowsDone ], [ 0, %close ], [ %sc1, %said ]"
+    (str "  %topMore = icmp ult i64 %rank, " (topSites))
+    "  br i1 %topMore, label %scan, label %foot"
+    "scan:"
+    "  %j = phi i64 [ 0, %top ], [ %j1, %scanNext ]"
+    "  %best = phi i64 [ -1, %top ], [ %best1, %scanNext ]"
+    "  %bestC = phi i64 [ 0, %top ], [ %bestC1, %scanNext ]"
+    (str "  %scanMore = icmp ult i64 %j, " cap)
+    "  br i1 %scanMore, label %scanBody, label %picked"
+    "scanBody:"
+    "  %soff = mul i64 %j, 24"
+    "  %se = getelementptr inbounds i8, ptr %tab, i64 %soff"
+    "  %scp = getelementptr inbounds i8, ptr %se, i64 8"
+    "  %sc = load i64, ptr %scp"
+    "  %better = icmp sgt i64 %sc, %bestC"
+    "  %best1 = select i1 %better, i64 %j, i64 %best"
+    "  %bestC1 = select i1 %better, i64 %sc, i64 %bestC"
+    "  br label %scanNext"
+    "scanNext:"
+    "  %j1 = add i64 %j, 1"
+    "  br label %scan"
+    "picked:"
+    "  %found = icmp sgt i64 %bestC, 0"
+    "  br i1 %found, label %say, label %foot"
+    "say:"
+    "  %boff = mul i64 %best, 24"
+    "  %be = getelementptr inbounds i8, ptr %tab, i64 %boff"
+    "  %bk = load i64, ptr %be"
+    "  %b = sub i64 %bk, 1"
+    (lines (siteArgs "b"))
+    "  %bcp = getelementptr inbounds i8, ptr %be, i64 8"
+    "  %bneg = sub i64 0, %bestC"
+    "  store i64 %bneg, ptr %bcp"
+    "  %btp = getelementptr inbounds i8, ptr %be, i64 16"
+    "  %bt = load i64, ptr %btp"
+    "  %btn = call ptr @aslRcV.typeName(i64 %bt)"
+    "  %rank1 = add i64 %rank, 1"
+    "  %bw = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @aslRcV.topFmt, i64 %rank1, ptr %b.fn, i64 %b.k, ptr %b.op, ptr %btn, i64 %bestC)"
+    "  %sc1 = add i64 %shownCells, %bestC"
+    "  br label %said"
+    "said:"
+    "  br label %top"
+    "foot:"
+    "  %shown = phi i64 [ %rank, %top ], [ %rank, %picked ]"
+    "  %shownC = phi i64 [ %shownCells, %top ], [ %shownCells, %picked ]"
+    "  %hidden = sub i64 %d, %shown"
+    "  %hiddenC = sub i64 %n, %shownC"
+    "  %hc100 = mul i64 %hiddenC, 100"
+    "  %pct = udiv i64 %hc100, %n"
+    "  %fw = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @aslRcV.footFmt, i64 %n, i64 %cells, i64 %d, i64 %shown, i64 %hidden, i64 %hiddenC, i64 %pct, ptr %tableName)"
+    "  ret void"
+    "}"))
+
+fn siteCount text: String -> Int64
+  (- (listLength (stringSplit text ", ptr @aslRcV.site\n")) 1)
+
+fn tableCap sites: Int64 -> Int64
+  (if (> sites 0) (* 2 (tableCap (/ sites 2))) 4)
 
 ; (:m :ref GCR-RCVERIFY :do "an extern the module already declares keeps its declaration and its return type (asl1 declares _exit returning i64); only lines that start with declare count, since a compiler module carries declare texts as string constants")
 fn declaredType decls: (List String) sym: String -> (Option String)
@@ -503,7 +677,8 @@ fn declaredType decls: (List String) sym: String -> (Option String)
 
 fn externs -> (List (Pair String String))
   (list (pair "calloc" "declare ptr @calloc(i64, i64)") (pair "fflush" "declare i32 @fflush(ptr)") (pair "_exit" "declare void @_exit(i32)")
-        (pair "atexit" "declare i32 @atexit(ptr)") (pair "dprintf" "declare i32 @dprintf(i32, ptr, ...)") (pair "llvm.trap" "declare void @llvm.trap()"))
+        (pair "atexit" "declare i32 @atexit(ptr)") (pair "dprintf" "declare i32 @dprintf(i32, ptr, ...)") (pair "llvm.trap" "declare void @llvm.trap()") (pair "getenv" "declare ptr @getenv(ptr)") (pair "getpid" "declare i32 @getpid()")
+        (pair "snprintf" "declare i32 @snprintf(ptr, i64, ptr, ...)") (pair "fopen" "declare ptr @fopen(ptr, ptr)") (pair "fprintf" "declare i32 @fprintf(ptr, ptr, ...)") (pair "fclose" "declare i32 @fclose(ptr)"))
 
 fn declsText text: String decls: (List String) -> String
   (lines (listAppend
@@ -529,4 +704,4 @@ fn verifyText text: String -> (Result String String)
                                        (err "rcVerify: no definition of @aslRc.recycle in the module"))))
                           poisoned)
                  (fn [(t String)] -> (Result String String)
-                   (ok (str t "\n" (tableText "aslRcV.fns" fns) "\n" (runtimeText (listLength fns) (globalNames t) (optionOr (declaredType decls "fflush") "i32") (optionOr (declaredType decls "_exit") "void")) "\n" (declsText t decls) "\n")))))))
+                   (ok (str t "\n" (tableText "aslRcV.fns" fns) "\n" (runtimeText (listLength fns) (globalNames t) (optionOr (declaredType decls "fflush") "i32") (optionOr (declaredType decls "_exit") "void")) "\n" (histogramText (listLength fns) (tableCap (+ (siteCount t) 2)) decls) "\n" (declsText t decls) "\n")))))))

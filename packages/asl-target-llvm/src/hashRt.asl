@@ -599,6 +599,7 @@ fn arityOf name: String -> Int64
 ; (:m :ref INTHASHMAP :do "parameters started owned: the map of every write and of every prelude function that ends in one, the key and value of a pair write, so a unique caller hands its only reference down to the write")
 fn ownedIndices name: String -> (List Int64)
   (cond
+    ((= name (str "prelude." (hashKeyName))) (list 0))
     ((= name "prelude.preludeHashPutEntry") (list 0 3))
     ((= name "prelude.preludeHashPutValue") (list 0 2))
     ((listContains? (list "prelude.hashMapSet" "prelude.hashMapGetOr") name) (list 0 1 2))
@@ -606,7 +607,8 @@ fn ownedIndices name: String -> (List Int64)
     (else (list)))
 
 ; (:m :ref INTHASHMAP :do "hash of a key consistent with =: an Int64 by a Fibonacci multiply (the product rotated by 32, so the slot bits are its high half), a String by FNV-1a 64 over its bytes then the same multiply, a Keyword by its interned name id (the high half of its tag word, which is what = compares) then the same multiply, any other value by the reference body kept under the name preludeHashKey$ref; the result is odd and non-negative, as the reference's is")
-fn hashBody ps: (List Param) ret: String refSym: String -> (List String)
+; (:m :ref NOTRACE-LEAK-SLICEOR :do "ownedIndices starts preludeHashKey's key owned and settling never turns an owned flag back to borrowed, so the fast path drops a String key once its bytes are hashed, as the $ref path consumes it; before, every String key hashed leaked one reference")
+fn hashBody ps: (List Param) ret: String refSym: String keyOwned: Bool -> (List String)
   (let [(k (param ps 0).name)]
     (listAppend
       (list (str "  %kt = extractvalue %Val " k ", 0") "  %tag = and i64 %kt, 4294967295" (str "  %kb = extractvalue %Val " k ", 1")
@@ -623,7 +625,10 @@ fn hashBody ps: (List Param) ret: String refSym: String -> (List String)
             "  %fi = phi i64 [ 0, %string ], [ %fi1, %fnvStep ]"
             "  %fh = phi i64 [ -3750763034362895579, %string ], [ %fh2, %fnvStep ]"
             "  %fmore = icmp ult i64 %fi, %kl"
-            "  br i1 %fmore, label %fnvStep, label %mixed"
+            "  br i1 %fmore, label %fnvStep, label %fnvDone"
+            "fnvDone:"
+            (if keyOwned (str "  %kdrop = call tailcc i64 @aslRcDrop(%Val " k ")") "")
+            "  br label %mixed"
             "fnvStep:"
             "  %fbp = getelementptr inbounds i8, ptr %kx, i64 %fi" "  %fb8 = load i8, ptr %fbp" "  %fb = zext i8 %fb8 to i64"
             "  %fh1 = xor i64 %fh, %fb" "  %fh2 = mul i64 %fh1, 1099511628211"
@@ -632,7 +637,7 @@ fn hashBody ps: (List Param) ret: String refSym: String -> (List String)
             "mix:"
             "  br label %mixed"
             "mixed:"
-            "  %x = phi i64 [ %kb, %mix ], [ %fh, %fnv ], [ %kaux, %keyword ]"
+            "  %x = phi i64 [ %kb, %mix ], [ %fh, %fnvDone ], [ %kaux, %keyword ]"
             "  %m1 = mul i64 %x, -7046029254386353131"
             "  %m2 = lshr i64 %m1, 32" "  %m2b = shl i64 %m1, 32" "  %m3 = or i64 %m2, %m2b"
             "  %m4 = and i64 %m3, 4611686018427387903" "  %h = or i64 %m4, 1")
@@ -657,7 +662,7 @@ fn replaceChunk chunk: String name: String id: Bool -> String
           (let [(refName (str "@prelude$2E" name "$ref("))
                 (refHeader (stringReplace c.header (mangled name) refName))
                 (refSym (beforeFirst refName "("))]
-            (str (defineText header (refBody name ps ret refSym)) "\ndefine " (stringReplace chunk c.header refHeader))))
+            (str (defineText header (refBody name ps ret refSym (listContains? (ownedIndices (str "prelude." name)) 0))) "\ndefine " (stringReplace chunk c.header refHeader))))
           (else (str (defineText header (bodyFor name ps ret id)) c.rest))))))
 
 fn targetOf chunk: String names: (List String) -> (Option String)
@@ -813,8 +818,8 @@ fn getOrFastBody ps: (List Param) ret: String refSym: String -> (List String)
                         (str "  %pmv = call tailcc i64 @aslRcDrop(%Val " m ")")
                         (str "  ret %Val " d))))))))))
 
-fn refBody name: String ps: (List Param) ret: String refSym: String -> (List String)
+fn refBody name: String ps: (List Param) ret: String refSym: String keyOwned: Bool -> (List String)
   (cond
     ((= name "hashMapSet") (setFastBody ps ret refSym))
     ((= name "hashMapGetOr") (getOrFastBody ps ret refSym))
-    (else (hashBody ps ret refSym)))
+    (else (hashBody ps ret refSym keyOwned)))
