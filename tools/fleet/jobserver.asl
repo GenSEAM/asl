@@ -229,7 +229,8 @@ fn ! ensureTicket root: String rank: Int64 owner: Int64 key: String timeoutMs: I
                  now))))
 
 ; (:m :ref JOBSERVER-ABANDONED-TICKET :do "this process cannot poll two keys at once: while it runs a nested call (an onDone pool) an own ticket not refreshed for 1 s is skipped, not removed, so the nested wait is not queued behind its own outer waiter, which regains its place on its next want")
-; (:m :ref MACHINE-JOBSERVER :do "a ticket of a dead owner, past its deadline or without a beat for :ticketStaleMs is pruned; the rest sort by rank, arrival, name")
+; (:m :ref MACHINE-JOBSERVER :do "a ticket of a dead owner or without a beat for :ticketStaleMs is pruned; the rest sort by rank, arrival, name")
+; (:m :ref NODE-DEPLOY-POOL-HANG :do "a ticket past its deadline whose owner lives and beats is skipped, not removed: a peer that removed it made the owner's next want file a fresh ticket with a fresh start, so its wait never expired (node2 2026-11-27, a verify hours past its bound); the owner expires it itself on its next want")
 fn ! liveTickets root: String -> (List (Pair Int64 String))
   (let [(now (monotonicNs))
         (stale (staleNs root))
@@ -244,11 +245,11 @@ fn ! liveTickets root: String -> (List (Pair Int64 String))
                        (owner (optionOr (fieldInt t ":ownerPid ") 0))
                        (deadline (optionOr (fieldInt t ":deadlineNs ") 0))
                        (beat (optionOr (fieldInt t ":beatNs ") start))]
-                   (if (or (not (alive? owner)) (and (> deadline 0) (> now deadline)) (> (- now beat) stale))
-                     (let [(_ (pathRemove path))] acc)
-                     (if (and (= owner me) (> (- now beat) (min stale 1000000000)))
-                       acc
-                       (cons (pair (+ (* rank 100000000000000000) start) f) acc))))))))
+                   (cond
+                     ((or (not (alive? owner)) (> (- now beat) stale)) (let [(_ (pathRemove path))] acc))
+                     ((and (> deadline 0) (> now deadline)) acc)
+                     ((and (= owner me) (> (- now beat) (min stale 1000000000))) acc)
+                     (else (cons (pair (+ (* rank 100000000000000000) start) f) acc))))))))
           (list) (resultOr (dirList (str root "/wait")) (list))))
 
 fn ! head? root: String mine: String start: Int64 rank: Int64 -> Bool
@@ -314,10 +315,16 @@ fn ! wantWith snap: (List Row) dir: String cls: String key: String timeoutMs: In
                    (let [(_ (removeTicket root name))] (Grant :state "ready" :idxs idxs :startNs start)))))))))))))
 
 fn ! acquire dir: String cls: String key: String timeoutMs: Int64 -> Grant
+  (acquireFrom dir cls key timeoutMs (monotonicNs))
+
+; (:m :ref NODE-DEPLOY-POOL-HANG :do "the wait is timed by the caller's own clock from its first want, never only by the ticket's start, which restarts whenever the ticket file is lost; past timeoutMs it drops its ticket and answers expired")
+fn ! acquireFrom dir: String cls: String key: String timeoutMs: Int64 t0: Int64 -> Grant
   (let [(g (want dir cls key timeoutMs))]
-    (if (= g.state "wait")
-      (do (sleepMs (backoffMs g.startNs)) (acquire dir cls key timeoutMs))
-      g))
+    (cond
+      ((!= g.state "wait") g)
+      ((and (> timeoutMs 0) (> (/ (- (monotonicNs) t0) 1000000) timeoutMs))
+       (let [(_ (dropTicket dir cls key))] (Grant :state "expired" :idxs (list) :startNs t0)))
+      (else (do (sleepMs (backoffMs t0)) (acquireFrom dir cls key timeoutMs t0)))))
 
 ; (:m :ref MACHINE-JOBSERVER :do "acquire for the whole life of this process: the token file is marked :kind proc so later calls by this pid, including after an execv, find it as held")
 fn ! acquireProc dir: String cls: String key: String timeoutMs: Int64 -> Grant
