@@ -13,6 +13,11 @@ fn betweenAll text: String b: Bytes open: String close: String from: Int64 acc: 
 fn listedNames line: String -> (List String)
   (betweenAll line (stringToBytes line) "(:name \"" "\"" 0 (list))
 
+; (:m :ref HELP-SYNTAX-TOPIC :do "the empty needle now prints grouped bare names, (:group G :count N :names (a b c)), so the catalog names are read from every :names list")
+fn groupedNames line: String -> (List String)
+  (listFlatMap (fn [(seg String)] -> (List String) (filter (fn [(w String)] -> Bool (not (stringEmpty? w))) (stringSplit seg " ")))
+               (betweenAll line (stringToBytes line) " :names (" ")" 0 (list)))
+
 fn nativeBound? name: String -> Bool
   (or (some? (lo/builtinArity name)) (listContains? (list "parMap" "parFold") name))
 
@@ -60,7 +65,7 @@ fn ! runTests -> Bool
         (fd (helpLine! ctx "fdPoll"))
         (readLine (helpLine! ctx "read-"))
         (missing (filter (fn [(name String)] -> Bool (not (stringContains? (helpLine! ctx name) ":status \"ok\""))) names))
-        (listed (listedNames (helpLine! ctx "")))
+        (listed (groupedNames (helpLine! ctx "")))
         (probeDir (str (optionOr (envGet "TMPDIR") "/tmp/") "aslHelpProbe_" (stringFromInt64 (mod (nowNs) 1000000000))))
         (unboundListed (unbound! root probeDir listed))
         (probeGone (if (fileExists? probeDir) (pathRemove probeDir) (ok ())))

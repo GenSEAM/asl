@@ -542,12 +542,45 @@ fn helpBuiltin! ctx: s/KnowCtx id: Int64 needleRaw: String -> s/KnowOutcome
               (matchBy (if (listEmpty? byName) "doc" "name"))
               (missing (filter (fn [(a String)] -> Bool (stringContains? a needle)) (absentNames text)))
               (missTail (if (listEmpty? missing) "" (str " :unbound (" (stringJoin (map s/quoted missing) " ") ")")))]
+          (if (stringEmpty? needle) (s/okLine (groupedBuiltins id entries))
           (if (not (listEmpty? hits))
             (s/okLine (str (s/stepHead id "help") " :status \"ok\" :builtin " (s/quoted needle) " :match :" matchBy " :count " (stringFromInt64 (listLength hits)) " :of " (stringFromInt64 (listLength entries))
                            " :builtins (" (stringJoin (map builtinRow hits) " ") ")" missTail ")"))
             (s/badLine (str (s/stepHead id "help") " :status \"rejected\" :error-code \":ERR_UNKNOWN_SYMBOL\" :message \"no builtin name contains " (k/escapeAsnVal needle) "\""
                             " :nearest (" (stringJoin (map s/quoted
-                              (sm/getCloseMatches needle (map (fn [(e Builtin)] -> String e.name) entries) 5 0.4)) " ") ")" missTail ")")))))))))
+                              (sm/getCloseMatches needle (map (fn [(e Builtin)] -> String e.name) entries) 5 0.4)) " ") ")" missTail ")"))))))))))
+
+fn upperAt? name: String i: Int64 -> Bool
+  (let [(c (optionOr (stringSlice name i (+ i 1)) ""))]
+    (and (not (stringEmpty? c)) (!= c (stringLower c))))
+
+fn camelEnd name: String i: Int64 -> Int64
+  (cond ((>= i (stringLength name)) -1) ((upperAt? name i) i) (else (camelEnd name (+ i 1))))
+
+; (:m :ref HELP-SYNTAX-TOPIC :do "the group of a builtin is its first camelCase word (stringChars is string, listHead is list); a name with no capital is other")
+fn builtinGroup name: String -> String
+  (let [(e (camelEnd name 1))] (if (< e 0) "other" (optionOr (stringSlice name 0 e) "other")))
+
+; (:m :ref HELP-SYNTAX-TOPIC :do "(:help :builtin \"\") lists every builtin name, one per line, grouped by prefix, so an agent sees the whole vocabulary without the 281 type and doc rows")
+fn groupedBuiltins id: Int64 entries: (List Builtin) -> String
+  (let [(names (map (fn [(e Builtin)] -> String e.name) entries))
+        (byGroup (fold (fn [(m (Map String (List String))) (n String)] -> (Map String (List String)) (mapSet m (builtinGroup n) (listAppend (optionOr (mapGet m (builtinGroup n)) (list)) (list n)))) (mapEmpty) names))
+        (keys (listSort (mapKeys byGroup)))
+        (groups (map (fn [(g String)] -> String
+                       (let [(members (optionOr (mapGet byGroup g) (list)))]
+                         (str "    (:group " (s/quoted g) " :count " (stringFromInt64 (listLength members)) " :names (\n      " (stringJoin members "\n      ") "\n    ))")))
+                     keys))]
+    (str (s/stepHead id "help") " :status \"ok\" :builtin \"\" :count " (stringFromInt64 (listLength names)) " :groups (\n" (stringJoin groups "\n") "\n  ))"))
+
+fn syntaxExampleRel -> String
+  "grammar/examples/syntax.asl"
+
+; (:m :ref HELP-SYNTAX-TOPIC :do "the syntax topic ends with the whole canonical example file, read at call time, so the card shows exactly what syntaxTopicTest checked and ran")
+fn ! topicExample! ctx: s/KnowCtx topic: String -> String
+  (if (!= topic "syntax") ""
+    (match (fileReadString (k/aslPath! ctx.toolRoot (syntaxExampleRel)))
+      ((ok text) (str " :source \"asl/" (syntaxExampleRel) "\" :example " (s/quoted text)))
+      ((err _) "")))
 
 fn helpStep! ctx: s/KnowCtx id: Int64 kw: (Map String String) args: (List String) -> s/KnowOutcome
   (match (loadRegistry! ctx)
@@ -567,7 +600,7 @@ fn helpStep! ctx: s/KnowCtx id: Int64 kw: (Map String String) args: (List String
           ((some? builtin) (helpBuiltin! ctx id (optionOr builtin "")))
           ((not (stringEmpty? topic))
             (match (listHead (filter (fn [(p (Pair String String))] -> Bool (= (pairFirst p) topic)) reg.topics))
-              ((some p) (s/okLine (str (s/stepHead id "help") " :status \"ok\" :topic " (pairSecond p) ")")))
+              ((some p) (s/okLine (str (s/stepHead id "help") " :status \"ok\" :topic " (pairSecond p) (topicExample! ctx topic) ")")))
               ((none) (s/badLine (str (s/stepHead id "help") " :status \"rejected\" :error-code \":ERR_UNKNOWN_TOPIC\" :message \"Unknown topic\"" (nearTail (listSort (map pairFirst reg.topics)) topic true) ")")))))
           (else
             (match (mapGet known op)
