@@ -1,5 +1,5 @@
 (module asl-tools/perfGate
-  :x [main Baseline BenchBase CompileBase GcPolicy MeasureRow
+  :x [main defaultModes fallbackMode Baseline BenchBase CompileBase GcPolicy MeasureRow
       parseForms atomText itemsOf kvGet unquote stripColon textOf quoteStr floatOf intOf
       loadBaselineText loadBaseline renderBaseline
       withinTolerance maxAllowed evaluate findRow
@@ -192,7 +192,7 @@ fn rowOf label: String bad: Bool note: String ratio: (Option Float64) -> Measure
 fn parityRowsFromTop items: (List rd/SExpr) -> (List MeasureRow)
   (let [(asl (textOf (optionOr (listGet items 1) (rd/makeAtom "?"))))
         (c (match (kvGet items ":c") ((some v) (textOf v)) ((none) "?")))
-        (mode (match (kvGet items ":mode") ((some m) (textOf m)) ((none) "tracing")))
+        (mode (match (kvGet items ":mode") ((some m) (textOf m)) ((none) (fallbackMode))))
         (label (str asl "~" c "/" mode "/marginal"))
         (errField (kvGet items ":error"))
         (same (= (atomText (optionOr (kvGet items ":same") (rd/makeAtom ""))) "true"))
@@ -209,14 +209,14 @@ fn rowsFromTop top: rd/SExpr -> (List MeasureRow)
       ((= head ":parity") (parityRowsFromTop (itemsOf top)))
       ((= head ":parityHeadline")
        (let [(items (itemsOf top))
-             (mode (match (kvGet items ":mode") ((some m) (textOf m)) ((none) "tracing")))]
+             (mode (match (kvGet items ":mode") ((some m) (textOf m)) ((none) (fallbackMode))))]
          (list (rowOf (str "parity/" mode "/headline") false "" (floatOf (kvGet items ":medianMarginalRatio"))))))
       (else (benchRowsFromTop top))))
 
 fn benchRowsFromTop top: rd/SExpr -> (List MeasureRow)
   (let [(items (itemsOf top))
         (name (textOf (optionOr (listGet items 1) (rd/makeAtom "?"))))
-        (mode (match (kvGet items ":mode") ((some m) (textOf m)) ((none) "tracing")))
+        (mode (match (kvGet items ":mode") ((some m) (textOf m)) ((none) (fallbackMode))))
         (base (str name "/" mode))
         (errField (kvGet items ":error"))
         (mismatch (and (some? (kvGet items ":same")) (!= (atomText (optionOr (kvGet items ":same") (rd/makeAtom ""))) "true")))
@@ -332,7 +332,7 @@ fn ! hostLine -> String
     (str u "; " cv "; load " load))
 
 fn methodText -> String
-  (str "bench/native/run.asl --mode both: 19 benches, clang -O2 C vs ASL built twice, notrace (bin/asl build, the CLI default) and tracing (tools/nativeTest, rc 0), same argv size; "
+  (str "bench/native/run.asl --mode notrace (the default): 19 benches, clang -O2 C vs ASL built by bin/asl build (rc, no tracing collector), same argv size; tracing rows stay selectable by --modes tracing|both until GCR-DEL-ALL; "
        "gated ratios are ASL/C instructions retired and ASL/C peak RSS (/usr/bin/time -l, deterministic, load-free), never wall time; rows labelled regression guard compare with C of another structure or work and only track the compiler; "
        "--parity adds NAME~C/MODE/marginal rows (per-element instructions at n2 minus n1, ASL over C, same algorithm or idiomatic C, folded rows left out) and parity/MODE/headline (median same-algorithm marginal ratio); "
        "compile = instructions retired by the tree's notrace asl1 compiling FIXED-INPUT-B9C1 (git archive b9c1acb05 asl) asl1.asl to LLVM IR; "
@@ -411,6 +411,11 @@ fn ! checkRun baselinePath: String runs: Int64 names: (List String) modes: Strin
            (println (str "(:perfGate :rows " (+ (listLength benchRows) (listLength compileRows)) " :defects " (listLength defects) ")"))
            (ok (if (listEmpty? defects) 0 1))))))
 
+; (:m :ref GCR-BENCH :do "the gate measures and judges notrace rows by default; a lock or baseline row without :mode is read as notrace")
+fn defaultModes -> String "notrace"
+
+fn fallbackMode -> String "notrace"
+
 fn benchMode name: String -> String
   (optionOr (listGet (stringSplit name "/") 1) "")
 
@@ -422,7 +427,7 @@ fn ! main args: (List String) -> (Result Int64 String)
         (baselinePath (optionOr (optValue args "--baseline") (defaultBaselinePath)))
         (runs (optionOr (stringToInt64 (optionOr (optValue args "--runs") "1")) 1))
         (tolArg (optValue args "--tolerance"))
-        (modes (optionOr (optValue args "--modes") "both"))
+        (modes (optionOr (optValue args "--modes") (defaultModes)))
         (compiler (optValue args "--compiler"))
         (names (positional args (list)))]
     (if record
