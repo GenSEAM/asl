@@ -1,6 +1,6 @@
 (module asl-cli/nativeRefresh
-  :x [refresh! refreshBody! refreshKeyed! lockPath acquire! guard! under? rebuildAllowed? refusalReceipt suspect? staleFail]
-  :i [(asl/packages/asl-cli/src/nativeCli :a nc)])
+  :x [refresh! refreshBody! refreshKeyed! lockPath acquire! guard! failMark under? rebuildAllowed? refusalReceipt suspect? staleFail]
+  :i [(asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/system :a sys)])
 
 ; (:m :ref BIN-ASL-ASL :do "the slow half of bin/asl, moved out of the shell: a native CLI whose deps list names a source that is missing or newer than the head is suspect and never runs before this refresh has taken the shared build lock (lock/pid, created exclusively, dead holders cleared), verified the binary byte for byte or rebuilt it through the builder closure, rewritten the head and checked the sources did not move again; a failure is one ERR_NATIVE_STALE line on stdout and exit 2, progress goes to stderr")
 fn ! mtime path: String -> Int64
@@ -97,7 +97,7 @@ fn ! refreshBody! root: String cache: String cmd: (List String) build: (fn [Stri
   (refreshKeyed! root cache cmd (fn [(r String) (c String)] -> (Pair String String) (pair "" "")) build)
 
 ; (:m :ref CLI-STALE-BY-CONTENT :do "a suspect head is judged by content before any lock: lookup gives (HIT NAME); a hit repoints the head and returns, so a tree whose mtimes moved but whose sources match a built CLI neither builds nor waits; a miss takes lock-NAME, looks again under it (a same-key build that just finished is a hit) and only then verifies the head by mtime or builds")
-fn ! refreshKeyed! root: String cache: String cmd: (List String) lookup: (fn [String String] -> (Pair String String)) build: (fn [String String] -> Int64) -> Int64
+fn ! refreshLocked! root: String cache: String cmd: (List String) lookup: (fn [String String] -> (Pair String String)) build: (fn [String String] -> Int64) -> Int64
   (if (or (nc/kept? root (headDir cache root) (nc/headPath cache root) cmd) (nc/relayPinned? root (headDir cache root) (nc/headPath cache root) cmd))
     (do (eprintln "asl: native CLI pinned: kept for this command") 0)
   (let [found (lookup root cache)]
@@ -133,6 +133,30 @@ fn ! refreshKeyed! root: String cache: String cmd: (List String) lookup: (fn [St
                       ((not (installHead! cache root dir2)) (do (pathRemove lock) (staleFail cache dir2 (str "cannot rewrite " head))))
                       ((suspect? root dir2 head) (do (pathRemove lock) (staleFail cache dir2 "its sources moved again during the rebuild")))
                       (else (do (pathRemove lock) 0))))))))))))))))
+
+; (:m :ref FORMS-PINNED-CLI :do "the failed-rebuild mark of one tree, written by the detached builder when it exits non-zero and removed when it succeeds; a forms argv reads it to say rebuild failed instead of building, and ignores it once a dep of the head moved after it")
+fn failMark cache: String root: String -> String
+  (str cache "/formsFail" (stringReplace root "/" "_"))
+
+fn pinKey dir: String -> String
+  (let [(name (optionOr (listLast (stringSplit dir "/")) ""))
+        (bare (if (stringStartsWith? name "cli-") (optionOr (stringSlice name 4 (stringLength name)) "") name))]
+    (optionOr (stringSlice bare 0 12) bare))
+
+; (:m :ref FORMS-PINNED-CLI :do "a forms-only argv whose head is stale because the toolchain moved is served by that last known-good CLI: one detached rebuild is started (single flight by the build lock, not again while a failed mark is newer than every dep of the head), one stderr row says why, and the exit code 97 tells bin/asl to run the head; a content hit still wins, and every other verb takes refreshLocked! and waits or fails as before")
+fn ! pinFallback! root: String cache: String cmd: (List String) -> Int64
+  (let [(dir (headDir cache root))
+        (mark (failMark cache root))
+        (deps (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (stringLines (resultOr (fileReadString (str dir "/deps")) ""))))
+        (failed (and (fileExists? mark) (not (depSuspect? root (mtime mark) deps 0))))
+        (_ (if failed "" (nc/startBuild! (sys/Context :root root :scriptDir "" :argv0 "" :hostBin "") cache 2 "")))]
+    (do (eprintln (str "(:cli :pinned " (pinKey dir) " :why \"sources mid-edit: " (if failed "rebuild failed" "building") "\" :fresh false)")) 97))
+
+fn ! refreshKeyed! root: String cache: String cmd: (List String) lookup: (fn [String String] -> (Pair String String)) build: (fn [String String] -> Int64) -> Int64
+  (if (and (not (nc/kept? root (headDir cache root) (nc/headPath cache root) cmd))
+        (and (nc/formsFallback? root (headDir cache root) cmd) (stringEmpty? (pairFirst (lookup root cache)))))
+    (pinFallback! root cache cmd)
+    (refreshLocked! root cache cmd lookup build))
 
 fn ! refresh! root: String cache: String cmd: (List String) lookup: (fn [String String] -> (Pair String String)) build: (fn [String String] -> Int64) -> Int64
   (let [(head (nc/headPath cache root))

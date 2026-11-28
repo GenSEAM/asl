@@ -51,11 +51,14 @@ fn ! settled! path: String tries: Int64 -> Bool
 fn served? d: run/Done which: String -> Bool
   (and (= d.exit 0) (stringContains? d.out (str "served " which " ")))
 
+fn pinWhy word: String -> String
+  (if (= word "failed") "rebuild failed" "building")
+
 fn noticed? d: run/Done word: String -> Bool
-  (stringContains? d.out (str "(:cli stale :serving old :rebuilding " word ")"))
+  (stringContains? d.out (str "(:cli :pinned old :why \"sources mid-edit: " (pinWhy word) "\" :fresh false)"))
 
 fn noticedNew? d: run/Done word: String -> Bool
-  (stringContains? d.out (str "(:cli stale :serving new :rebuilding " word ")"))
+  (stringContains? d.out (str "(:cli :pinned new :why \"sources mid-edit: " (pinWhy word) "\" :fresh false)"))
 
 fn readArgs -> (List String)
   (list "(:read :file \"a.asl\" :symbol main)" "(:query :text \"x\" :in \"asl\")" "(:observe :dim status)" "(:tree :path \".\" :depth 1)" "(:help :op read)" "(:tools)"

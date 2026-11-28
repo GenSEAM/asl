@@ -850,7 +850,8 @@ fn ! main args: (List String) -> (Result Int64 String)
       ((and (not (stringEmpty? owner)) (or (<= (optionOr (stringToInt64 owner) 0) 1) (not (nc/alive? (optionOr (stringToInt64 owner) 0))))) (do (releaseLock! cacheDir owner) (ok 1)))
       (else
         (let [(code (buildCode! root cacheDir owner))
-              (_ (releaseLock! cacheDir owner))]
+              (_ (releaseLock! cacheDir owner))
+              (_ (if (= code 0) (pathRemove (nr/failMark cacheDir root)) (fileWrite (nr/failMark cacheDir root) "failed\n")))]
           (do (say! (str "asl: native build pid " pid " exit " (stringFromInt64 code)))
               (ok code))))))
 

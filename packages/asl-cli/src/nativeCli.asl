@@ -1,5 +1,5 @@
 (module asl-cli/nativeCli
-  :x [probeCommand kwPrev? plainArg? readOnly? readHeads toolchainMoved? kept? testPinned? testArgv? testPinOn? cacheDir! headPath toolchainRootPaths rootsText pinned? relayPinned? formsPinned? formsOnly? formsPinOn? underRoot clangFacts! clangCommand! clangFor! clangCandidates clangPick configClang configNative nearestConfigText! clangOnPathIn! fresh? probe? alive? nsId! nsFromLink statRestOf statStartField statPpidField startOf! ancestorsOf! idText! idField lockStaleWhy lockStale! claimLock! dropStale! writeId! verbKind nativeGate! hostEntry! pruneEntries! pruneNativeCache! StoreEntry storeEntry! sweepEntries! sweepEntriesWith! treeBytes! headRoot! sweepNativeCache! entryStamp! treeStamp! leaseEntry! dropLeases! sharedFloorNs storeBytes dropEntry!]
+  :x [probeCommand kwPrev? plainArg? readOnly? readHeads toolchainMoved? kept? testPinned? testArgv? testPinOn? cacheDir! headPath toolchainRootPaths rootsText pinned? relayPinned? formsPinned? formsFallback? startBuild! formsOnly? formsPinOn? underRoot clangFacts! clangCommand! clangFor! clangCandidates clangPick configClang configNative nearestConfigText! clangOnPathIn! fresh? probe? alive? nsId! nsFromLink statRestOf statStartField statPpidField startOf! ancestorsOf! idText! idField lockStaleWhy lockStale! claimLock! dropStale! writeId! verbKind nativeGate! hostEntry! pruneEntries! pruneNativeCache! StoreEntry storeEntry! sweepEntries! sweepEntriesWith! treeBytes! headRoot! sweepNativeCache! entryStamp! treeStamp! leaseEntry! dropLeases! sharedFloorNs storeBytes dropEntry!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/cliClosure :a cc) (asl/packages/asl-remote/src/target :a rt) (asl-tools/fleet/run :a run) (asl-parser/reader :a rd)])
 
 fn ! cacheDir! -> String
@@ -453,6 +453,11 @@ fn ! formsPinned? root: String dir: String cmd: (List String) -> Bool
       (and (sys/executable? (str dir "/bin"))
         (or (readOnly? cmd) (and (formsOnly? cmd) (not (toolchainMoved? root dir)))))))
 
+; (:m :ref FORMS-PINNED-CLI :do "the last known-good CLI may serve a forms-only argv even when the toolchain moved (a compiler-closure source mid-edit): the forms stage and check text and never run the user's code, so a stale head is no stale verdict; refresh (aslNativeBuild) starts one background rebuild, prints one (:cli :pinned ...) stderr row and exits 97, bin/asl runs the head and its gate lets the same argv shapes through; check, test, run and every other verb never take this path")
+fn ! formsFallback? root: String dir: String cmd: (List String) -> Bool
+  (and (formsPinOn? (resultOr (fileReadString (str root "/.asl.config.asn")) ""))
+    (and (sys/executable? (str dir "/bin")) (or (readOnly? cmd) (formsOnly? cmd))))
+
 ; (:m :ref PERF-CLI-REBUILD :do "the one answer the CLI's own stale gate and aslNativeBuild refresh share: a forms-only argv, the relay tool on an unmoved toolchain, or asl test outside the reached files keeps the current CLI")
 fn ! kept? root: String dir: String stampPath: String cmd: (List String) -> Bool
   (or (formsPinned? root dir cmd) (or (pinned? root dir stampPath cmd) (testPinned? root dir stampPath cmd)))
@@ -464,6 +469,7 @@ fn ! nativeGate! ctx: sys/Context args: (List String) -> (Option Int64)
       ((= (verbKind args) "host") (some (hostExec! ctx args (list))))
       ((or (stringEmpty? dir) (fresh? ctx.root dir)) (none))
       ((kept? ctx.root dir (headPath (cacheDir!) ctx.root) args) (none))
+      ((formsFallback? ctx.root dir args) (none))
       ((relayPinned? ctx.root dir (headPath (cacheDir!) ctx.root) args) (do (relayRefresh! ctx) (none)))
       (else (some (awaitStaleRebuild! ctx dir args)))))
 
