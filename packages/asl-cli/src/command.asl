@@ -443,11 +443,13 @@ fn ! test! ctx: sys/Context args: (List String) -> Int64
                           (list)))))
     (let [(split (profileSplit args))
           (files (filter (fn [(a String)] -> Bool (and (!= a "--trace") (!= a "--all"))) (pairSecond split)))
-          (profile (profileEnv! (pairFirst split)))
+          (profileR (profileEnv! (pairFirst split)))
+          (profile (resultOr profileR (list)))
           (all (listContains? args "--all"))
           (tracing (or (listContains? args "--trace") (= (optionOr (envGet "ASL_TRACE") "0") "1")))
           (host ctx.hostBin)]
       (cond
+        ((err? profileR) (do (sys/sayErr! (match profileR ((err e) e) ((ok _) ""))) 2))
         ((and all (not (listEmpty? files))) (do (sys/say! "(:test :status :failed :error ERR_USAGE :message \"asl test --all takes no paths\")") 2))
         ((and (listEmpty? files) (not all)) (do (sys/say! "(:test :status :failed :error ERR_BARE_SWEEP :message \"asl test needs paths or --all; a bare asl test would sweep every suite\")") 2))
         ((not (sys/executable? host)) (do (sys/say! (sys/hostAbsent "test")) 2))
@@ -531,18 +533,19 @@ fn valueAfter tokens: (List String) flag: String -> (Option String)
 fn ! absolute f: String -> String
   (if (stringStartsWith? f "/") f (str (resultOr (realPath ".") ".") "/" f))
 
-fn ! profileEnv! tokens: (List String) -> (List String)
+; (:m :ref FIX-NT :do "an invalid view flag next to --profile is an error naming the flag, never the default page: a profile run that prints a page the user did not ask for reads as a measurement of the request")
+fn ! profileEnv! tokens: (List String) -> (Result (List String) String)
   (let [(cpu (or (listContains? tokens "--profile") (listContains? tokens "--profile-out")))
         (out (match (valueAfter tokens "--profile-out")
                ((none) (str (optionOr (envGet "TMPDIR") "/tmp") "/aslCpuProfile.asn"))
                ((some f) (absolute f))))
-        (view (match (cpv/viewOf tokens)
-                ((ok v) v)
-                ((err e) (do (sys/sayErr! (str "asl: " e "; the profile page uses the defaults")) (cpv/defaultView)))))]
-    (listAppend (if (listContains? tokens (profileFlag)) (list "ASL_ALLOC_PROFILE=1") (list))
-                (if cpu
-                  (cons "ASL_CPU_PROFILE=1" (cons (str "ASL_CPU_PROFILE_OUT=" out) (cpv/viewEnv view)))
-                  (list))))
+        (viewR (cpv/viewOf tokens))]
+    (match viewR
+      ((err e) (err (str "asl: " e)))
+      ((ok view) (ok (listAppend (if (listContains? tokens (profileFlag)) (list "ASL_ALLOC_PROFILE=1") (list))
+                                 (if cpu
+                                   (cons "ASL_CPU_PROFILE=1" (cons (str "ASL_CPU_PROFILE_OUT=" out) (cpv/viewEnv view)))
+                                   (list)))))))
 
 ; (:m :ref PROF-SAMPLE :do "asl profile show F [--page K] [--top N] [--min-pct P] [--min-samples S] [--fn TEXT] [--sort self|total] pages a saved cpu table without a rerun, printing the same page text the profiled run printed")
 fn ! profileCmd! args: (List String) -> Int64
@@ -563,9 +566,10 @@ fn ! runFile! ctx: sys/Context args: (List String) -> Int64
     ((listEmpty? args) (do (sys/say! "usage: asl run FILE [ARGS]   load FILE and call its main; exit 0 iff main returns (ok ...)") 2))
     ((or (= (first args) "--help") (= (first args) "-h")) (do (sys/say! "usage: asl run FILE [ARGS]   load FILE and call its main; exit 0 iff main returns (ok ...)") 0))
     ((not (sys/executable? ctx.hostBin)) (do (sys/say! (sys/hostAbsent "run")) 2))
+    ((err? (profileEnv! (runProfileTokens args))) (do (sys/sayErr! (match (profileEnv! (runProfileTokens args)) ((err e) e) ((ok _) ""))) 2))
     (else
       (let [(argv (runArgv ctx (unprofiled args)))]
-        (sys/execv! argv (listAppend (profileEnv! (runProfileTokens args)) (if (listContains? argv (str ctx.root "/asl/tools/nativeTest.asl")) (list) (preludeEnv)))))))
+        (sys/execv! argv (listAppend (resultOr (profileEnv! (runProfileTokens args)) (list)) (if (listContains? argv (str ctx.root "/asl/tools/nativeTest.asl")) (list) (preludeEnv)))))))
 
 fn ! runArgv ctx: sys/Context args: (List String) -> (List String)
   (let [(file (first args))

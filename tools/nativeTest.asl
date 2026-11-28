@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [evictVerdict! cpuOutFor reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [leakMissing profileModeRows! evictVerdict! cpuOutFor reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -200,9 +200,15 @@ fn runReceipt label: String w: Watched errText: String wallS: Int64 wallFrom: St
 
 ; (:m :ref TEST-RUNNER-SELECT :do "the switches only asl test sets for a run it marks as not a suite pass (--keep-going, --stats); a test binary never inherits them, a runner passes them as overrides")
 fn runnerSwitches -> (List String)
-  (list "ASL_ASSERT_KEEP_GOING" "ASL_NATIVE_TEST_STATS")
+  (list "ASL_ASSERT_KEEP_GOING" "ASL_NATIVE_TEST_STATS" "ASL_ALLOC_PROFILE" "ASL_CPU_PROFILE")
 
 ; (:m :ref TEST-RUNNER-SELECT :do "the one strip both test-binary paths share: asl test FILE (withEnvOverrides!) and the --all/--changed sweep (sweepJob, initProbeJob in asl-cli/native)")
+; (:m :ref FIX-NT :do "the two profile mode switches are read once by this process (rcModeFor!) and never reach a test or run binary, so an asl child that program starts keeps the workspace :native :rc instead of inheriting the mode (no-env-config); a compile worker gets them as explicit rows from profileModeRows!")
+fn profileModeRows! -> (List String)
+  (fold (fn [(acc (List String)) (k String)] -> (List String)
+          (match (envGet k) ((some v) (listAppend acc (list (str k "=" v)))) ((none) acc)))
+        (list) (list "ASL_ALLOC_PROFILE" "ASL_CPU_PROFILE"))
+
 fn withoutRunnerSwitches rows: (List String) -> (List String)
   (filter (fn [(row String)] -> Bool (not (listContains? (runnerSwitches) (optionOr (listHead (stringSplit row "=")) row)))) rows)
 
@@ -1829,7 +1835,7 @@ fn ! spawnUnitWorkers! t0: Int64 cap: Int64 cDir: String fp: String mode: String
     (if (< n 2)
       (WorkerPlan :procs (list) :own (list) :planned (list) :jobs jobs)
       (let [(perWorker (max 1 (/ jobs n)))
-            (env (some (withEnvOverrides! (list (str "ASL_NATIVE_JOBS=" perWorker) "ASL_NATIVE_WORKERS=1" (if (telemetryQuiet?) "ASL_NATIVE_WORKER=quiet" "ASL_NATIVE_WORKER=1")))))
+            (env (some (withEnvOverrides! (listAppend (profileModeRows!) (list (str "ASL_NATIVE_JOBS=" perWorker) "ASL_NATIVE_WORKERS=1" (if (telemetryQuiet?) "ASL_NATIVE_WORKER=quiet" "ASL_NATIVE_WORKER=1"))))))
             (base (listAppend (optionOr argv (list)) (list "--compile-units" cDir fp mode slot wrapper)))
             (meanSize (/ (fold (fn [(a Int64) (u lk/LinkUnit)] -> Int64 (+ a (sourceSize u))) 0 todo) (max 1 (listLength todo))))
             (groups (balancedGroups todo n (if parentBusy 0 (/ (* 3 meanSize) 2))))
@@ -3250,13 +3256,16 @@ fn ! prepareCommand! path: String fp: String -> Int64
       ((some bin) (do (println bin) 0))
       ((none) (do (eprintln (str "nativeTest: " path " does not build natively: " built.reason)) 1))))
 
-; (:m :ref GCR-LEAK-GATE :do "nativeTest leak FILE [ARGS]: builds FILE as one whole-program module in rc mode notraceStats (untraced RC plus the freed/fresh/reused counters), runs it with ASL_RC_STATS=1 and prints one (:leak ...) row from the runtime's own exit report; live = fresh + reused - freed. A file whose source carries the marker (:leak0) is red when live > 0 or when no report came back (never green on a missing number); an unmarked file only reports. The slot is ephemeral and removed, so a stale binary can never answer")
+; (:m :ref GCR-LEAK-GATE :do "nativeTest leak FILE [ARGS]: builds FILE as one whole-program module in rc mode notraceStats (untraced RC plus the freed/fresh/reused counters), runs it with ASL_RC_STATS=1 and prints one (:leak ...) row from the runtime's own exit report; live = fresh + reused - freed. A file whose source carries the marker (:leak0) is red when live grows from n to 2n or when no report came back, and exit 2 when the report lacks a field (never green on a missing number); an unmarked file only reports. The slot is ephemeral and removed, so a stale binary can never answer")
 fn leakField text: String key: String -> Int64
   (match (stringIndexOf text (str ":" key " "))
     ((none) -1)
     ((some at) (let [(rest (optionOr (stringSlice text (+ at (+ (stringLength key) 2)) (stringLength text)) ""))
                      (digits (optionOr (listHead (stringSplit rest " ")) ""))]
                  (optionOr (stringToInt64 (optionOr (listHead (stringSplit digits ")")) digits)) -1))))
+
+fn leakMissing stats: String -> (List String)
+  (filter (fn [(k String)] -> Bool (= (leakField stats k) -1)) (list "fresh" "freed" "reused" "pinned" "stuck"))
 
 fn leakLive stats: String -> Int64
   (- (+ (leakField stats "fresh") (leakField stats "reused")) (leakField stats "freed"))
@@ -3296,6 +3305,8 @@ fn ! leakVerdict! path: String bin: String argv: (List String) marked: Bool -> I
         (bad (if (!= first.exit 0) (some first) (match second ((some r) (if (!= r.exit 0) (some r) (none))) ((none) (none)))))]
     (cond
       ((some? bad) (do (eprintln (str "nativeTest leak: " path " exited non-zero or printed no (:rcStats ...) report: " (match bad ((some r) (firstLines r.err 3)) ((none) "")))) 1))
+      ((not (listEmpty? (listAppend (leakMissing first.stats) (match second ((some r) (leakMissing r.stats)) ((none) (list))))))
+       (do (eprintln (str "nativeTest leak: " path " report lacks field(s) " (stringJoin (listAppend (leakMissing first.stats) (match second ((some r) (leakMissing r.stats)) ((none) (list)))) " "))) 2))
       ((and marked (not (some? second))) (do (eprintln (str "nativeTest leak: " path " is marked (:leak0): give a numeric first argument so live can be compared at n and 2n")) 2))
       (else (match second
               ((some r) (if (> (leakLive r.stats) (leakLive first.stats)) 1 0))

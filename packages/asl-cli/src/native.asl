@@ -1277,8 +1277,11 @@ fn profileArgs verb: String args: (List String) -> (Option (Pair (List String) (
     (else (none)))
 
 ; (:m :ref PROF-SAMPLE :do "--profile cpu and --profile-out F take the same re-exec as --alloc-profile, with their own child env")
+; (:m :ref FIX-NT :do "execv replaces this process with the stripped CLI call, it starts no second process or host, so spawnSafety's child rule has nothing to route; the argv drops the profile flags, so it cannot loop, and a bad view flag stops here with exit 2")
 fn ! profiledExec! ctx: sys/Context verb: String split: (Pair (List String) (List String)) -> Int64
-  (sys/execv! (cons (str ctx.root "/bin/asl") (cons verb (pairSecond split))) (cmd/profileEnv! (pairFirst split)))
+  (match (cmd/profileEnv! (pairFirst split))
+    ((err e) (do (sys/sayErr! e) 2))
+    ((ok env) (sys/execv! (cons (str ctx.root "/bin/asl") (cons verb (pairSecond split))) env)))
 
 fn ! dispatchRaw! ctx: sys/Context verb: String args: (List String) dir: String -> Int64
   (cond
