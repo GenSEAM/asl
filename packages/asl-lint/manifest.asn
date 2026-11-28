@@ -5,5 +5,7 @@
  :aslFirst true
  :modules [
    "asl-lint/core"
+   "asl-lint/perf"
+   "asl-lint/perfMain"
  ]
- :dependencies ["asl-parser"])
+ :dependencies ["asl-parser" "asl-syntax"])

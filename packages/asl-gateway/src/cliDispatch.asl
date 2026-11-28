@@ -476,7 +476,7 @@ fn ! gatewayUsageCli! args: (List String) -> (Result Int64 String)
 ; (:m :ref GW-LEARN-RPM :do "the stored ramped rpm rows after one more ramp step over the configured models; the stored ones unchanged when the config does not parse")
 fn ! gatewayRpmStep configText: String configPath: String learned: (List ln/LearnedRow) ledger: (List ul/CallRow) stored: (List ln/RpmRow) pct: Int64 -> (List ln/RpmRow)
   (match (cfg/gatewayConfigParse! configText configPath "")
-    ((err _) stored)
+    ((err e) (do (sys/sayErr! (str "gateway learn: config not parsed, stored rpm rows unchanged: " e)) stored))
     ((ok t) (ln/rpmPass t.models t.providers learned ledger stored pct)))
 
 ; (:m :ref GW-LIMIT-LEARN :do "gateway learn [--dry] [--ramp]: reads every kept ledger generation, folds the learned peaks into learned.asn (a stored peak is never lowered), takes one ramp step into learnedCaps.asn with --ramp or :learnRamp true, and prints own refusals against provider answers per provider and the stored caps; --dry writes nothing")
@@ -591,7 +591,7 @@ fn ! gatewayHealthCli! args: (List String) -> (Result Int64 String)
         (hoursR (hl/hoursOfArgs args))
         (hours (resultOr hoursR 0))
         (now (/ (nowNs) 1000000))
-        (configured (match (cfg/gatewayConfigParse! configText configPath "") ((ok t) t.modelOrder) ((err _) (list))))]
+        (configured (match (cfg/gatewayConfigParse! configText configPath "") ((ok t) t.modelOrder) ((err e) (do (sys/sayErr! (str "gateway health: config not parsed, no configured models listed: " e)) (list)))))]
     (match (match hoursR ((err e) (err e)) ((ok _) (ul/readRowsSince! path (- now (* hours 3600000)))))
       ((err e) (do (sys/sayErr! (str "gateway health: " e)) (ok 1)))
       ((ok rows)

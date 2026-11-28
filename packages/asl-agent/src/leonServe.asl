@@ -38,7 +38,7 @@ fn ctlStaleError? os: String e: String -> Bool
   (or (= e (ctlRefusedCode os)) (or (= e "io:2") (or (= e "ECONNREFUSED") (= e "ENOENT"))))
 
 fn ! hostOs! -> String
-  (match (platformInfo) ((ok p) p.os) ((err _) ""))
+  (match (platformInfo) ((ok p) p.os) ((err e) (do (eprintln (str "leonServe: platformInfo failed, os unknown: " e)) "")))
 
 ; (:m :ref LEONSERVE-STALE-SOCKET :do "the text of the first group named group of a config text, parens included, empty when absent (quoted parens do not count), so a key of another group with the same name is never read through it")
 fn groupEnd text: String i: Int64 depth: Int64 quoted: Bool -> Int64

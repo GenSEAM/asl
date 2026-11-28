@@ -738,7 +738,7 @@ fn applySubPace cfg: String patch: String -> (Result (Pair String (List String))
                 ((ok d) (foldOps (pairFirst d) (listOr patch ":decisions") opDecision (pairSecond d))))))))))
 
 fn ! machineHost! -> String
-  (match (platformInfo) ((ok p) (if (= p.os "Darwin") "mac" "vps")) ((err _) "vps"))
+  (match (platformInfo) ((ok p) (if (= p.os "Darwin") "mac" "vps")) ((err e) (do (sys/sayErr! (str "modelSync: platformInfo failed, host assumed vps: " e)) "vps")))
 
 fn ! applyRefuse! why: String -> (Result Int64 String)
   (do (sys/sayErr! (str "(:modelsApply :status :refused :why " (q why) " :configWritten false)")) (ok 1))

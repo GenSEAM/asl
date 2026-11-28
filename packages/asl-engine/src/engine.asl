@@ -211,7 +211,7 @@ fn cmdPing! rootDir: String scopeOpt: String -> String
       (w/formatPongOffline cfg.scope)))
 fn cmdStart! rootDir: String scopeOpt: String foreground: Bool force: Bool -> (Result EngineRuntime String)
   (let [(cfg (resolveScope! rootDir scopeOpt))
-        (isDarwin (match (platformInfo) ((ok p) (= p.os "Darwin")) ((err _) true)))
+        (isDarwin (match (platformInfo) ((ok p) (= p.os "Darwin")) ((err e) (do (eprintln (str "engine: platformInfo failed, assuming Darwin: " e)) true))))
         (pathCheck (checkSocketPath cfg.socketPath isDarwin))]
     (match pathCheck
       ((err e)

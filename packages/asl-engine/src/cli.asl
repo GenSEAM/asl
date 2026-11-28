@@ -142,7 +142,7 @@ fn setEnvRow rows: (List String) key: String val: String -> (List String)
   (cons (str key "=" val) (filter (fn [(r String)] -> Bool (not (stringStartsWith? r (str key "=")))) rows))
 
 fn isDarwin! -> Bool
-  (match (platformInfo) ((ok p) (= p.os "Darwin")) ((err _) true))
+  (match (platformInfo) ((ok p) (= p.os "Darwin")) ((err e) (do (eprintln (str "engine: platformInfo failed, assuming Darwin: " e)) true)))
 
 fn ! spawnDaemon! cfg: eng/EngineConfig build: bld/EngineBuild root: String -> (Result Int64 String)
   (let [(env (setEnvRow (setEnvRow (envList) "ASL_ENGINE_ENTRY" build.entry) "ASL_HOST" build.host))

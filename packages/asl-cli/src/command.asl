@@ -204,6 +204,12 @@ fn ! mesh! ctx: sys/Context args: (List String) -> Int64
       (sys/execv! (cons selfBin (cons "run" (cons entry args))) (list (str "ROOT_DIR=" ctx.root)))
       (do (sys/sayErr! "Error: the mesh tool entry was not found") 1)))
 
+fn ! toolRun! ctx: sys/Context entryRel: String args: (List String) -> Int64
+  (let [(entry (str ctx.root entryRel))]
+    (if (sys/isFile? entry)
+      (sys/execv! (cons (str ctx.root "/bin/asl") (cons "run" (cons entry args))) (list))
+      (do (sys/sayErr! (str "Error: the tool entry " entryRel " was not found")) 1)))
+
 fn ! train! ctx: sys/Context args: (List String) -> Int64
   (let [(entry (str ctx.root "/tools/fleet/train.asl"))]
     (if (sys/isFile? entry)
@@ -574,7 +580,8 @@ fn ! dispatch! ctx: sys/Context cmd: String args: (List String) -> Int64
     ((= cmd "repair") (repairC/runRepairCommand! args))
     ((= cmd "build") (build/buildCommand! ctx args))
     ((= cmd "parse") (parse! ctx args))
-    ((= cmd "lint") (retired! "lint" "asl check FILE runs balance and asl-host check"))
+    ((= cmd "lint") (if (or (listContains? args "--perf") (listContains? args "--loud")) (toolRun! ctx "/asl/packages/asl-lint/src/perfMain.asl" args) (retired! "lint" "asl check FILE runs balance and asl-host check")))
+    ((= cmd "perf") (toolRun! ctx "/asl/tools/fleet/perf.asl" args))
     ((= cmd "gate") (retired! "gate" "asl audit gates runs the gate suites"))
     ((= cmd "mem") (retired! "mem" "asl '(:observe :dim memory)' reports the ledgers"))
     ((= cmd "tool") (retired! "tool" "asl '(:tools)' lists the operations"))

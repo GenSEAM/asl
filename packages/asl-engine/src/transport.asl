@@ -51,7 +51,7 @@ fn errnoName darwin: Bool n: Int64 -> String
 
 fn socketErrorText! code: String -> String
   (let [(n (if (stringStartsWith? code "io:") (optionOr (stringToInt64 (optionOr (stringSlice code 3 (stringLength code)) "")) -1) -1))
-        (darwin (match (platformInfo) ((ok p) (= p.os "Darwin")) ((err _) false)))
+        (darwin (match (platformInfo) ((ok p) (= p.os "Darwin")) ((err e) (do (eprintln (str "transport: platformInfo failed, errno names assume linux: " e)) false))))
         (name (if (< n 0) "" (errnoName darwin n)))]
     (if (stringEmpty? name) code (str "[Errno " (stringFromInt64 n) "] " name)))
 

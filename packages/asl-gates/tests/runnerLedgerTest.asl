@@ -234,8 +234,38 @@ fn testReconcileCheckOrder! -> Bool
               "result checks in result order, then ledger checks in ledger order")
       true))
 
+fn testLedgerFromMalformed -> Bool
+  (let [(good "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest \"\" :since \"s1\")\n")
+        (bad "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest\n")]
+    (do
+      (assert (ok? (rl/ledgerFrom good)) "a well-formed row loads")
+      (assert (= (listLength (rl/malformedRows good)) 0) "a well-formed row is not malformed")
+      (assert (err? (rl/ledgerFrom bad)) "a corrupt suite row is an error, not a dropped row")
+      (assert (= (listLength (rl/malformedRows bad)) 1) "the corrupt row is named")
+      (assert (ok? (rl/ledgerFrom "(:knownRed :v 1)\n  ; note\n")) "non-suite lines stay ignored")
+      true))
+
+; (:m :ref PERF-REPORT-FIX :do "ledgerAt over a root whose knownRed file holds a corrupt suite row is ERR_LEDGER_MALFORMED, so the load path (not only ledgerFrom) is gated")
+fn ! testLedgerAtMalformed! -> Bool
+  (match (sr/makeTempDir! "ledgerAtFx")
+    ((err e) (do (assert false (str "temp dir: " e)) false))
+    ((ok root)
+      (let [(_ (dirCreate (str root "/.asl/mem")))
+            (path (str root "/.asl/mem/knownRed.asn"))
+            (_ (fileWrite path "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest\n"))
+            (bad (rl/ledgerAt root (none)))
+            (_ (fileWrite path "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest \"\" :since \"s1\")\n"))
+            (good (rl/ledgerAt root (none)))
+            (_ (pathRemove root))]
+        (do
+          (assert (match bad ((err e) (stringContains? e "ERR_LEDGER_MALFORMED")) ((ok _) false)) "ledgerAt names a corrupt row ERR_LEDGER_MALFORMED")
+          (assert (match good ((ok l) (= (listLength l) 1)) ((err _) false)) "ledgerAt loads a well-formed file")
+          true))))
+
 fn ! runTests -> Bool
   (do
+    (assert (testLedgerAtMalformed!) "ledgerAt gated on a malformed file")
+    (assert (testLedgerFromMalformed) "corrupt ledger rows are named")
     (assert (testParseLedgerEmpty) "parseLedger empty")
     (assert (testParseLedgerValid) "parseLedger valid")
     (assert (testParseLedgerIgnoresNonSuites) "parseLedger ignores non-suites")

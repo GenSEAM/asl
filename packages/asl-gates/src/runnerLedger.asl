@@ -1,5 +1,5 @@
 (module asl-gates/runnerLedger
-  :x [parseLedger ledgerAt delta reconcile! receipt makeLedgerEntry makeReconcileCheck makeReconcileResult LedgerEntry ReconcileCheck ReconcileResult]
+  :x [parseLedger ledgerFrom malformedRows ledgerAt delta reconcile! receipt makeLedgerEntry makeReconcileCheck makeReconcileResult LedgerEntry ReconcileCheck ReconcileResult]
   :i [(asl-gates/suiteRunner :a sr)])
 
 (schema LedgerEntry
@@ -71,17 +71,27 @@ fn parseLedger text: String -> (List LedgerEntry)
           (list)
           lines))
 
+; (:m :ref LOUD-FIX-1 :do "a trimmed row that starts with (:suite but does not parse is a corrupt known-red row, named instead of dropped, so a damaged ledger cannot silently shrink")
+fn malformedRows text: String -> (List String)
+  (filter (fn [(l String)] -> Bool (and (stringStartsWith? l "(:suite ") (not (some? (parseLedgerLine l)))))
+          (map stringTrim (stringLines text)))
+
+fn ledgerFrom text: String -> (Result (List LedgerEntry) String)
+  (match (listHead (malformedRows text))
+    ((some bad) (err (str "ERR_LEDGER_MALFORMED: known-red row does not parse: " bad)))
+    ((none) (ok (parseLedger text))))
+
 fn ! ledgerAt root: String rev: (Option String) -> (Result (List LedgerEntry) String)
   (match rev
     ((none)
      (let [(path (str root "/.asl/mem/knownRed.asn"))]
        (if (not (sr/isFile! path))
          (ok (list))
-         (resultMap (fileReadString path) parseLedger))))
+         (match (fileReadString path) ((err e) (err e)) ((ok t) (ledgerFrom t))))))
     ((some r)
      (match (sr/gitRun! root (list "show" (str r ":.asl/mem/knownRed.asn")))
        ((err e) (err e))
-       ((ok d) (ok (if (= d.code 0) (parseLedger d.out) (list)))))))
+       ((ok d) (if (= d.code 0) (ledgerFrom d.out) (ok (list)))))))
 
 fn entryKey e: LedgerEntry -> String
   (str e.suite "|" e.cause "|" e.digest)
