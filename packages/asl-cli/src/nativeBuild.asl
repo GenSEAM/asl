@@ -1,5 +1,5 @@
 (module asl-cli/nativeBuild
-  :x [Build setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
+  :x [Build setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? envFailure? claimSlot! dropSlots! replayText ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/nativeRefresh :a nr) (asl/prelude/native/sha256 :a sh) (asl/packages/asl-cli/src/objStore :a os) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/irSplit :a ir) (asl-parser/ast :a a) (asl-parser/reader :a rd) (asl-checker/resolve :a r) (asl-tools/fleet/jobserver :a js)])
 
 (schema Build
@@ -73,9 +73,16 @@ fn lastLines text: String -> String
     (stringJoin (listDrop lines (max 0 (- (listLength lines) 20))) "\n"))
 
 ; (:m :ref NATIVECLI-STICKY-FAIL-20261018 :do "owner-gone/deadline (child!, compileParts!'s own ad hoc message) and timeout/runaway/spawnFailed (run/Done.verdict, via failure) are transient infrastructure causes, never a compiler diagnostic; only an 'exited N' message (failure's d.verdict = exit branch) reflects the compiler itself running and rejecting the input, which is the one case safe to cache and replay under the input digest. transientFailure? names every other message shape this module ever produces, by the fixed substrings failure/compileParts! always write for a non-exit verdict, so compile!'s .failed marker is written only for a deterministic failure")
+; (:m :ref NATIVE-FAILMEMO-IO :do "a build environment failure is never a diagnostic of the sources: ERR_IO, a tmp file or dir that vanished (ld cannot open output, clang no such file), a full or read-only disk, permissions. 2026-11-28 node2: such texts were memoized under the asl1 key and replayed as ERR_NATIVE_STALE to every later build. A source diagnostic that merely mentions a missing file is retried too, which costs one build and never blocks")
+fn envFailure? why: String -> Bool
+  (let [(low (stringLower why))]
+    (listAny? (fn [(p String)] -> Bool (stringContains? low p))
+      (list "err_io" "cannot open output" "no such file or directory" "cannot write " "cannot create " "cannot read " "no space left" "permission denied" "read-only file system")))
+
 fn transientFailure? why: String -> Bool
-  (or (or (stringContains? why " was killed: ") (stringContains? why " did not run: "))
-      (or (stringContains? why " exited -9: ") (stringContains? why " exited -15: ")))
+  (or (or (or (stringContains? why " was killed: ") (stringContains? why " did not run: "))
+          (or (stringContains? why " exited -9: ") (stringContains? why " exited -15: ")))
+      (envFailure? why))
 
 fn failure what: String d: run/Done -> String
   (if (= d.verdict "exit")
@@ -131,6 +138,29 @@ fn ! adopt! b: Build dir: String needs: (List String) -> Bool
                 (say! (str "(:adopt :entry " name " :from upstream)"))
                 (do (child! b (list "/bin/rm" "-rf" part)) false))))))
 
+; (:m :ref NATIVE-FAILMEMO-IO :do "a build's tmp slot is claimed atomically: cache/tmp.PID.N is made, then a claim file inside it is created exclusively, and a slot already claimed (an earlier build of this pid, a reused pid in another namespace) moves to the next N, so two builds never share a tmp dir")
+fn ! claimSlotFrom! cache: String pid: String n: Int64 -> (Result String String)
+  (if (> n 4096)
+    (err (str "no free build slot under " cache))
+    (let [(dir (str cache "/tmp." pid "." (stringFromInt64 n)))]
+      (match (dirCreate dir)
+        ((err e) (err (str "cannot create " dir ": " e)))
+        ((ok _) (match (fileCreateExclusive (str dir "/claim") (str pid "\n"))
+                  ((ok _) (ok dir))
+                  ((err _) (claimSlotFrom! cache pid (+ n 1))))))))
+
+fn ! claimSlot! cache: String -> (Result String String)
+  (claimSlotFrom! cache (stringFromInt64 (procSelf)) 0)
+
+fn ! dropSlots! cache: String -> Int64
+  (let [(self (procSelf))]
+    (listLength (filter (fn [(n String)] -> Bool (and (= (nc/slotPid n) self) (ok? (pathRemove (str cache "/" n))))) (resultOr (dirList cache) (list)))))
+
+; (:m :ref NATIVE-FAILMEMO-IO :do "a replayed failure marker says so: its key, the unix second it was written, the original text and the command that clears it")
+fn ! replayText entry: String key: String marker: String text: String -> String
+  (let [(secs (match (fileStat marker) ((ok st) (/ st.mtimeNs 1000000000)) ((err _) 0)))]
+    (str "(:replay :entry " entry " :key " key " :writtenUnix " (stringFromInt64 secs) " :clear \"rm " marker "\") an earlier build of " entry " with key " key " failed: " text))
+
 fn ! setup! root: String cacheDir: String owner: String -> (Result (Pair Build String) String)
   (let [(lib (str root "/asl/host/out/libaslrt.a"))
         (buckets (bucketsFor! root))
@@ -152,9 +182,9 @@ fn ! setup! root: String cacheDir: String owner: String -> (Result (Pair Build S
                   ((ok version)
                     (match (shaOf lib)
                       ((err e) (err e))
-                        ((ok libSha) (match (dirCreate start.tmp)
-                        ((err e) (err (str "cannot create " start.tmp ": " e)))
-                        ((ok _) (ok (pair (with (with start :base (sh/bytesSha256 (stringToBytes (str row "\n" libSha "\n" version)))) :clangVersion version) row))))))))))))))))))
+                        ((ok libSha) (match (claimSlot! cacheDir)
+                        ((err e) (err e))
+                        ((ok slot) (ok (pair (with (with (with start :tmp slot) :base (sh/bytesSha256 (stringToBytes (str row "\n" libSha "\n" version)))) :clangVersion version) row))))))))))))))))))
 
 fn ! writeParts! ll: String parts: (List (Pair Int64 String)) -> (Result (List String) String)
   (match (listHead parts)
@@ -747,7 +777,7 @@ fn ! stage! b: Build name: String compiler: String tag: String entry: String ext
                        (cleared (if stuckTransient (pathRemove marker) (ok ())))]
                   (cond
                     ((sys/executable? (str dir "/bin")) (ok dir))
-                    ((and markerPresent (not stuckTransient)) (err (str "an earlier build of " entry " with key " key " failed: " markerText)))
+                    ((and markerPresent (not stuckTransient)) (err (replayText entry key marker markerText)))
                     (else (do (say! (str "asl: native build: " entry " with " (sys/baseName (sys/parentOf compiler))))
                               (compile! b name compiler (str tag "+notrace") entry dir deps key))))))))
 
@@ -826,7 +856,7 @@ fn ! buildCode! root: String cacheDir: String owner: String -> Int64
                                                      (say! (str "asl: native build swept " (stringFromInt64 (sweepObjects! cacheDir (storeCapFor! root) (storeMinAgeNs! root))) " objects"))) true)
                                0))
                 ((err e) (do (say! (str "asl: native build failed: " e)) 1))))
-        (_ (pathRemove (str cacheDir "/tmp." pid)))
+        (_ (dropSlots! cacheDir))
         (_ (nc/dropLeases! cacheDir))]
     code)
 
@@ -1032,7 +1062,7 @@ fn tmpOwner name: String -> Int64
 fn ! othersBuilding? cache: String self: Int64 -> Bool
   (or (listAny? (fn [(n String)] -> Bool (let [(pid (optionOr (stringToInt64 (optionOr (listLast (stringSplit n "@")) "")) 0))] (and (!= pid self) (nc/alive? pid))))
                 (resultOr (dirList (str cache "/leases")) (list)))
-      (listAny? (fn [(n String)] -> Bool (let [(pid (if (stringStartsWith? n "tmp.") (optionOr (stringToInt64 (optionOr (stringSlice n 4 (stringLength n)) "")) 0) 0))] (and (!= pid self) (nc/alive? pid))))
+      (listAny? (fn [(n String)] -> Bool (let [(pid (nc/slotPid n))] (and (!= pid self) (nc/alive? pid))))
                 (resultOr (dirList cache) (list))))
 
 fn metaKey name: String -> String
