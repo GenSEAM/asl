@@ -18,7 +18,7 @@ fn want -> String
 
 ; (:m :ref PERCEUS-DROPSPEC :do "cells the fixture holds at exit under notraceStats (fresh + reused - freed): globals and interned strings, measured with the pass off and on")
 fn heldAtExit -> Int64
-  4
+  2
 
 fn rowOf rows: (List lens/CostRow) name: String -> (Option lens/CostRow)
   (listHead (filter (fn [(c lens/CostRow)] -> Bool (= c.name name)) rows))
@@ -101,7 +101,7 @@ fn ! testStats libs: rc/Libs dir: String -> Bool
             (assert (= (rc/statOf son "stuck") 0) (str "stuck 0: " son))
             (assert (> (rc/statOf son "freed") 3000) (str "the loop frees its cells: " son))
             (assert (= (held son) (held sbase)) (str "held at exit equals the pass-off build's: " (held son) " vs " (held sbase)))
-            (assert (= (held son) (heldAtExit)) (str "held at exit pinned: " (held son) " in " son))
+            (assert (= (held son) (heldAtExit)) (str "held at exit pinned at 2 (4 before print/println/eprintln released their rendered text, LOOP-RSS-GROWTH f9833f098 and RC-FORMAT-LEAK 7533432be): " (held son) " in " son))
             true))))))
 
 fn ! testAsan libs: rc/Libs dir: String -> Bool

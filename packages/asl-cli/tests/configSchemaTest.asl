@@ -18,7 +18,7 @@ fn validText -> String
     ";; a comment line outside any form"
     "(:aslConfig :workspace \"w\" :build (:anything 1 :goes (2 3))"
     "  ; another comment"
-    "  :native (:parts 8 :level :dev :rc :notrace :clang \"/usr/bin/clang\" :llc \"/usr/bin/llc\" :opt \"/usr/bin/opt\" :wasmLd \"/usr/bin/wasm-ld\" :llvmNm \"/usr/bin/llvm-nm\" :node \"/usr/bin/node\" :storeCap 2G :storeMinAge 60m :storeHardCap 8G :storeHardMinAge 10m :sweep false :claimWaitS 900 :lockGraceS 10 :buildPool \"/tmp/pool\" :buildTokens 2)"
+    "  :native (:parts 8 :level :dev :rc :notrace :clang \"/usr/bin/clang\" :llc \"/usr/bin/llc\" :opt \"/usr/bin/opt\" :wasmLd \"/usr/bin/wasm-ld\" :llvmNm \"/usr/bin/llvm-nm\" :node \"/usr/bin/node\" :storeCap 2G :storeMinAge 60m :storeHardCap 8G :storeHardMinAge 10m :sweep false :claimWaitS 900 :lockGraceS 10 :buildPool \"/tmp/pool\" :buildTokens 2 :cacheCapNativeCli 4G :cacheCapHosts 3G :cacheCapAsl1 2G)"
     "  :fleet (:drainBytes 1048576 :drainMs 300)"
     "  :nativeCli (:buildWaitS 3600 :coldStallS 300 :formsPin true :relayPin true :relayPaths [\"tools/remote\" \"asl/tools/fleet\"])"
     "  :deploy (:warmS 900 :warmNice 10 :warmEntries [\"asl/packages/asl-agent/src/leonServe.asl\"])"

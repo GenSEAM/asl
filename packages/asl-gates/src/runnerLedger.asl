@@ -38,6 +38,14 @@ fn parseField rest: String prefix: String -> (Option (Pair String String))
               (remainder (optionOr (stringSlice afterPref quoteIdx (stringLength afterPref)) ""))]
           (some (pair val remainder))))))
 
+; (:m :ref LOUD-FIX-1 :do "after the :since value the row closes at once or carries more keyed fields (:row RC-STRFRONTS-LIVE) up to its closing paren; a row cut off or unbalanced after the value stays malformed")
+fn extraKeysClose? rest: String -> Bool
+  (let [(tail (optionOr (stringSlice rest 1 (stringLength rest)) ""))]
+    (or (stringStartsWith? tail ")")
+        (and (stringStartsWith? tail " :")
+             (and (stringEndsWith? tail ")")
+                  (= (+ (listLength (stringSplit tail "(")) 1) (listLength (stringSplit tail ")")))))))
+
 fn parseLedgerLine line: String -> (Option LedgerEntry)
   (let [(trimmed (stringTrim line))]
     (match (parseField trimmed "(:suite \"")
@@ -58,7 +66,7 @@ fn parseLedgerLine line: String -> (Option LedgerEntry)
                      (match (parseField (pairSecond p3) "\" :since \"")
                        ((none) (none))
                        ((some p4)
-                        (if (stringStartsWith? (pairSecond p4) "\")")
+                        (if (extraKeysClose? (pairSecond p4))
                           (some (LedgerEntry :suite suite :cause cause :digest (pairFirst p3) :since (pairFirst p4)))
                           (none)))))))))))))))
 

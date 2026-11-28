@@ -20,7 +20,7 @@ fn moved p: Point -> Point
   (Point :x (+ p.x 1) :y p.y :name p.name)
 
 fn tally xs: (List Int64) -> (Map String Int64)
-  (fold (fn [(m (Map String Int64)) (x Int64)] -> (Map String Int64) (let [(k (str "k" (stringFromInt64 (% x 7))))] (mapSet m k (+ (optionOr (mapGet m k) 0) 1)))) (mapEmpty) xs)
+  (fold (fn [(m (Map String Int64)) (x Int64)] -> (Map String Int64) (let [(k (str "k" (stringFromInt64 (mod x 7))))] (mapSet m k (+ (optionOr (mapGet m k) 0) 1)))) (mapEmpty) xs)
 
 ; (:m :ref GCR-RCVERIFY :do "a clean program for the verify build: lists, records rebuilt in place, closures, strings and a map, checked by value so the verdict is the exit code; println is avoided since its formatted text is never dropped (asl_rt_format_write borrows it)")
 fn ! main args: (List String) -> (Result Int64 String)

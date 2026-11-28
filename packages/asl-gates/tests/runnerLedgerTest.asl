@@ -236,12 +236,21 @@ fn testReconcileCheckOrder! -> Bool
 
 fn testLedgerFromMalformed -> Bool
   (let [(good "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest \"\" :since \"s1\")\n")
-        (bad "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest\n")]
+        (bad "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest\n")
+        (extra "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest \"\" :since \"s1\" :row RC-X)\n")
+        (cut "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest \"\" :since \"s1\" :row RC-X\n")
+        (open "(:suite \"aTest.asl\" :cause \"OK\" :failedAssertDigest \"\" :since \"s1\" :row (RC-X)\n")]
     (do
       (assert (ok? (rl/ledgerFrom good)) "a well-formed row loads")
       (assert (= (listLength (rl/malformedRows good)) 0) "a well-formed row is not malformed")
       (assert (err? (rl/ledgerFrom bad)) "a corrupt suite row is an error, not a dropped row")
       (assert (= (listLength (rl/malformedRows bad)) 1) "the corrupt row is named")
+      (assert (ok? (rl/ledgerFrom extra)) "a row with an extra keyed field after :since parses")
+      (assert (= (map (fn [(e rl/LedgerEntry)] -> String e.since) (rl/parseLedger extra)) (list "s1")) "the extra key does not change the parsed fields")
+      (assert (= (listLength (rl/malformedRows extra)) 0) "an extra keyed field is not malformed")
+      (assert (err? (rl/ledgerFrom cut)) "an extra key with its closing paren missing is malformed")
+      (assert (stringContains? (optionOr (listHead (rl/malformedRows cut)) "") ":row RC-X") "the cut row is named by its line")
+      (assert (err? (rl/ledgerFrom open)) "an extra key with an unbalanced paren is malformed")
       (assert (ok? (rl/ledgerFrom "(:knownRed :v 1)\n  ; note\n")) "non-suite lines stay ignored")
       true))
 
