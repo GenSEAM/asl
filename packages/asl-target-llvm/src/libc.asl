@@ -82,6 +82,7 @@ fn darwinArm64Facts -> TripleFacts
       (pair "O_NOFOLLOW" 256) (pair "AT_FDCWD" -2) (pair "AT_SYMLINK_NOFOLLOW" 32) (pair "NAME_MAX" 255)
       (pair "ELOOP" 62) (pair "ENAMETOOLONG" 63) (pair "EWOULDBLOCK" 35)
       (pair "SIGPIPE" 13) (pair "SIG_DFL" 0) (pair "SIG_IGN" 1) (pair "SIG_BLOCK" 1) (pair "SIG_SETMASK" 3)
+      (pair "POSIX_SPAWN_SETPGROUP" 2) (pair "POSIX_SPAWN_SETSIGDEF" 4)
       (pair "RUSAGE_CHILDREN" -1) (pair "P_PID" 1) (pair "WEXITED" 4) (pair "WNOWAIT" 32)
       (pair "EVFILT_PROC" -5) (pair "EVFILT_SIGNAL" -6) (pair "NOTE_EXIT" 2147483648) (pair "EV_ADD" 1) (pair "EV_ONESHOT" 16) (pair "EV_ERROR" 16384)
       (pair "EROFS" 30) (pair "EOVERFLOW" 84) (pair "POLLPRI" 2) (pair "POLLERR" 8) (pair "POLLHUP" 16)
@@ -128,6 +129,7 @@ fn darwinArm64Facts -> TripleFacts
         (pair "pw_change" 24) (pair "pw_class" 32) (pair "pw_gecos" 40)
         (pair "pw_dir" 48) (pair "pw_shell" 56) (pair "pw_expire" 64))))
       (pair "posix_spawn_file_actions_t" (StructFacts :size 8 :fields (list)))
+      (pair "posix_spawnattr_t" (StructFacts :size 8 :fields (list)))
       (pair "pthread_attr_t" (StructFacts :size 64 :fields (list)))
       (pair "sigset_t" (StructFacts :size 4 :fields (list)))
       (pair "sigaction" (StructFacts :size 16 :fields (list
@@ -219,7 +221,8 @@ fn linuxLimits -> (List (Pair String Int64))
 fn linuxSignals -> (List (Pair String Int64))
   (list (pair "SIGHUP" 1) (pair "SIGINT" 2) (pair "SIGQUIT" 3) (pair "SIGKILL" 9) (pair "SIGUSR1" 10) (pair "SIGUSR2" 12)
         (pair "SIGPIPE" 13) (pair "SIGTERM" 15) (pair "SIGCONT" 18) (pair "SIGSTOP" 19) (pair "SIGWINCH" 28)
-        (pair "SIGBUS" 7) (pair "SIGSEGV" 11) (pair "SA_SIGINFO" 4) (pair "SA_ONSTACK" 134217728))
+        (pair "SIGBUS" 7) (pair "SIGSEGV" 11) (pair "SA_SIGINFO" 4) (pair "SA_ONSTACK" 134217728)
+        (pair "POSIX_SPAWN_SETPGROUP" 2) (pair "POSIX_SPAWN_SETSIGDEF" 4))
 
 fn linuxSignalHandlers -> (List (Pair String Int64))
   (list (pair "SIG_DFL" 0) (pair "SIG_IGN" 1))
@@ -305,6 +308,10 @@ fn linuxTimeval -> (Pair String StructFacts)
 fn linuxSpawnFileActions -> (Pair String StructFacts)
   (pair "posix_spawn_file_actions_t" (StructFacts :size 80 :fields (list)))
 
+; (:m :ref SPAWN-POSIX :do "glibc posix_spawnattr_t: short flags, pid_t pgrp, two sigset_t, sched_param, policy and 16 ints of padding, 336 bytes on x86_64 and aarch64")
+fn linuxSpawnAttr -> (Pair String StructFacts)
+  (pair "posix_spawnattr_t" (StructFacts :size 336 :fields (list)))
+
 fn linuxSigset -> (Pair String StructFacts)
   (pair "sigset_t" (StructFacts :size 128 :fields (list)))
 
@@ -344,7 +351,7 @@ fn linuxIovec -> (Pair String StructFacts)
 
 fn linuxCommonStructs -> (List (Pair String StructFacts))
   (list (linuxFlock) (linuxSockaddrIn) (linuxSockaddrUn) (linuxUtsname) (linuxTm) (linuxRusage) (linuxDirent) (linuxPollfd)
-        (linuxTimespec) (linuxTimeval) (linuxSpawnFileActions) (linuxSigset) (linuxSigaction) (linuxSiginfo) (linuxStackT) (linuxSignalfdSiginfo)
+        (linuxTimespec) (linuxTimeval) (linuxSpawnFileActions) (linuxSpawnAttr) (linuxSigset) (linuxSigaction) (linuxSiginfo) (linuxStackT) (linuxSignalfdSiginfo)
         (linuxPasswd) (linuxMsghdr) (linuxCmsghdr) (linuxIovec))
 
 fn linuxCommonVariadic -> (List (Pair String Bool))
