@@ -1,5 +1,5 @@
 (module asl-tools/coord/ladder
-  :x [tokensOf joinAwait familiesIn coverageProblems rankLanes Lane ReviewUnit Verdict Ruling Pick Step familyTableAsn familyRows familyIn reviewWriter selectFree selectOne parseVerdict gatesProven unprovenFixWhy pinUnit? pinProven decide permanentError? causeOf absent? starved? scrubLines clip reviewDiffPart reviewDiffChars banNames doubtfulDefect? vetVerdict identWords diffBuiltins reviewBrief reviewWith review]
+  :x [tokensOf joinAwait familiesIn coverageProblems rankLanes Lane ReviewUnit Verdict Ruling Pick Step familyTableAsn familyRows familyIn reviewWriter selectFree minFamiliesIn selectOne parseVerdict gatesProven unprovenFixWhy pinUnit? pinProven decide permanentError? causeOf absent? starved? scrubLines clip reviewDiffPart reviewDiffChars banNames doubtfulDefect? vetVerdict identWords diffBuiltins reviewBrief reviewWith review]
   :i [(asl-tools/coord/egress :a eg) (asl-tools/coord/grade :a g) (asl-tools/fleet/model :a fm) (asl-parser/reader :a rd)])
 
 ; (:m :ref COND2 :do "review ladder for the conductor: R1 two free reviewers of two families, R2 one paid-cheap, R3 one strong; verdicts merge by tally; the family map is the ASN table familyTableAsn; the model call is injected")
@@ -102,7 +102,7 @@ fn familyRows table: String -> (List rd/SExpr)
     ((ok forms)
       (match (listHead forms)
         ((none) (list))
-        ((some f) (filter (fn [(r rd/SExpr)] -> Bool (not (stringEmpty? (rowText r ":match")))) (fm/itemsOf f))))))
+        ((some f) (filter (fn [(r rd/SExpr)] -> Bool (or (not (stringEmpty? (rowText r ":match"))) (not (stringEmpty? (rowText r ":minFamilies"))))) (fm/itemsOf f))))))
 
 fn cls c: String -> Int64
   (cond
@@ -139,7 +139,7 @@ fn runText name: String -> String
 fn familiesIn rows: (List rd/SExpr) name: String -> (List String)
   (let [(t (runText name))]
     (fold (fn [(acc (List String)) (r rd/SExpr)] -> (List String)
-            (if (and (stringContains? t (str " " (rowText r ":match") " ")) (not (listContains? acc (rowText r ":family"))))
+            (if (and (not (stringEmpty? (rowText r ":match"))) (and (stringContains? t (str " " (rowText r ":match") " ")) (not (listContains? acc (rowText r ":family")))))
               (listAppend acc (list (rowText r ":family")))
               acc))
           (list) rows))
@@ -200,20 +200,36 @@ fn selectOne rows: (List rd/SExpr) writerAlias: String tier: String lanes: (List
           ((some l) (pickOk (list l)))
           ((none) (pickAwait (waitLane rows wfams tier "" lanes) (str "no " tier " lane with allowance outside family " wfam)))))))
 
+; (:m :ref REVIEW-SINGLE-FAMILY :do "how many distinct reviewer families R1 asks for: the (:review :minFamilies N) row of the family table, default 2; node2 2026-11-28 had one reviewer family (aliQwen4Max) and every R1 review waited forever for a second one")
+fn minFamiliesIn rows: (List rd/SExpr) -> Int64
+  (match (listHead (filter (fn [(r rd/SExpr)] -> Bool (not (stringEmpty? (rowText r ":minFamilies")))) rows))
+    ((some r) (optionOr (stringToInt64 (rowText r ":minFamilies")) 0))
+    ((none) 2))
+
+fn pickFamilies els: (List Lane) rows: (List rd/SExpr) want: Int64 -> (List Lane)
+  (fold (fn [(acc (List Lane)) (l Lane)] -> (List Lane)
+          (if (and (< (listLength acc) want) (not (listAny? (fn [(x Lane)] -> Bool (= (laneFamily rows x) (laneFamily rows l))) acc)))
+            (listAppend acc (list l))
+            acc))
+        (list) els)
+
+; (:m :ref REVIEW-SINGLE-FAMILY :do "R1 takes up to minFamilies lanes of distinct families outside the writer's; when fewer families exist it takes the ones that exist (one lane of the single family) and the rung journals a reviewFamilies row, and it waits only for a family that is configured but out of allowance, never for one that no lane of the tier has")
 fn selectFree rows: (List rd/SExpr) writerAlias: String lanes: (List Lane) -> Pick
   (let [(wfams (familiesIn rows writerAlias))
         (wfam (stringJoin wfams "+"))
-        (els (rankLanes (filter (fn [(l Lane)] -> Bool (eligible rows wfams "free" l)) lanes)))]
+        (want (minFamiliesIn rows))
+        (els (rankLanes (filter (fn [(l Lane)] -> Bool (eligible rows wfams "free" l)) lanes)))
+        (got (pickFamilies els rows want))
+        (gotFams (map (fn [(l Lane)] -> String (laneFamily rows l)) got))
+        (missing (filter (fn [(l Lane)] -> Bool
+                           (let [(f (laneFamily rows l))]
+                             (and (= l.tier "free") (and (not (stringEmpty? f)) (and (not (listContains? wfams f)) (not (listContains? gotFams f)))))))
+                         lanes))]
     (cond
       ((and (listEmpty? wfams) (not (stringEmpty? writerAlias))) (pickAwait "writerFamily" (str "writer " writerAlias ": unknown model family")))
-      (else
-        (match (listHead els)
-          ((none) (pickAwait (waitLane rows wfams "free" "" lanes) (str "no free lane with allowance outside family " wfam)))
-          ((some a)
-            (let [(af (laneFamily rows a))]
-              (match (listHead (filter (fn [(l Lane)] -> Bool (!= (laneFamily rows l) af)) els))
-                ((none) (pickAwait (waitLane rows wfams "free" af lanes) (str "no second free lane of a family other than " af " and " wfam)))
-                ((some b) (pickOk (list a b))))))))))
+      ((listEmpty? got) (pickAwait (waitLane rows wfams "free" "" lanes) (str "no free lane with allowance outside family " wfam)))
+      ((or (>= (listLength got) want) (listEmpty? missing)) (pickOk got))
+      (else (pickAwait (stringJoin (map (fn [(l Lane)] -> String l.alias) missing) " ") (str "no second free lane of a family other than " (optionOr (listHead gotFams) "") " and " wfam)))))
 
 fn dropFence s: String -> String
   (stringJoin (filter (fn [(l String)] -> Bool (not (stringStartsWith? (stringTrim l) "```"))) (stringLines s)) "\n")
@@ -323,7 +339,7 @@ fn decide rung: String cur: (List Verdict) all: (List Verdict) priorEmpty: Bool 
   (let [(p (countOf "pass" all))
         (f (countOf "fail" all))
         (curFail (> (countOf "fail" cur) 0))
-        (needed (if (and priorEmpty (!= rung "R1")) 1 2))
+        (needed (cond ((= rung "R1") (if (< (listLength cur) 2) (if (< (listLength cur) 1) 1 (listLength cur)) 2)) (priorEmpty 1) (else 2)))
         (last (= rung "R3"))
         (fixOr (fn [(why String)] -> Step
                  (if (< fixesUsed 1) (stepFix (defectsOf all)) (if last (stepBlocked why) (stepEscalate)))))]
@@ -594,12 +610,20 @@ fn joinAwait a: String b: String -> String
               " ")
 
 ; (:m :ref REVIEW-DEFER :do "a paid rung with no lane falls through to the strong rung with the verdicts so far (node2 2026-11-04: every paid lane outside the writer family was out of allowance and the unit parked on a lane whose window resets in nine days); when the strong rung has no lane either the R2 await stands at R2 with both lanes, space-separated, as its wake set and a reason naming both rungs")
+; (:m :ref REVIEW-SINGLE-FAMILY :do "one journal row when R1 had fewer reviewer families than minFamilies asks for: :have is the lanes taken (zero means R1 had none and went to R2 at once, with a why text)")
+fn familiesRow u: ReviewUnit rows: (List rd/SExpr) ls: (List Lane) why: String -> String
+  (str "(:reviewFamilies :unit " (atomOf u.id) " :want " (stringFromInt64 (minFamiliesIn rows)) " :have " (stringFromInt64 (listLength ls)) " :families (" (stringJoin (map (fn [(l Lane)] -> String (laneFamily rows l)) ls) " ") ")" (if (stringEmpty? why) "" (str " :why " (fm/asnQuote why))) ")")
+
 fn ! runRung u: ReviewUnit rows: (List rd/SExpr) lanes: (List Lane) prompt: String receipt: String callModel: (fn ! [String String] -> (Result String String)) rung: String prior: (List Verdict) fixesUsed: Int64 -> (Result Ruling String)
   (let [(pick (cond ((= rung "R1") (selectFree rows u.writerAlias lanes))
                     ((= rung "R2") (selectOne rows u.writerAlias "paid" lanes))
                     (else (selectOne rows u.writerAlias "strong" lanes))))]
     (match pick
       ((pickAwait lane why)
+        (if (and (= rung "R1") (= lane "free"))
+          (match (runRung u rows lanes prompt receipt callModel "R2" prior fixesUsed)
+            ((err e) (err e))
+            ((ok r2) (ok (withEarlier r2 (list (familiesRow u rows (list) why))))))
         (let [(here (ruling "await" rung (list) lane (list (awaitRow u rung lane why)) prior why))]
           (if (!= rung "R2") (ok here)
             (match (runRung u rows lanes prompt receipt callModel "R3" prior fixesUsed)
@@ -608,7 +632,7 @@ fn ! runRung u: ReviewUnit rows: (List rd/SExpr) lanes: (List Lane) prompt: Stri
                          (let [(both (str why "; R3: " r3.why))
                                (lanes2 (joinAwait lane r3.awaitLane))]
                            (ok (ruling "await" rung (list) lanes2 (list (awaitRow u rung lanes2 both)) prior both)))
-                         (ok r3)))))))
+                         (ok r3))))))))
       ((pickOk ls)
         (let [(asked (map (fn [(l Lane)] -> (Pair Verdict String) (askLaneRow u callModel prompt rung l)) ls))
               (dead (filter unavailable? (map pairFirst asked)))]
@@ -620,7 +644,7 @@ fn ! runRung u: ReviewUnit rows: (List rd/SExpr) lanes: (List Lane) prompt: Stri
               ((err e) (err e))
               ((ok next) (ok (if (unresolvable? next live) (blockedNoLane u rung prior dead earlier) (withEarlier next earlier))))))
            (let [(cur (map pairFirst asked))
-                 (calls (map pairSecond asked))
+                 (calls (listAppend (if (and (= rung "R1") (< (listLength ls) (minFamiliesIn rows))) (list (familiesRow u rows ls "")) (list)) (map pairSecond asked)))
                  (all (listAppend prior cur))
                  (step (decide rung cur all (listEmpty? prior) (finalRungOf u) fixesUsed (or u.pinProven (gatesProven receipt))))
                  (grade (fn [(verdict String) (note String)] -> String (g/gradeRow u.id "none" (modelsOf all) u.writerChannel verdict note)))]
@@ -652,6 +676,7 @@ fn ! reviewWith table: String u: ReviewUnit diff: String gates: String lanes: (L
   (let [(rows (familyRows table))]
     (cond
       ((listEmpty? rows) (err "family table does not parse or is empty"))
+      ((< (minFamiliesIn rows) 1) (err "review minFamilies is not a positive integer"))
       ((not (listContains? (list "low" "med" "high") u.risk)) (err (str "risk " u.risk " is not low, med or high")))
       ((= (rungNum (startRungOf u)) 0) (err (str "startRung " u.startRung " is not R1, R2 or R3")))
       ((and (not (gatesProven gates)) (not (pinProven u diff gates))) (ok (unprovenRuling u)))

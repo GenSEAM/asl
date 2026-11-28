@@ -416,6 +416,50 @@ fn testJoinDedup -> Bool
         (assert (= (l/joinAwait "a" "") "a") "an empty side adds nothing")
         true))
 
+fn tbl minFam: String -> String
+  (str "(:families (:f :match ds :family deepseek) (:f :match deepseek :family deepseek) (:f :match qwen :family qwen) (:f :match glm :family zhipu)" minFam ")")
+
+fn wunit id: String -> l/ReviewUnit
+  (l/ReviewUnit :id id :task "fix the bound" :risk "low" :closureChanged false :writerAlias "synDs41Flash" :writerChannel "leon" :startRung "" :fixesUsed 0 :prior (list))
+
+fn rev table: String lanes: (List l/Lane) replies: (List (Pair String String)) -> l/Ruling
+  (match (l/reviewWith table (wunit "U1") "+ a\n- b" (goodGates) lanes (fn [(a String) (p String)] -> (Result String String) (ok (lookup replies a))))
+    ((ok r) r)
+    ((err e) (l/Ruling :action "error" :rung "" :defects (list) :awaitLane "" :rows (list) :verdicts (list) :why e)))
+
+fn famRows r: l/Ruling -> (List String)
+  (filter (fn [(x String)] -> Bool (stringStartsWith? x "(:reviewFamilies ")) r.rows)
+
+; (:m :ref REVIEW-SINGLE-FAMILY :do "one reviewer family: R1 takes the one lane and proceeds with a journal row, zero eligible goes to R2 at once with a row, two families keep two lanes, minFamilies 1 and 3 are honoured, a configured family out of allowance still waits")
+fn testSingleFamily -> Bool
+  (let [(rs (l/familyRows (tbl "")))
+        (one (list (lane "aliQwen4Max" "free" 5) (lane "aliQwen4Plus" "free" 5)))
+        (two (list (lane "aliQwen4Max" "free" 5) (lane "ocGlm53" "free" 5) (lane "aliQwen4Plus" "free" 5)))
+        (qpass (list (pair "aliQwen4Max" (passReply)) (pair "aliQwen4Plus" (passReply)) (pair "ocGlm53" (passReply))))
+        (a (rev (tbl "") one qpass))
+        (z (rev (tbl "") (list (lane "ocDsFlash" "free" 5) (lane "aliQwen4Max" "paid" 5)) qpass))
+        (t (rev (tbl "") two qpass))
+        (m1 (rev (tbl " (:review :minFamilies 1)") two qpass))]
+    (do (match (l/selectFree rs "synDs41Flash" one)
+          ((l/pickOk ls) (assert (= (map (fn [(x l/Lane)] -> String x.alias) ls) (list "aliQwen4Max")) "one reviewer family: R1 takes one lane of it"))
+          ((l/pickAwait w y) (assert false (str "one family must not wait: " y))))
+        (assert (and (= a.action "merge") (= (rungs a) (list "R1"))) (str "one family: R1 reviews and merges: " a.action " " (stringJoin (rungs a) ",")))
+        (assert (= (famRows a) (list "(:reviewFamilies :unit U1 :want 2 :have 1 :families (qwen))")) (str "one family: one reviewFamilies row: " (stringJoin (famRows a) "|")))
+        (assert (and (= z.action "merge") (= (rungs z) (list "R2"))) (str "zero eligible free lanes: R2 at once: " z.action " " (stringJoin (rungs z) ",")))
+        (assert (= (listLength (famRows z)) 1) "zero eligible: one row naming why")
+        (assert (and (stringContains? (optionOr (listHead (famRows z)) "") ":have 0") (stringContains? (optionOr (listHead (famRows z)) "") ":why ")) (str "zero row: " (stringJoin (famRows z) "|")))
+        (assert (and (= (listLength (rungs t)) 2) (listEmpty? (famRows t))) (str "two families: two lanes and no row: " (stringJoin (rungs t) ",") " " (stringJoin (famRows t) "|")))
+        (assert (= (listLength (rungs m1)) 1) (str "minFamilies 1: one lane though two families exist: " (stringJoin (models m1) ",")))
+        (assert (listEmpty? (famRows m1)) "minFamilies 1 met: no row")
+        (match (l/selectFree (l/familyRows (tbl " (:review :minFamilies 3)")) "synDs41Flash" two)
+          ((l/pickOk ls) (assert (= (listLength ls) 2) "minFamilies 3 with two families takes the two that exist"))
+          ((l/pickAwait w y) (assert false (str "minFamilies 3 must not wait for a family no lane has: " y))))
+        (match (l/selectFree rs "synDs41Flash" (list (lane "aliQwen4Max" "free" 5) (lane "ocGlm53" "free" 0)))
+          ((l/pickOk ls) (assert false "a configured second family out of allowance still waits"))
+          ((l/pickAwait w y) (assert (= w "ocGlm53") (str "waits on the depleted lane: " w))))
+        (assert (!= (rev (tbl " (:review :minFamilies 0)") one qpass).action "merge") "minFamilies below 1 is an error, not a default")
+        true))
+
 fn ! runTests -> Bool
   (do (assert (testFamilies) "families")
       (assert (testTokens) "tokens")
@@ -435,6 +479,7 @@ fn ! runTests -> Bool
       (assert (testSoleLaneBlocks) "a sole lane that dies blocks visibly, statuses are real statuses")
       (assert (testBlocked) "blocked")
       (assert (testJoinDedup) "R2+R3 await join names each alias once")
+      (assert (testSingleFamily) "one reviewer family")
       (assert (testBrief) "brief")
       (assert (testBriefWholeDiff) "whole diff reaches the reviewer")
       (assert (testBriefWithheldMarker) "a withheld diff line leaves a marker")
