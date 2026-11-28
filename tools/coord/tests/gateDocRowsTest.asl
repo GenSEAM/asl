@@ -115,6 +115,7 @@ fn ! runTests -> Bool
         (assert (= gB (ok 1)) "docRowsGate: a refused row exits 1")
         (assert (= gBw (ok 1)) "docRowsGate --writer: a refused row is red in the writer's run too")
         (assert (= gF (ok 0)) "docRowsGate: a row on a used export with a reason exits 0")
-        (assert (and (= (listLength gatesPlain) 1) (= (listLength gatesOwnPkg) 2) (= (listLength gatesDoc) 2) (= (listLength gatesHop) 2)) (str "the docRows gate is added after the fail: form, after a tierHop form and from the first attempt when the unit owns package src (COND-OWNS-DOC), not otherwise: " (stringFromInt64 (listLength gatesPlain))))
+        (assert (and (= (optionOr (listHead gatesOwnPkg) "") (cd/cardsGenGate)) (and (= (optionOr (listHead gatesDoc) "") (cd/cardsGenGate)) (not (listContains? gatesPlain (cd/cardsGenGate))))) (str "a unit owning package src regenerates the derived cards before any other gate (COND-DERIVED-CARDS-OWNS), a unit without package src does not: " (stringJoin gatesOwnPkg " | ")))
+        (assert (and (= (listLength gatesPlain) 1) (= (listLength gatesOwnPkg) 3) (= (listLength gatesDoc) 3) (= (listLength gatesHop) 3)) (str "the docRows gate is added after the fail: form, after a tierHop form and from the first attempt when the unit owns package src (COND-OWNS-DOC), not otherwise: " (stringFromInt64 (listLength gatesPlain))))
         (assert (= (optionOr (listLast gatesDoc) "") "./bin/asl run asl/tools/coord/docRowsGate.asl . main --writer") (str "the added command runs the jail-relative ./bin/asl and docRowsGate.asl on . with --writer: " (optionOr (listLast gatesDoc) "")))
         true))

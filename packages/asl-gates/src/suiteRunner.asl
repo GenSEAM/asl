@@ -1,5 +1,5 @@
 (module asl-gates/suiteRunner
-  :x [pathHasExe! SuiteResult SnapRun Fault Job Done discover frozenCount isFrozenPath! selectDirectorySuites! getExcludedForm snapRun gainedPaths workerCount envInt! gate main makeSuiteResult esc trustForm gateCounts computeDigest normpath dirname relpath makeSnapshot! runJobs! runJobsBy! doneMs runOne! gitOut! gitRun! gitRoot! absPath slowSuiteTimeoutS suiteJob! makeTempDir! sweepStaleTemps! isFile! nonHermeticReason driverCorpus pyStrip pyLines isSuiteName isExcludedSegment helpers! buildHost! nativeCliReady? aslResult! countConstant! skipAllowedPaths skipDecision! suiteJobFor! toResult! countedAsserts countedRefutes countedDeclared]
+  :x [runJobsHeavy! heavySuite? suiteLimitS pathHasExe! SuiteResult SnapRun Fault Job Done discover frozenCount isFrozenPath! selectDirectorySuites! getExcludedForm snapRun gainedPaths workerCount envInt! gate main makeSuiteResult esc trustForm gateCounts computeDigest normpath dirname relpath makeSnapshot! runJobs! runJobsBy! doneMs runOne! gitOut! gitRun! gitRoot! absPath slowSuiteTimeoutS suiteJob! makeTempDir! sweepStaleTemps! isFile! nonHermeticReason driverCorpus pyStrip pyLines isSuiteName isExcludedSegment helpers! buildHost! nativeCliReady? aslResult! countConstant! skipAllowedPaths skipDecision! suiteJobFor! toResult! countedAsserts countedRefutes countedDeclared]
   :i [(asl-gates/suiteTimes :a st) (asl-proc/runnerBin :a rb)])
 
 (schema SuiteResult
@@ -402,7 +402,8 @@ fn ! skipDecision! snap: String suite: String -> (Option String)
   (:f running (List Slot))
   (:f done (List (Pair Int64 Done)))
   (:f guard (Option Guard))
-  (:f registry (Option String)))
+  (:f registry (Option String))
+  (:f heavy (List Int64) :default (list)))
 
 fn terminated -> String
   "ERR_TERMINATED: the session that started the runner went away"
@@ -541,15 +542,18 @@ fn pollTimeoutMs slots: (List Slot) guard: (Option Guard) now: Int64 -> Int64
       -1
       (max 0 (+ 1 (/ (- (fold min (optionOr (listHead limits) 0) limits) now) 1000000)))))
 
+fn heavyBlocked? st: Pool p: (Pair Int64 Job) -> Bool
+  (and (listContains? st.heavy (pairFirst p)) (listAny? (fn [(s Slot)] -> Bool (listContains? st.heavy s.index)) st.running))
+
 fn ! fill! k: Int64 st: Pool -> (Result Pool String)
-  (match (listHead st.pending)
-    ((none) (ok st))
-    ((some job)
-     (if (>= (listLength st.running) k)
-       (ok st)
+  (if (>= (listLength st.running) k)
+    (ok st)
+    (match (listFind (fn [(p (Pair Int64 Job))] -> Bool (not (heavyBlocked? st p))) st.pending)
+      ((none) (ok st))
+      ((some job)
        (match (startSlot! (pairFirst job) (pairSecond job) st.registry)
          ((err e) (err e))
-         ((ok slot) (fill! k (with st :pending (optionOr (listTail st.pending) (list)) :running (listAppend st.running (list slot)))))))))
+         ((ok slot) (fill! k (with st :pending (filter (fn [(p (Pair Int64 Job))] -> Bool (!= (pairFirst p) (pairFirst job))) st.pending) :running (listAppend st.running (list slot)))))))))
 
 fn ! ppidOf! pid: Int64 -> Int64
   (match (runOne! (Job :input "" :argv (list "/bin/ps" "-o" "ppid=" "-p" (stringFromInt64 pid)) :cwd (none) :env (none) :timeoutMs 5000))
@@ -601,13 +605,17 @@ fn permutation? order: (List Int64) n: Int64 -> Bool
        (= (listSortBy (fn [(i Int64)] -> Int64 i) order) (map (fn [(p (Pair Int64 Int64))] -> Int64 (pairFirst p)) (enumerate order))))
 
 fn ! runJobsBy! jobs: (List Job) order: (List Int64) k: Int64 guard: (Option Guard) registry: (Option String) -> (Result (List Done) String)
+  (runJobsHeavy! jobs order k guard registry (list))
+
+; (:m :ref TRAIN-HEAVY-SUITE-LIMIT :do "runJobsBy! where the jobs at the indices in heavy never run beside one another; every other job fills the remaining slots")
+fn ! runJobsHeavy! jobs: (List Job) order: (List Int64) k: Int64 guard: (Option Guard) registry: (Option String) heavy: (List Int64) -> (Result (List Done) String)
   (cond
     ((< k 1) (err "runJobs: k must be at least 1"))
     ((not (permutation? order (listLength jobs))) (err "runJobs: start order is not a permutation of the job indices"))
     (else
      (let [(rank (mapFromPairs (map (fn [(p (Pair Int64 Int64))] -> (Pair Int64 Int64) (pair (pairSecond p) (pairFirst p))) (enumerate order))))
            (pending (listSortBy (fn [(p (Pair Int64 Job))] -> Int64 (optionOr (mapGet rank (pairFirst p)) (pairFirst p))) (enumerate jobs)))]
-       (poolLoop! k (Pool :pending pending :running (list) :done (list) :guard guard :registry registry)))))
+       (poolLoop! k (Pool :pending pending :running (list) :done (list) :guard guard :registry registry :heavy heavy)))))
 
 fn ! runJobs! jobs: (List Job) k: Int64 guard: (Option Guard) registry: (Option String) -> (Result (List Done) String)
   (runJobsBy! jobs (map (fn [(p (Pair Int64 Job))] -> Int64 (pairFirst p)) (enumerate jobs)) k guard registry)
@@ -1022,6 +1030,21 @@ fn slowSuiteTimeoutS suite: String -> (Option Int64)
     ((= suite "tests/acceptance/r1AgentLoop/coreParityTest.sh") (some 1200))
     (else (none)))
 
+; (:m :ref TRAIN-HEAVY-SUITE-LIMIT :do "the self-compile suites: each builds a compiler and runs it, so two beside each other (and a third suite on top) starve one another past any limit; the pool starts at most one of them at a time")
+fn heavySuite? suite: String -> Bool
+  (listContains? (list "tests/conformance/bootstrap/seedFixpointTest.asl" "tests/conformance/bootstrap/hostCorpusSnapshotTest.asl" "asl/packages/asl-target-llvm/tests/rcSelfCompileTest.asl") suite)
+
+; (:m :ref TRAIN-HEAVY-SUITE-LIMIT :do "a slow suite's limit scales from its measured runs in the gateTimes ledger: max(static, 2.5 x p90), at most 3 x static; a suite the ledger does not know, or one that is not slow, keeps its static limit")
+fn staticLimitS suite: String -> (Option Int64)
+  (match (slowSuiteTimeoutS suite)
+    ((some s) (some s))
+    ((none) (none)))
+
+fn suiteLimitS suite: String baseS: Int64 rows: (Map String st/SuiteTime) -> Int64
+  (match (staticLimitS suite)
+    ((none) baseS)
+    ((some s) (st/scaledLimitS s 3 (match (mapGet rows suite) ((some t) (st/samplesOf t)) ((none) (list))))))
+
 fn ! firstLineInt! argv: (List String) -> Int64
   (match (runOne! (Job :input "" :argv argv :cwd (none) :env (none) :timeoutMs 5000))
     ((err _) 0)
@@ -1312,8 +1335,15 @@ fn ! suitePhase! snap: String real: String baseS: Int64 suites: (List String) wo
              ((err e) (err e))
              ((ok before)
               (let [(skipped (map (fn [(s String)] -> (Pair String (Option String)) (pair s (skipDecision! snap s))) suites))
+                    (rows (match (st/readRows! timesPath) ((ok r) r) ((err _) (mapEmpty))))
+                    (limited (fn [(p (Pair String (Option String)))] -> Bool (and (none? (pairSecond p)) (some? (staticLimitS (pairFirst p))))))
+                    (jobOf (fn [(p (Pair String (Option String)))] -> Job
+                             (let [(j (suiteJobFor! snap (pairFirst p) baseS (pairSecond p)))]
+                               (if (limited p) (with j :timeoutMs (* (suiteLimitS (pairFirst p) baseS rows) 1000)) j))))
+                    (_ (map (fn [(p (Pair String (Option String)))] -> Unit (eprintln (str "(:suiteLimit :suite \"" (pairFirst p) "\" :limitS " (stringFromInt64 (suiteLimitS (pairFirst p) baseS rows)) " :staticS " (stringFromInt64 (optionOr (staticLimitS (pairFirst p)) baseS)) " :heavy " (if (heavySuite? (pairFirst p)) "true" "false") ")"))) (filter limited skipped)))
+                    (heavy (map (fn [(p (Pair Int64 String))] -> Int64 (pairFirst p)) (filter (fn [(p (Pair Int64 String))] -> Bool (heavySuite? (pairSecond p))) (enumerate suites))))
                     (t0 (monotonicNs))]
-                (match (runJobsBy! (map (fn [(p (Pair String (Option String)))] -> Job (suiteJobFor! snap (pairFirst p) baseS (pairSecond p))) skipped) (st/startOrder suites known) workers (some guard) (some registry))
+                (match (runJobsHeavy! (map jobOf skipped) (st/startOrder suites known) workers (some guard) (some registry) heavy)
                   ((err e) (err e))
                   ((ok dones)
                    (let [(wallMs (/ (- (monotonicNs) t0) 1000000))

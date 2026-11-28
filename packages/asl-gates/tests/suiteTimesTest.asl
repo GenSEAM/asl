@@ -210,10 +210,51 @@ fn ! testAnyFinishOrder! dir: String -> Bool
       (assert (< (at "C-end") (at "A-end")) "C, started after A, finished before A: completion order is not start order")
       true))
 
+fn seedSuite -> String
+  "tests/conformance/bootstrap/seedFixpointTest.asl"
+
+; (:m :ref TRAIN-HEAVY-SUITE-LIMIT :do "the limit of a slow suite from its ledger samples: p90, the 2.5 factor, the static floor, the 3 x cap, and the suites that keep a static limit")
+fn testHeavyLimit -> Bool
+  (let [(rows (mapFromPairs (list (pair (seedSuite) (st/SuiteTime :suite (seedSuite) :ms 1450000 :samples (list 1400000 1507000 1450000)))
+                                  (pair "asl/packages/asl-checker/tests/importSweepTest.asl" (st/SuiteTime :suite "asl/packages/asl-checker/tests/importSweepTest.asl" :ms 5000 :samples (list 5000))))))]
+    (do
+      (assert (= (st/p90Ms (list 5 1 9 3 7)) 9) "p90 of five samples is the largest")
+      (assert (= (st/p90Ms (list)) 0) "no samples, no p90")
+      (assert (= (st/scaledLimitS 1800 3 (list 1400000 1507000 1450000)) 3768) "1507 s measured: 2.5 x p90 rounded up, above the 1800 s static")
+      (assert (= (st/scaledLimitS 1800 3 (list 100000)) 1800) "a fast ledger keeps the static floor")
+      (assert (= (st/scaledLimitS 1800 3 (list 9000000)) 5400) "a hung run recorded at its own limit cannot raise the limit past 3 x static")
+      (assert (= (sr/suiteLimitS (seedSuite) 300 rows) 3768) "the seed fixpoint limit scales from its ledger row")
+      (assert (= (sr/suiteLimitS (seedSuite) 300 (mapEmpty)) 1800) "without a ledger row the static limit stands")
+      (assert (= (sr/suiteLimitS "asl/packages/asl-checker/tests/importSweepTest.asl" 300 rows) 600) "a slow suite measured at 5 s keeps its static 600 s")
+      (assert (= (sr/suiteLimitS "tests/plainTest.asl" 300 rows) 300) "a suite that is not slow keeps the base limit")
+      (assert (= (sr/suiteLimitS "asl/packages/asl-target-llvm/tests/rcSelfCompileTest.asl" 300 (mapEmpty)) 1800) "a heavy suite outside the slow table gets the 1800 s self-compile limit")
+      (assert (and (sr/heavySuite? (seedSuite)) (and (sr/heavySuite? "tests/conformance/bootstrap/hostCorpusSnapshotTest.asl") (and (sr/heavySuite? "asl/packages/asl-target-llvm/tests/rcSelfCompileTest.asl") (not (sr/heavySuite? "asl/packages/asl-checker/tests/importSweepTest.asl"))))) "the self-compile suites are the heavy class")
+      true))
+
+fn overlap? a: sr/Done b: sr/Done -> Bool
+  (and (< a.startNs b.endNs) (< b.startNs a.endNs))
+
+; (:m :ref TRAIN-HEAVY-SUITE-LIMIT :do "three 2 s jobs on 3 slots: unflagged they all overlap; with two flagged heavy those two never overlap (the run order and the intervals prove it) while the light one runs beside the first heavy one")
+fn ! testHeavyExclusive -> Bool
+  (let [(js (list (sleepJob "h1" 2) (sleepJob "h2" 2) (sleepJob "l1" 2)))
+        (free (match (sr/runJobsBy! js (list 0 1 2) 3 (none) (none)) ((ok ds) ds) ((err _) (list))))
+        (held (match (sr/runJobsHeavy! js (list 0 1 2) 3 (none) (none) (list 0 1)) ((ok ds) ds) ((err _) (list))))
+        (d (fn [(xs (List sr/Done)) (i Int64)] -> sr/Done (optionOr (listGet xs i) (sr/Done :code -1 :out "" :errText "" :merged "" :startNs 0 :endNs 0))))]
+    (do
+      (assert (and (= (listLength free) 3) (= (listLength held) 3)) "both runs return three results")
+      (assert (listAll? (fn [(x sr/Done)] -> Bool (= x.code 0)) held) "every held job exits 0")
+      (assert (overlap? (d free 0) (d free 1)) "unflagged, the two jobs run side by side")
+      (assert (not (overlap? (d held 0) (d held 1))) "flagged heavy, the two jobs never overlap")
+      (assert (overlap? (d held 0) (d held 2)) "the light job runs beside the first heavy one")
+      (assert (= (map (fn [(x sr/Done)] -> String (stringTrim x.out)) held) (list "h1" "h2" "l1")) "results come back in input order")
+      true))
+
 fn ! runTests -> Bool
   (let [(dir (optionOr (match (sr/makeTempDir! "aslSuiteTimesTest") ((ok d) (some d)) ((err _) (none))) ""))]
     (do
       (assert (not (stringEmpty? dir)) "scratch directory created")
+      (assert (testHeavyLimit) "slow suite limits scale from the ledger p90")
+      (assert (testHeavyExclusive) "the self-compile class runs one at a time")
       (assert (testLedgerRoundTrip! dir) "ledger write and read round-trip")
       (assert (testSamples! dir) "sample cap, median and old-row read")
       (assert (testCorruptLedger! dir) "a corrupt ledger row is an error")

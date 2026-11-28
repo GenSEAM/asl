@@ -1,5 +1,5 @@
 (module asl-gates/suiteTimes
-  :x [SuiteTime timesPath! parseTimes renderTimes readTimes! writeTimes! writeTimesIn! mergeTimes startOrder]
+  :x [SuiteTime timesPath! parseTimes renderTimes readTimes! readRows! samplesOf p90Ms scaledLimitS writeTimes! writeTimesIn! mergeTimes startOrder]
   :i [])
 
 (schema SuiteTime
@@ -175,6 +175,16 @@ fn startKey times: (Map String Int64) name: String -> String
   (match (mapGet times name)
     ((none) (str "0 " name))
     ((some ms) (str "1 " (padMs (- 9223372036854775807 (max 0 ms))) " " name)))
+
+; (:m :ref TRAIN-HEAVY-SUITE-LIMIT :do "nearest-rank p90 of the ledger samples (the last 5 runs, so the slowest of them), 0 without samples")
+fn p90Ms samples: (List Int64) -> Int64
+  (let [(s (listSortBy (fn [(x Int64)] -> Int64 x) samples))
+        (rank (/ (+ (* (listLength s) 9) 9) 10))]
+    (optionOr (listGet s (- (max 1 rank) 1)) 0))
+
+; (:m :ref TRAIN-HEAVY-SUITE-LIMIT :do "a slow suite's limit in seconds: max(static, ceil(2.5 x p90)), never above cap x static, so a suite that hangs and is recorded at its own limit cannot raise the next limit without bound")
+fn scaledLimitS staticS: Int64 cap: Int64 samples: (List Int64) -> Int64
+  (min (* staticS cap) (max staticS (/ (+ (* 5 (p90Ms samples)) 1999) 2000)))
 
 fn startOrder suites: (List String) times: (Map String Int64) -> (List Int64)
   (map (fn [(p (Pair Int64 String))] -> Int64 (pairFirst p))
