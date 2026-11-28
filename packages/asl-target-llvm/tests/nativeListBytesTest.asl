@@ -1,6 +1,6 @@
 (module asl-target-llvm/tests/nativeListBytesTest
   :x [runTests]
-  :i [(asl-ir/link :a lk) (asl-ir/types :a irTy) (asl-target-llvm :a llvm)])
+  :i [(asl-ir/link :a lk) (asl-ir/types :a irTy) (asl-target-llvm :a llvm) (asl-target-llvm/rtValue :a rv)])
 
 ; (:m :ref HL-E-LLVM :do "HL-E-LLVM (asl-host deleted): testValueParity/testFailingParity/testOverApplied used asl-host as a live parity oracle for the hand-built native binary over listBytesFixture, keyed by op. Every op is fixed (idOf is never even needed here; the fixture never reads argv beyond op), so the oracle is replaced by a recordedCase table, captured once from the leftover asl-host binary before HL-DELETE removed it, covering all of valueCases, failingCases and partialOver. Native build/link/run logic is unchanged. Also fixed a pre-existing, unrelated HL-DELETE gap in sourceDirs (same as nativeOpsTest.asl): it scanned asl/host/src (the old C runtime), which no longer exists")
 
@@ -216,7 +216,8 @@ fn ! testIr dir: String code: String -> Bool
              (do (assert (stringContains? code (str "call %Val " h)) (str "the IR calls " h))
                  true))
            (helperCalls))
-      (assert (stringContains? code "call void @ctorIdInit.partial()") "partial resolves the runtime's partial keyword for its Ctor")
+      (assert (stringContains? code (str ".ctor = add i32 0, " (optionOr (rv/wellKnownId "partial") -1) "\n")) "partial builds its Ctor with the symbol table's seeded partial id as a constant (CTOR-TAG-CONST)")
+      (refute (stringContains? code "call void @ctorIdInit.partial()") "partial never interns its keyword at run time")
       (refute (stringContains? code (str "alloca [" (bigCount) " x %Val]")) "the big literal has no argument array")
       (assert (>= (occurrences code "@listrt.cell(") (bigCount)) (str "the big literal is a chain of " (bigCount) " @listrt.cell conses"))
       (assert (ok? (fileWrite ll code)) (str "fileWrite " ll))
