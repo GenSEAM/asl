@@ -23,7 +23,7 @@ fn verbKind args: (List String) -> String
                                      "crawler" "crawl" "engine" "mesh" "train" "timeout" "version" "-v" "--version"
                                      "human" "build" "cache" "audit" "pack" "target" "vcs" "help" "-h" "--help"
                                      "note" "doc" "heal" "lens" "consilium" "browser" "web" "search" "research"
-                                     "gateway" "relay" "rla" "mem" "tool" "lint" "perf" "gate" "-" "-f") verb)))
+                                     "gateway" "relay" "rla" "mem" "tool" "lint" "perf" "gate" "profile" "-" "-f") verb)))
         "forms")
       (else "host")))
 

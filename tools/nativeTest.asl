@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [evictVerdict! reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [evictVerdict! cpuOutFor reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -2001,8 +2001,13 @@ fn ! compileUnitsWorker! args: (List String) -> (Result Int64 String)
                      (ok (if (and (listEmpty? bad) (= (listLength mine) (listLength paths))) 0 1)))))))))))))
 
 ; (:m :ref NATIVETEST-RC :do "the RC pass needs the whole program (its user set and the routed helpers), so a suite under a .asl.config.asn :native :rc other than :tracing is linked and emitted as one module and linked with that mode's runtime; :tracing keeps the per-module cached pipeline")
+; (:m :ref ALLOC-SITE-PROFILE :do "asl run|test FILE --alloc-profile sets ASL_ALLOC_PROFILE=1 on this process, which overrides the workspace mode with allocProfile for every suite it builds")
+; (:m :ref PROF-SAMPLE :do "asl run|test FILE --profile cpu sets ASL_CPU_PROFILE=1 the same way for RC mode cpuProfile: the tracing program plus the sampler, linked with the tracing runtime at the run optimisation level")
 fn ! rcModeFor! path: String -> (Result String String)
-  (rcc/rcModeIn! (sys/parentOf (resultOr (realPath path) (absPath path))) "0")
+  (cond
+    ((= (optionOr (envGet "ASL_ALLOC_PROFILE") "") "1") (ok "allocProfile"))
+    ((= (optionOr (envGet "ASL_CPU_PROFILE") "") "1") (ok "cpuProfile"))
+    (else (rcc/rcModeIn! (sys/parentOf (resultOr (realPath path) (absPath path))) "0")))
 
 fn rcTag rc: (Result String String) -> String
   (match rc ((ok m) (if (= m "0") "" (str ":rc=" m))) ((err _) ":rc=invalid"))
@@ -2083,15 +2088,17 @@ fn ! rcRuntime! rc: String -> (Result (Pair String (List String)) String)
         (ctx (sys/Context :root root :scriptDir "" :argv0 "" :hostBin ""))
         (b (nb/Build :root root :cache cacheDir :tmp cacheDir :lib plain :base "" :clangVersion "" :owner ""
                      :deadlineNs (+ (monotonicNs) 900000000000) :maxDesc 16))]
-    (if (= rc "1")
-      (ok (pair plain (list (optLevelFor "test"))))
+    (cond
+      ((= rc "1") (ok (pair plain (list (optLevelFor "test")))))
+      ((= rc "cpuProfile") (ok (pair plain (list (optLevelFor "run")))))
+      (else
       (match (dirCreate cacheDir)
         ((err e) (err (str "cannot create " cacheDir ": " e)))
         ((ok _) (match (cache/nativeAsl1! ctx plain clang)
           ((err e) (err (str "native asl1: " e)))
           ((ok asl1) (if (= rc "asan")
                        (match (nb/asanRuntime! b asl1 (toolPath "asl/packages")) ((err e) (err e)) ((ok lib) (ok (pair lib (nb/sanitizeFlags)))))
-                       (match (nb/notraceRuntime! b asl1 (toolPath "asl/packages")) ((err e) (err e)) ((ok lib) (ok (pair lib (list (optLevelFor "test")))))))))))))
+                       (match (nb/notraceRuntime! b asl1 (toolPath "asl/packages")) ((err e) (err e)) ((ok lib) (ok (pair lib (list (optLevelFor "test"))))))))))))))
 
 fn ! linkWhole! slot: String bin: String ll: String deps: (List String) libFlags: (Pair String (List String)) t0: Int64 t1: Int64 -> Built
   (let [(part (str bin ".part" (monotonicNs)))
@@ -2821,6 +2828,12 @@ fn suiteWall text: String -> Int64
     ((some s) (min (maxWallS) (max (defaultWallS) s)))
     ((none) (defaultWallS)))
 
+; (:m :ref PROF-SAMPLE :do "asl test --profile cpu gives each suite its own table, OUT.<suite> (and OUT.<suite>.folded), so suites run together never interleave")
+fn ! cpuOutFor path: String -> (List String)
+  (match (envGet "ASL_CPU_PROFILE_OUT")
+    ((none) (list))
+    ((some out) (if (stringEmpty? out) (list) (list (str "ASL_CPU_PROFILE_OUT=" out "." (stringReplace (optionOr (listLast (stringSplit path "/")) path) ".asl" ""))))))
+
 fn ! runOne path: String fp: String -> Outcome
   (let [(built (prepare path fp))]
     (match built.binary
@@ -2828,7 +2841,7 @@ fn ! runOne path: String fp: String -> Outcome
        (let [(t0 (monotonicNs))
              (prelude (str "ASL_PRELUDE=" (absPath "asl/host/out/prelude.asl")))
              (wall (suiteWall (resultOr (fileReadString path) "")))
-             (out (fromFr (fr/runGuarded (listAppend (fr/niceWords) (list bin)) "." (withEnvOverrides! (list "ASL_ASSERT_REPORT=1" prelude (initPhaseOff))) (fr/limits wall 64))))
+             (out (fromFr (fr/runGuarded (listAppend (fr/niceWords) (list bin)) "." (withEnvOverrides! (listAppend (list "ASL_ASSERT_REPORT=1" prelude (initPhaseOff)) (cpuOutFor path))) (fr/limits wall 64))))
              (took (ms (- (monotonicNs) t0)))
              (v (judgeInit! bin path prelude (verdictOf path out.exitCode out.stderr)))]
          (do (emit out v)

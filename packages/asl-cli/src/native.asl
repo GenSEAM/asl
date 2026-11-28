@@ -652,7 +652,7 @@ fn ! suiteRunBuilt! ctx: sys/Context fp: String path: String rel: String buildRe
               (wall (wallOf opts (resultOr (fileReadString (str ctx.root "/" rel)) "")))
               (sampling (or opts.stats (> opts.maxRssMb 0)))
               (env (listAppend (list "ASL_ASSERT_REPORT=1" (preludeOverride ctx) (nt/initPhaseOff))
-                               (listAppend (if opts.keepGoing (list "ASL_ASSERT_KEEP_GOING=1") (list)) (if opts.stats (list "ASL_NATIVE_TEST_STATS=1") (list)))))
+                               (listAppend (if opts.keepGoing (list "ASL_ASSERT_KEEP_GOING=1") (list)) (listAppend (if opts.stats (list "ASL_NATIVE_TEST_STATS=1") (list)) (nt/cpuOutFor path)))))
               (w (nt/runWatched (listAppend (run/niceWords) (list bin)) (suiteCwd ctx rel) (some (nt/withEnvOverrides! env)) (pairFirst wall) (* opts.maxRssMb 1024) sampling))
               (rawErr (if (= rel buildRel) w.out.stderr (stringReplace (stringReplace w.out.stderr (str ctx.root "/" buildRel) (str ctx.root "/" rel)) buildRel rel)))
               (errText (nt/withoutPeakLines rawErr))
@@ -1268,10 +1268,23 @@ fn ! dispatch! ctx: sys/Context verb: String args: (List String) -> Int64
   (let [(_ (jobserverToken! verb (jobserverDirOf args)))]
     (dispatchRaw! ctx verb (withoutJobserverDir args) (jobserverDirOf args)))
 
+; (:m :ref ALLOC-SITE-PROFILE :do "run FILE --alloc-profile and test ... --alloc-profile re-exec this CLI once without the flag and with ASL_ALLOC_PROFILE=1, which nativeTest reads as RC mode allocProfile; the stripped argv cannot loop")
+fn profileArgs verb: String args: (List String) -> (Option (Pair (List String) (List String)))
+  (cond
+    ((and (= verb "run") (cmd/profiled? args)) (some (pair (cmd/runProfileTokens args) (cmd/unprofiled args))))
+    ((and (= verb "test") (not (listEmpty? (pairFirst (cmd/profileSplit args))))) (some (pair (pairFirst (cmd/profileSplit args)) (pairSecond (cmd/profileSplit args)))))
+    (else (none)))
+
+; (:m :ref PROF-SAMPLE :do "--profile cpu and --profile-out F take the same re-exec as --alloc-profile, with their own child env")
+fn ! profiledExec! ctx: sys/Context verb: String split: (Pair (List String) (List String)) -> Int64
+  (sys/execv! (cons (str ctx.root "/bin/asl") (cons verb (pairSecond split))) (cmd/profileEnv! (pairFirst split)))
+
 fn ! dispatchRaw! ctx: sys/Context verb: String args: (List String) dir: String -> Int64
   (cond
+    ((some? (profileArgs verb args)) (profiledExec! ctx verb (optionOr (profileArgs verb args) (pair (list) args))))
     ((or (stringStartsWith? verb "(") (stringStartsWith? verb ":")) (forms! (cons verb args)))
     ((= verb "rpc") (forms! args))
+    ((= verb "profile") (cmd/profileCmd! args))
     ((= verb "intel") (intel! ctx args))
     ((not (stringEmpty? (intelAlias verb))) (intel! ctx (cons (intelAlias verb) args)))
     ((= verb "run") (run! ctx args))

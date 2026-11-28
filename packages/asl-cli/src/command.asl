@@ -1,6 +1,6 @@
 (module asl-cli/command
-  :x [main dispatch! route! remote! asnEcho testFiles! readStdin! ownPrelude? preludeHostAbsent]
-  :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/agentHelp :a agentHelp) (asl/packages/asl-cli/src/cacheGc :a cg) (asl/packages/asl-cli/src/lensCmd :a lens) (asl/packages/asl-cli/src/consiliumCmd :a consilium) (asl/packages/asl-cli/src/verify :a verify) (asl/packages/asl-cli/src/pack :a pack) (asl/packages/asl-cli/src/target :a target) (asl/packages/asl-cli/src/build :a build) (asl/packages/asl-cli/src/repairCmd :a repairC) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/heal :a healCli) (asl/packages/asl-gates/src/suiteRunner :a runner) (asl/packages/asl-cli/src/release :a rel) (asl/packages/asl-remote/src/target :a rt)])
+  :x [main dispatch! route! remote! asnEcho testFiles! readStdin! ownPrelude? preludeHostAbsent profileFlag profiled? unprofiled runProfileTokens profileSplit profileEnv! profileCmd!]
+  :i [(asl/packages/asl-cli/src/system :a sys) (asl-target-llvm/cpuProfileView :a cpv) (asl/packages/asl-cli/src/agentHelp :a agentHelp) (asl/packages/asl-cli/src/cacheGc :a cg) (asl/packages/asl-cli/src/lensCmd :a lens) (asl/packages/asl-cli/src/consiliumCmd :a consilium) (asl/packages/asl-cli/src/verify :a verify) (asl/packages/asl-cli/src/pack :a pack) (asl/packages/asl-cli/src/target :a target) (asl/packages/asl-cli/src/build :a build) (asl/packages/asl-cli/src/repairCmd :a repairC) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/heal :a healCli) (asl/packages/asl-gates/src/suiteRunner :a runner) (asl/packages/asl-cli/src/release :a rel) (asl/packages/asl-remote/src/target :a rt)])
 
 (schema Open
   (:f closer String)
@@ -432,7 +432,9 @@ fn ! test! ctx: sys/Context args: (List String) -> Int64
         ((not (sys/executable? ctx.hostBin)) (do (sys/say! (sys/hostAbsent "test")) 2))
         (else (sys/execv! (cons ctx.hostBin (cons "run" (cons (str ctx.root "/asl/tools/nativeTest.asl") suites)))
                           (list)))))
-    (let [(files (filter (fn [(a String)] -> Bool (and (!= a "--trace") (!= a "--all"))) args))
+    (let [(split (profileSplit args))
+          (files (filter (fn [(a String)] -> Bool (and (!= a "--trace") (!= a "--all"))) (pairSecond split)))
+          (profile (profileEnv! (pairFirst split)))
           (all (listContains? args "--all"))
           (tracing (or (listContains? args "--trace") (= (optionOr (envGet "ASL_TRACE") "0") "1")))
           (host ctx.hostBin)]
@@ -456,9 +458,96 @@ fn ! test! ctx: sys/Context args: (List String) -> Int64
                   0
                   (if tracing
                     (trace! ctx (list "--target" (first files))
-                            (sys/runWith! (cons host (cons "test" selected)) (preludeEnv)))
+                            (sys/runWith! (cons host (cons "test" selected)) (listAppend profile (preludeEnv))))
                     (sys/execv! (cons host (cons "test" selected))
-                                (preludeEnv))))))))))))
+                                (listAppend profile (preludeEnv)))))))))))))
+
+; (:m :ref ALLOC-SITE-PROFILE :do "--alloc-profile right after FILE (or before it) builds the run or test natively in RC mode allocProfile; the flag travels to nativeTest as ASL_ALLOC_PROFILE=1 on the child, like ASL_ENGINE_ENTRY, and is not a setting")
+fn profileFlag -> String
+  "--alloc-profile"
+
+; (:m :ref PROF-SAMPLE :do "--profile cpu builds the run or test in RC mode cpuProfile (ASL_CPU_PROFILE=1 on the child); the full table goes to --profile-out F (default TMPDIR/aslCpuProfile.asn), folded stacks to F.folded, and stderr shows one page chosen by --top --page --min-pct --min-samples --fn --sort; view flags count only next to a profile flag")
+fn profileWidth args: (List String) at: Int64 -> Int64
+  (let [(a (optionOr (listGet args at) ""))]
+    (cond
+      ((= a (profileFlag)) 1)
+      ((and (= a "--profile") (= (optionOr (listGet args (+ at 1)) "") "cpu")) 2)
+      ((and (= a "--profile-out") (some? (listGet args (+ at 1)))) 2)
+      ((and (cpv/viewFlag? a) (some? (listGet args (+ at 1)))) 2)
+      (else 0)))
+
+fn wantsProfile? tokens: (List String) -> Bool
+  (or (listContains? tokens (profileFlag)) (or (listContains? tokens "--profile") (listContains? tokens "--profile-out")))
+
+fn leadingProfile args: (List String) at: Int64 -> Int64
+  (let [(w (profileWidth args at))]
+    (if (= w 0) 0 (+ w (leadingProfile args (+ at w)))))
+
+fn runProfileTokens args: (List String) -> (List String)
+  (let [(before (leadingProfile args 0))
+        (after (leadingProfile args (+ before 1)))
+        (tokens (listAppend (listTake args before) (listTake (listDrop args (+ before 1)) after)))]
+    (if (wantsProfile? tokens) tokens (list)))
+
+fn profiled? args: (List String) -> Bool
+  (not (listEmpty? (runProfileTokens args)))
+
+fn unprofiled args: (List String) -> (List String)
+  (let [(before (leadingProfile args 0))
+        (after (leadingProfile args (+ before 1)))]
+    (if (not (profiled? args))
+      args
+      (match (listGet args before)
+        ((none) (list))
+        ((some file) (cons file (listDrop args (+ before (+ 1 after))))))))
+
+fn profileSplitAll args: (List String) -> (Pair (List String) (List String))
+  (if (listEmpty? args)
+    (pair (list) (list))
+    (let [(w (profileWidth args 0))
+          (rest (profileSplitAll (listDrop args (if (= w 0) 1 w))))]
+      (if (= w 0)
+        (pair (pairFirst rest) (cons (first args) (pairSecond rest)))
+        (pair (listAppend (listTake args w) (pairFirst rest)) (pairSecond rest)))))
+
+fn profileSplit args: (List String) -> (Pair (List String) (List String))
+  (let [(split (profileSplitAll args))]
+    (if (wantsProfile? (pairFirst split)) split (pair (list) args)))
+
+fn valueAfter tokens: (List String) flag: String -> (Option String)
+  (match (listIndexOf tokens flag)
+    ((none) (none))
+    ((some i) (listGet tokens (+ i 1))))
+
+fn ! absolute f: String -> String
+  (if (stringStartsWith? f "/") f (str (resultOr (realPath ".") ".") "/" f))
+
+fn ! profileEnv! tokens: (List String) -> (List String)
+  (let [(cpu (or (listContains? tokens "--profile") (listContains? tokens "--profile-out")))
+        (out (match (valueAfter tokens "--profile-out")
+               ((none) (str (optionOr (envGet "TMPDIR") "/tmp") "/aslCpuProfile.asn"))
+               ((some f) (absolute f))))
+        (view (match (cpv/viewOf tokens)
+                ((ok v) v)
+                ((err e) (do (sys/sayErr! (str "asl: " e "; the profile page uses the defaults")) (cpv/defaultView)))))]
+    (listAppend (if (listContains? tokens (profileFlag)) (list "ASL_ALLOC_PROFILE=1") (list))
+                (if cpu
+                  (cons "ASL_CPU_PROFILE=1" (cons (str "ASL_CPU_PROFILE_OUT=" out) (cpv/viewEnv view)))
+                  (list))))
+
+; (:m :ref PROF-SAMPLE :do "asl profile show F [--page K] [--top N] [--min-pct P] [--min-samples S] [--fn TEXT] [--sort self|total] pages a saved cpu table without a rerun, printing the same page text the profiled run printed")
+fn ! profileCmd! args: (List String) -> Int64
+  (let [(usage "usage: asl profile show FILE [--page K] [--top N] [--min-pct P] [--min-samples S] [--fn TEXT] [--sort self|total]")]
+    (cond
+      ((or (listEmpty? args) (!= (first args) "show")) (do (sys/sayErr! usage) 2))
+      ((< (listLength args) 2) (do (sys/sayErr! usage) 2))
+      (else
+        (let [(file (optionOr (listGet args 1) ""))]
+          (match (cpv/viewOf (listDrop args 2))
+            ((err e) (do (sys/sayErr! (str "asl profile show: " e)) 2))
+            ((ok v) (match (fileReadString file)
+                      ((err e) (do (sys/sayErr! (str "asl profile show: cannot read " file ": " e)) 2))
+                      ((ok text) (do (print (cpv/showText text (absolute file) v)) 0)))))))))
 
 fn ! runFile! ctx: sys/Context args: (List String) -> Int64
   (cond
@@ -466,8 +555,8 @@ fn ! runFile! ctx: sys/Context args: (List String) -> Int64
     ((or (= (first args) "--help") (= (first args) "-h")) (do (sys/say! "usage: asl run FILE [ARGS]   load FILE and call its main; exit 0 iff main returns (ok ...)") 0))
     ((not (sys/executable? ctx.hostBin)) (do (sys/say! (sys/hostAbsent "run")) 2))
     (else
-      (let [(argv (runArgv ctx args))]
-        (sys/execv! argv (if (listContains? argv (str ctx.root "/asl/tools/nativeTest.asl")) (list) (preludeEnv))))))
+      (let [(argv (runArgv ctx (unprofiled args)))]
+        (sys/execv! argv (listAppend (profileEnv! (runProfileTokens args)) (if (listContains? argv (str ctx.root "/asl/tools/nativeTest.asl")) (list) (preludeEnv)))))))
 
 fn ! runArgv ctx: sys/Context args: (List String) -> (List String)
   (let [(file (first args))

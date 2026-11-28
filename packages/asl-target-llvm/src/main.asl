@@ -9,6 +9,8 @@
       (asl-target-llvm/libc :a libc)
       (asl-target-llvm/target :a target)
       (asl-target-llvm/gcRoute :a gr)
+      (asl-target-llvm/allocProfile :a ap)
+      (asl-target-llvm/cpuProfile :a cp)
       (asl-target-llvm/wasmRuntime :a wr)
       (asl-target-llvm/sysRoute :a rt)
       (asl-target-llvm/parRoute :a pr)
@@ -83,7 +85,21 @@ fn ! emitLlvmProgramNativeWith! m: irTy/SsaModule entry: String mode: String -> 
 
 ; (:m :ref PERF-VERIFY-ONCE :do "m is a linked module, which the link verified, so the routes skip their input verify; ssa/emitLlvmProgram still verifies the routed, RC-rewritten module and rejects an invalid one")
 ; (:m :ref RV1 :do "target \"\" routes for the host uname reports; a libc.asl triple such as linux-aarch64 routes for that triple instead")
+; (:m :ref ALLOC-SITE-PROFILE :do "allocProfile is notraceStats plus per-site allocation counters on the finished text")
+; (:m :ref PROF-SAMPLE :do "cpuProfile is the tracing build (what asl run and asl test use) plus frame pointers and the SIGPROF sampler on the finished text")
 fn ! emitLlvmProgramNativeFor! m: irTy/SsaModule entry: String mode: String target: String -> (Result String (List irTy/IrDiag))
+  (cond
+    ((= mode "allocProfile")
+      (match (emitLlvmProgramNativeFor! m entry "notraceStats" target)
+        ((err ds) (err ds))
+        ((ok text) (ok (ap/profileText text)))))
+    ((= mode "cpuProfile")
+      (match (emitLlvmProgramNativeIn! m entry "0" target)
+        ((err ds) (err ds))
+        ((ok text) (ok (cp/profileText text (match (rt/targetFacts! target) ((err _) "") ((ok found) (match found ((none) "") ((some f) f.triple)))))))))
+    (else (emitLlvmProgramNativeIn! m entry mode target)))
+
+fn ! emitLlvmProgramNativeIn! m: irTy/SsaModule entry: String mode: String target: String -> (Result String (List irTy/IrDiag))
   (let [(user (fold (fn [(acc (Map String Bool)) (f irTy/SsaFunction)] -> (Map String Bool) (mapSet acc f.name true)) (mapEmpty) m.functions))]
     (match (emitRouted (thenPar (thenPar (rt/routeTargetLinked! (opt/nativePrelude m) target) (fn [(r irTy/SsaModule)] -> (Result rt/Routed (List irTy/IrDiag)) (pr/routeTargetLinked! r target))) (fn [(r irTy/SsaModule)] -> (Result rt/Routed (List irTy/IrDiag)) (ar/routeLinked r)))
                     (fn [(r irTy/SsaModule)] -> (Result String (List irTy/IrDiag))
@@ -95,7 +111,7 @@ fn ! emitLlvmProgramNativeFor! m: irTy/SsaModule entry: String mode: String targ
                             ((ok text) (match (dsp/finishText (rc/rcFinishTextCounted text (or (= mode "asan") (= mode "asanNotrace")) (or (= mode "notrace") (or (= mode "asanNotrace") (= mode "notraceStats"))) (!= mode "notrace")))
                                          ((err why) (err (list (irTy/makeIrDiag "ERR_LLVM_DROPSPEC" why "asl-target-llvm"))))
                                          ((ok done) (ok done))))))
-                        (else (err (list (irTy/makeIrDiag "ERR_LLVM_RC_MODE" (str "the RC mode (asl1 build --rc, .asl.config.asn :native :rc) must be 0, 1, asan, notrace, notraceStats or asanNotrace, got " mode) "asl-target-llvm")))))))
+                        (else (err (list (irTy/makeIrDiag "ERR_LLVM_RC_MODE" (str "the RC mode (asl1 build --rc, .asl.config.asn :native :rc) must be 0, 1, asan, notrace, notraceStats, asanNotrace or allocProfile, got " mode) "asl-target-llvm")))))))
       ((err ds) (err ds))
       ((ok text) (ok (rc/sanitized (if (or (= mode "") (= mode "0")) text (rc/routeArrayAlloc text)) (or (= mode "asan") (= mode "asanNotrace")))))))
 
