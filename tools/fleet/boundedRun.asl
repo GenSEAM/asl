@@ -1,5 +1,5 @@
 (module asl/tools/fleet/boundedRun
-  :x [Parsed parseArgs verdictOf verdictLine runBounded! detach! main]
+  :x [Parsed parseArgs verdictOf verdictLine runBounded! detach! cFork cSetsid cExit redirectTo! main]
   :i [(asl-tools/fleet/run :a fr) (asl/tools/fleet/bounded :a bd)])
 
 ; (:m :ref BOUNDED-RUN-CLI :do "asl run-bounded --wall S [--max-desc N] [--detach] [--log F] -- ARGV: the command runs as one fleet/run.asl child in its own process group, the whole tree is killed at the wall or past the descendant cap, one (:bounded :exit N :verdict V :wallMs N) line is printed and the exit is the child's (124 timeout, 125 runaway); --detach forks a supervisor into its own session first, so the run survives the caller's process group and still dies at its deadline")

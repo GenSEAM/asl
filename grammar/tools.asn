@@ -324,7 +324,7 @@
         "(:run-bounded :wall 30 :argv (\"sleep\" \"100\"))"
       )
       :errors (ERR_MISSING_ARG ERR_EXEC_FAILED)
-      :doc "Run a command in its own process group through the fleet runner (asl run-bounded): the tree is killed at the wall, exit 124 on timeout and 125 past the descendant cap, and the receipt carries the (:bounded :exit :verdict :wallMs) line.")
+      :doc "Run a command in its own process group through the fleet runner (asl run-bounded): the tree is killed at the wall, exit 124 on timeout and 125 past the descendant cap, and the receipt carries the (:bounded :exit :verdict :wallMs) line. Long gates go through bin/asl run asl/tools/fleet/bg.asl start --id ID -- CMD... (log and one (:bg :state :exit :executed) row under ~/.asl/run/bg): check bg.asl status --id ID on the next turn, or wait --id ID --max S in the foreground; never wait for a completion notice.")
 
     (:op :observe
       :scope toolchain
