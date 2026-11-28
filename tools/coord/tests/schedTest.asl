@@ -229,6 +229,32 @@ fn ! testCfgIssues -> Bool
         (assert (and (listEmpty? (sc/cfgIssues "(:sched :diskLowPct 70 :diskStopPct 80)")) (= (listLength (sc/cfgIssues "(:sched :diskLowPct 90 :diskStopPct 80)")) 1) (= (listLength (sc/cfgIssues "(:sched :diskMinFreeMb -5)")) 1)) "cfgIssues reports exactly what fell back")
         true))
 
+; (:m :ref SCHED-MINMAX-LOUD :do "min above max, max under 1 and an unknown key are refused naming file and keys; a refused file keeps the last valid config and journals one row, not one per tick; a valid file is taken")
+fn ! testRefuse -> Bool
+  (let [(dir (scratch "refuse"))
+        (_ (cleanup dir))
+        (_ (dirCreate dir))
+        (bad "(:sched :min 6 :max 4)")
+        (good "(:sched :min 2 :max 12 :start 5)")
+        (e1 (sc/cfgChecked bad "sched.asn"))
+        (e2 (sc/cfgChecked "(:sched :min 1 :max 0)" "sched.asn"))
+        (e3 (sc/cfgChecked "(:sched :min 1 :max 4 :maxx 9)" "sched.asn"))
+        (ok1 (sc/cfgChecked good "sched.asn"))
+        (c1 (sc/cfgEffective! dir "sched.asn" good 1000))
+        (c2 (sc/cfgEffective! dir "sched.asn" bad 2000))
+        (c3 (sc/cfgEffective! dir "sched.asn" bad 3000))
+        (j (resultOr (fileReadString (str dir "/journal.asn")) ""))
+        (fresh (sc/cfgEffective! (str dir "/none") "sched.asn" bad 4000))
+        (_ (cleanup dir))]
+    (do (assert (match e1 ((err m) (and (stringContains? m "sched.asn") (and (stringContains? m ":min 6") (stringContains? m ":max 4")))) ((ok _) false)) "min 6 max 4 is err naming file and both keys")
+        (assert (match e2 ((err m) (stringContains? m "must be 1 or more")) ((ok _) false)) "max under 1 is refused")
+        (assert (match e3 ((err m) (stringContains? m ":maxx")) ((ok _) false)) "an unknown key is named")
+        (assert (match ok1 ((ok c) (= c.max 12)) ((err _) false)) "a valid row is taken")
+        (assert (and (= c1.max 12) (and (= c2.max 12) (= c3.max 12)) (and (= c2.min 2) (= c3.start 5))) "a refused file keeps the last valid config")
+        (assert (= (listLength (filter (fn [(l String)] -> Bool (stringStartsWith? l "(:schedRefused ")) (stringLines j))) 1) (str "one loud row for the same refusal: " j))
+        (assert (= fresh.max 64) "with no last valid config the defaults hold")
+        true))
+
 fn ! runTests -> Bool
   (do (assert (testTable) "AIMD table")
       (assert (testWindow) "ledger window and config parse")
@@ -240,4 +266,5 @@ fn ! runTests -> Bool
       (assert (testDiskTicks) "disk level in persisted ticks")
       (assert (testWiring) "schedTick! reads the real disk")
       (assert (testCfgIssues) "disk thresholds are validated")
+      (assert (testRefuse) "refused sched config keeps the last valid one")
       true)

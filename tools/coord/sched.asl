@@ -1,5 +1,5 @@
 (module asl-tools/coord/sched
-  :x [schedTick! schedTickDisk! slotsDue? slotsRead! baseRead! levelRead! diskCutText! Disk diskLevel diskSlots diskWorst parseDf probeDisk! unknownDisk Cfg Win Stats defaultCfg parseCfg cfgIssues quoted rowAt winOf nextSlots nextFlat okPerMin rateShare nonOkShare healthRows memFreeMB loadOne okShareOf clampF]
+  :x [schedTick! schedTickDisk! slotsDue? slotsRead! baseRead! levelRead! diskCutText! Disk diskLevel diskSlots diskWorst parseDf probeDisk! unknownDisk Cfg Win Stats defaultCfg parseCfg cfgIssues cfgErrors cfgChecked cfgEffective! quoted rowAt winOf nextSlots nextFlat okPerMin rateShare nonOkShare healthRows memFreeMB loadOne okShareOf clampF]
   :i [(aslGateway/subPace :a sp) (asl-tools/fleet/run :a fr)])
 
 ; (:m :ref SCHED :do "the light pool (Leon write slots, network bound) is bounded by machine resources and grows on goodput, the successful calls per minute of the last ledger window against the one before; a 429 share above softShare never halves the pool, it only holds growth or, when goodput is flat too, steps down by one; the strong reaction to 429 is per provider through the health multiplier of the rotation")
@@ -37,6 +37,38 @@ fn cfgIssues text: String -> (List String)
         (pctOk (and (and (>= raw.diskLowPct 1) (<= raw.diskLowPct 100)) (and (and (>= raw.diskStopPct 1) (<= raw.diskStopPct 100)) (< raw.diskLowPct raw.diskStopPct))))]
     (listAppend (if pctOk (list) (list ":diskLowPct/:diskStopPct need 1..100 with low under stop, defaults used"))
                 (if (>= raw.diskMinFreeMb 0) (list) (list ":diskMinFreeMb must be 0 or more, default used"))))
+
+fn knownKeys -> (List String)
+  (list ":sched" ":min" ":max" ":step" ":start" ":gainShare" ":flatWindows" ":softShare" ":minFreeMB" ":windowSec" ":diskLowPct" ":diskStopPct" ":diskMinFreeMb")
+
+; (:m :ref SCHED-MINMAX-LOUD :do "what makes a sched.asn row contradictory or unreadable: min above max, max or min under 1, a key that is not a Cfg field; each entry names the file and the keys, empty when the row is valid; unlike cfgIssues nothing is replaced by a default, the caller refuses the whole file")
+fn cfgErrors text: String path: String -> (List String)
+  (let [(raw (rawCfg text))
+        (keys (filter (fn [(w String)] -> Bool (stringStartsWith? w ":"))
+                      (stringSplit (stringReplace (stringReplace (stringReplace text "(" " ") ")" " ") "\n" " ") " ")))
+        (unknown (filter (fn [(k String)] -> Bool (not (listContains? (knownKeys) k))) keys))]
+    (listAppend
+      (listAppend (if (> raw.min raw.max) (list (str path ": :min " (stringFromInt64 raw.min) " is above :max " (stringFromInt64 raw.max))) (list))
+                  (if (or (< raw.max 1) (< raw.min 1)) (list (str path ": :max " (stringFromInt64 raw.max) " and :min " (stringFromInt64 raw.min) " must be 1 or more")) (list)))
+      (if (listEmpty? unknown) (list) (list (str path ": unknown keys " (stringJoin unknown " "))))))
+
+; (:m :ref SCHED-MINMAX-LOUD :do "parseCfg that refuses: err names the file and the keys when cfgErrors finds any")
+fn cfgChecked text: String path: String -> (Result Cfg String)
+  (let [(errs (cfgErrors text path))]
+    (if (listEmpty? errs) (ok (parseCfg text)) (err (stringJoin errs "; "))))
+
+; (:m :ref SCHED-MINMAX-LOUD :do "the config a tick uses: a valid file is taken and kept as dir/lastValidCfg.asn; a refused one keeps the last valid text (the defaults when none) and appends one (:schedRefused) row to dir/journal.asn per distinct error, never one per tick")
+fn ! cfgEffective! dir: String path: String text: String now: Int64 -> Cfg
+  (let [(lastPath (str dir "/lastValidCfg.asn"))
+        (markPath (str dir "/lastRefusal.txt"))]
+    (match (cfgChecked text path)
+      ((ok c) (let [(_ (fileWrite lastPath text)) (_ (fileWrite markPath ""))] c))
+      ((err e)
+        (let [(_ (if (= (resultOr (fileReadString markPath) "") e) (ok ())
+                   (let [(_ (fileWrite markPath e))]
+                     (fileAppend (str dir "/journal.asn") (str "(:schedRefused :at " (stringFromInt64 now) " :file \"" path "\" :err \"" e "\" :keeping " (if (fileExists? lastPath) "lastValid" "defaults") ")\n"))))) ]
+          (let [(kept (resultOr (fileReadString lastPath) ""))]
+            (if (stringEmpty? kept) (defaultCfg) (parseCfg kept)))))))
 
 fn rawCfg text: String -> Cfg
   (let [(d (defaultCfg))]
