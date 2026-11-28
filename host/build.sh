@@ -118,6 +118,7 @@ if [ -z "${CLANG:-}" ]; then
 fi
 export CLANG
 RT_NAME="libaslrt.a"
+NT_NAME="libaslrt-notrace.a"
 PACKAGES="$HERE/../packages"
 GC_ROUTE="$PACKAGES/asl-target-llvm/src/gcRoute.asl"
 RT_ABI="$PACKAGES/asl-target-llvm/src/rtAbi.asl"
@@ -128,10 +129,8 @@ ar_pack() {
   ZERO_AR_DATE=1 "${AR:-ar}" rcsD "$@" 2>/dev/null || ZERO_AR_DATE=1 "${AR:-ar}" rcs "$@"
 }
 
-# (:m :why "RUNTIME-NOHOST: the three emitters run as native programs a native asl1 compiled (ASL_NATIVE_ASL1, else the committed seed linked against an earlier libaslrt.a: ASL_NATIVE_RT, the out dir's, the newest cached, else one built from the runtime seed); there is no host to fall back to")
+# (:m :why "RUNTIME-NOHOST, GCR-SEED-NT: the three emitters run as native programs a native asl1 compiled (ASL_NATIVE_ASL1, else the committed seed linked against ASL_NATIVE_RT or the archive built from the runtime seed, the one runtime cut in the same rc mode as the seed IR); an earlier out-dir or cached archive may be of the other mode, so it is never the bootstrap runtime; there is no host to fall back to")
 SEED_DIR="$HERE/../seed"
-PRIOR_RT="$OUT/.libaslrt.prior.a"
-[ -f "$OUT/$RT_NAME" ] && cp -p "$OUT/$RT_NAME" "$PRIOR_RT"
 
 CACHE_DIR="${ASL_HOST_CACHE_DIR:-$HOME/.asl/run/hosts}"
 CACHE_OK=1
@@ -139,11 +138,6 @@ mkdir -p "$CACHE_DIR" 2>/dev/null || CACHE_OK=0
 
 prior_runtime() {
   if [ -n "${ASL_NATIVE_RT:-}" ] && [ -f "$ASL_NATIVE_RT" ]; then echo "$ASL_NATIVE_RT"; return 0; fi
-  if [ -f "$PRIOR_RT" ]; then echo "$PRIOR_RT"; return 0; fi
-  if [ "$CACHE_OK" = "1" ]; then
-    cached=$(ls -t "$CACHE_DIR"/rt/*/libaslrt.a 2>/dev/null | head -n 1)
-    [ -n "$cached" ] && { echo "$cached"; return 0; }
-  fi
   seed_runtime
 }
 
@@ -212,16 +206,23 @@ native_asl1() {
   fi
 }
 
+# (:m :why "GCR-SEED-NT: the seed row :rc names the mode its IR and runtime seed were cut in (absent: 0, a traced seed); emitters linked against the seed runtime compile in that mode, so an IR never links a runtime of the other mode")
+seed_rc_args() {
+  triple=$(seed_triple) || return 1
+  row=$(grep -F "(:seed :triple \"$triple\"" "$SEED_DIR/seed.asn" 2>/dev/null) || return 1
+  case "$row" in *":rc \"notrace\""*) echo "--rc notrace" ;; *) echo "" ;; esac
+}
+
 # (:m :why "sets EMIT_DIR to the compiled emitters; there is no host bootstrap left to fall back to")
 emitters() {
   dest=$1; EMIT_DIR=""; why=""
-  rt=$(prior_runtime)
+  rt=$(prior_runtime); rc_args=$(seed_rc_args)
   if [ -z "$rt" ]; then why="no earlier libaslrt.a to link a native asl1 against"
   elif ! asl1=$(native_asl1 "$rt"); then why="no native asl1"
   else
     mkdir -p "$dest/emit"
     for m in gcRoute rtAbi rtFloor; do
-      if ! (cd "$HERE/../.." && ASL_PRELUDE="$HERE/../prelude/prelude.asl" "$asl1" build "$PACKAGES/asl-target-llvm/src/$m.asl" -o "$dest/emit/$m.ll") >&2 \
+      if ! (cd "$HERE/../.." && ASL_PRELUDE="$HERE/../prelude/prelude.asl" "$asl1" build "$PACKAGES/asl-target-llvm/src/$m.asl" -o "$dest/emit/$m.ll" $rc_args) >&2 \
          || ! "$CLANG" -O0 -Wno-override-module -x ir "$dest/emit/$m.ll" -x none "$rt" -lm -o "$dest/emit/$m"; then
         why="the native asl1 could not build asl-target-llvm/$m"; break
       fi
@@ -237,20 +238,24 @@ emit() {
   env -u ASL_PRELUDE "$EMIT_DIR/$m" "$@"
 }
 
-# (:m :why "uninstrumented IR: the stack scan reads past frames")
+# (:m :why "GCR-SEED-NT: two archives from one emitter run: libaslrt.a keeps the traced collector every mode-0 program links today, libaslrt-notrace.a holds the untraced allocator for notrace IR (the seed, bootstrap stages and asl1 select it by name); rtAbi.o and rtFloor.o are shared, and GC_KEY names both archives")
 runtime() {
   dest=$1
   emitters "$dest"
   [ -n "$EMIT_DIR" ] || return 1
+  mkdir -p "$dest/nt"
   emit gcRoute "$dest/gcAsl.ll" || { echo "build.sh: asl-target-llvm/gcRoute did not write the collector module" >&2; return 1; }
   "$CLANG" -O2 -Wno-override-module -c -x ir "$dest/gcAsl.ll" -o "$dest/gcAsl.o" || { echo "build.sh: $CLANG did not compile the collector module" >&2; return 1; }
+  emit gcRoute "$dest/nt/gcAsl.ll" notrace || { echo "build.sh: asl-target-llvm/gcRoute did not write the untraced allocator module" >&2; return 1; }
+  "$CLANG" -O2 -Wno-override-module -c -x ir "$dest/nt/gcAsl.ll" -o "$dest/nt/gcAsl.o" || { echo "build.sh: $CLANG did not compile the untraced allocator module" >&2; return 1; }
   emit rtAbi "$dest/rtAbi.ll" || { echo "build.sh: asl-target-llvm/rtAbi did not write the runtime ABI module" >&2; return 1; }
   "$CLANG" -O2 -Wno-override-module -c -x ir "$dest/rtAbi.ll" -o "$dest/rtAbi.o" || { echo "build.sh: $CLANG did not compile the runtime ABI module" >&2; return 1; }
   emit rtFloor "$dest/rtFloor.ll" || { echo "build.sh: asl-target-llvm/rtFloor did not write the runtime floor module" >&2; return 1; }
   "$CLANG" -O2 -Wno-override-module -c -x ir "$dest/rtFloor.ll" -o "$dest/rtFloor.o" || { echo "build.sh: $CLANG did not compile the runtime floor module" >&2; return 1; }
-  rm -rf "$dest/gcAsl.ll" "$dest/rtAbi.ll" "$dest/rtFloor.ll" "$dest/$RT_NAME.tmp" "$dest/emit"
-  ar_pack "$dest/$RT_NAME.tmp" "$dest/rtFloor.o" "$dest/rtAbi.o" "$dest/gcAsl.o" && mv -f "$dest/$RT_NAME.tmp" "$dest/$RT_NAME"
-  rm -f "$dest/gcAsl.o" "$dest/rtAbi.o" "$dest/rtFloor.o"
+  rm -rf "$dest/gcAsl.ll" "$dest/nt/gcAsl.ll" "$dest/rtAbi.ll" "$dest/rtFloor.ll" "$dest/$RT_NAME.tmp" "$dest/$NT_NAME.tmp" "$dest/emit"
+  ar_pack "$dest/$RT_NAME.tmp" "$dest/rtFloor.o" "$dest/rtAbi.o" "$dest/gcAsl.o" && mv -f "$dest/$RT_NAME.tmp" "$dest/$RT_NAME" \
+    && ar_pack "$dest/$NT_NAME.tmp" "$dest/rtFloor.o" "$dest/rtAbi.o" "$dest/nt/gcAsl.o" && mv -f "$dest/$NT_NAME.tmp" "$dest/$NT_NAME" || return 1
+  rm -rf "$dest/gcAsl.o" "$dest/rtAbi.o" "$dest/rtFloor.o" "$dest/nt"
 }
 
 # (:m :why "a tree without the ASL packages (asl/host and asl/prelude copied alone) or a host without clang gets no libaslrt.a, said on stderr; asl build then reports it missing")
@@ -285,13 +290,14 @@ if runtime_possible; then
   if [ "$CACHE_OK" = "1" ] && [ "${ASL_HOST_CACHE:-1}" != "0" ]; then
     GC_KEY=$( (
       "$CLANG" --version 2>&1 | head -n 1
+      echo "archives=libaslrt.a+libaslrt-notrace.a"
       for f in "$HERE/../prelude/prelude.asl" "$PACKAGES"/asl-ir/src/*.asl "$PACKAGES"/asl-target-llvm/src/*.asl; do
         echo "${f##*/}"
         cat "$f"
       done
     ) | hash_stdin )
     GC_DIR="$CACHE_DIR/rt/$GC_KEY"
-    if [ ! -f "$GC_DIR/$RT_NAME" ]; then
+    if [ ! -f "$GC_DIR/$RT_NAME" ] || [ ! -f "$GC_DIR/$NT_NAME" ]; then
       GC_TMP="$CACHE_DIR/rt/.tmp.$$"
       rm -rf "$GC_TMP" && mkdir -p "$GC_TMP"
       trap 'rm -rf "$GC_TMP"; cold_release' EXIT
@@ -302,6 +308,9 @@ if runtime_possible; then
         mv -f "$GC_TMP/$RT_NAME" "$GC_DIR/$RT_NAME.tmp.$$"
         mv -f "$GC_DIR/$RT_NAME.tmp.$$" "$GC_DIR/$RT_NAME"
         cacheReadonly "$GC_DIR/$RT_NAME"
+        mv -f "$GC_TMP/$NT_NAME" "$GC_DIR/$NT_NAME.tmp.$$"
+        mv -f "$GC_DIR/$NT_NAME.tmp.$$" "$GC_DIR/$NT_NAME"
+        cacheReadonly "$GC_DIR/$NT_NAME"
       else
         RT_OK=0
       fi
@@ -310,7 +319,7 @@ if runtime_possible; then
       trap 'cold_release; exit 130' INT
       trap 'cold_release; exit 75' TERM
     fi
-    [ "$RT_OK" = "1" ] && install_copy "$GC_DIR/$RT_NAME" "$OUT/$RT_NAME"
+    [ "$RT_OK" = "1" ] && install_copy "$GC_DIR/$RT_NAME" "$OUT/$RT_NAME" && install_copy "$GC_DIR/$NT_NAME" "$OUT/$NT_NAME"
   else
     runtime "$OUT" || RT_OK=0
   fi
@@ -318,16 +327,16 @@ if runtime_possible; then
     echo "build.sh: runtime rebuild failed, keeping the existing $RT_NAME if one was already installed" >&2
   fi
 else
-  rm -f "$OUT/$RT_NAME"
+  rm -f "$OUT/$RT_NAME" "$OUT/$NT_NAME"
 fi
-rm -f "$PRIOR_RT"
 # (:m :why "NATIVECACHE: out/prelude.asl is a toolchain root of the native fingerprint and the ASL_PRELUDE of running suites; an unchanged copy keeps its bytes and stamp, and a changed one lands by rename, so a neighbour rebuilding the host never shows a reader a truncated file or a new stamp")
 cmp -s "$HERE/../prelude/prelude.asl" "$OUT/prelude.asl" || install_copy "$HERE/../prelude/prelude.asl" "$OUT/prelude.asl"
 
-# (:m :why "TOOLSHOST-THIN: a tree with no native CLI head gets one here, so a fresh clone runs no host at all: the seed asl1 compiles asl-cli/nativeBuild (cached by its sources), which builds native.asl and writes the head with the keys bin/asl's fallback build uses; a tree that has a head is left to asl-cli/nativeCli")
+# (:m :why "TOOLSHOST-THIN: a tree with no native CLI head gets one here, so a fresh clone runs no host at all: the seed asl1 compiles asl-cli/nativeBuild (cached by its sources), which builds native.asl and writes the head with the keys bin/asl's fallback build uses; a tree that has a head is left to asl-cli/nativeCli; GCR-SEED-NT: the seed binary is the one linked against the runtime seed (same rc mode as its IR); nativeBuild itself compiles in mode 0 against the traced libaslrt.a, since --rc notrace emits a second memmem declaration for it (MEMMEM-REDEF)")
 native_cli() {
   [ -f "$PACKAGES/asl-cli/src/nativeBuild.asl" ] || return 0
-  asl1=$(native_asl1 "$OUT/$RT_NAME") || { echo "build.sh: no native CLI: no native asl1" >&2; return 1; }
+  rt=$(prior_runtime) || { echo "build.sh: no native CLI: no runtime seed archive" >&2; return 1; }
+  asl1=$(native_asl1 "$rt") || { echo "build.sh: no native CLI: no native asl1" >&2; return 1; }
   root=$(cd "$HERE/../.." && pwd -P)
   clang_version=$("$CLANG" --version | head -n 1)
   deps=$(cd "$root" && ASL_PRELUDE="$root/asl/prelude/prelude.asl" "$asl1" deps asl/packages/asl-cli/src/nativeBuild.asl) || { echo "build.sh: no native CLI: asl1 deps of asl-cli/nativeBuild failed" >&2; return 1; }

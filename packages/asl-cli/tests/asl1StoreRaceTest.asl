@@ -2,6 +2,7 @@
   :x [runTests main]
   :i [(asl/packages/asl-cli/src/asl1Cache :a cache)
       (asl/packages/asl-cli/src/system :a sys)
+      (asl/packages/asl-cli/src/nativeBuild :a nb)
       (asl-tools/fleet/run :a run)])
 
 ; (:m :ref ASL1-STORE-RACE :do "four cold builders and one scanner on one private asl1 store, started through fleet/run with a 240 s bound: the builders share the pinned seed and bootstrap distinct keys through fake stages that sleep and a fake clang that fails with no input files when an IR input is missing; every builder must install, the store must hold no unpublished temp, and the scanner, which treats sha256 as the commit marker of an entry, must never see a marked entry that lacks its binary, key or deps")
@@ -38,6 +39,14 @@ fn strictClang -> String
 fn ! pinned! path: String text: String -> Bool
   (and (executable! path text)
        (match (fileReadBytes path) ((err _) false) ((ok b) (ok? (fileWrite (str path ".sha256") (str (bytesSha256 b) "\n"))))))
+
+; (:m :ref GCR-SEED-NT :do "every native stage links the notrace runtime, which a fake stage cannot emit, and there is no tracing stage to fall back to; the store gets a placeholder libaslrt-notrace.a under the variant key of each fake compiler (seed and native), so the race exercises the stage store, not the runtime build")
+fn ! prebuiltNotrace! root: String store: String compiler: String -> Bool
+  (let [(rt (str store "/rt"))]
+    (match (nb/variantKey! (nb/Build :root root :cache rt :tmp rt :lib "" :base "" :clangVersion "fixture-clang" :owner "" :deadlineNs 0 :maxDesc 1) (str root "/asl/packages") compiler "notrace")
+      ((err _) false)
+      ((ok key) (let [(dir (str rt "/rt-notrace-" key))]
+                  (and (ok? (dirCreate rt)) (and (ok? (dirCreate dir)) (ok? (fileWrite (str dir "/libaslrt-notrace.a") "!<arch>\n"))))))))
 
 fn ! workerMain! root: String -> (Result Int64 String)
   (match (envGet "ASL1_RACE_CLANG")
@@ -112,7 +121,9 @@ fn ! testRace -> Bool
     (match (sys/context!)
       ((err e) (do (pathRemove root) (assert false (str "context unavailable: " e))))
       ((ok ctx)
-        (let [(exe (str ctx.root "/bin/asl"))
+        (let [(rtReady (and (prebuiltNotrace! ctx.root store (str f "/seed")) (prebuiltNotrace! ctx.root store (str f "/native"))))
+              (_ (assert rtReady "the store holds a notrace runtime keyed by each fake compiler"))
+              (exe (str ctx.root "/bin/asl"))
               (testPath (str ctx.root "/asl/packages/asl-cli/tests/asl1StoreRaceTest.asl"))
               (jobFor (fn [(id String) (mode String)] -> run/Job
                         (run/job (list exe "run" testPath "main") ctx.root

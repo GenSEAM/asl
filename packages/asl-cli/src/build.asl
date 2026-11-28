@@ -216,26 +216,26 @@ fn ! linkAttempt! ctx: sys/Context clang: String flags: (List String) lib: Strin
 fn ! absolutePath! p: String -> String
   (if (stringStartsWith? p "/") p (str (resultOr (realPath ".") ".") "/" p))
 
-; (:m :ref NATIVE-FALLBACK-NOTRACE :do "the notrace runtime is built by a native asl1, so when none is available (an unusable cache dir) the build falls back to the tracing runtime, compiled and linked as :tracing, and says so on stderr, instead of failing ERR_BUILD after the interpreter fallback")
-fn ! effectiveMode! ctx: sys/Context clang: String lib: String requested: String -> String
+; (:m :ref GCR-SEED-NT :do "the notrace runtime is built by a native asl1, so when none is available (an unusable cache dir) the build stops ERR_BUILD before compiling; there is no tracing runtime to fall back to (NATIVE-FALLBACK-NOTRACE retired)")
+fn ! effectiveMode! ctx: sys/Context clang: String lib: String requested: String -> (Result String String)
   (if (!= requested "notrace")
-    requested
+    (ok requested)
     (match (cache/nativeAsl1! ctx lib clang)
-      ((ok _) requested)
-      ((err why) (do (sys/sayErr! (str "(:receipt :rc tracing :reason \"notrace runtime needs a native asl1: " (stringReplace why "\"" "'") "\" :effect \"compiled and linked with the tracing runtime\")"))
-                     "0"))))
+      ((ok _) (ok requested))
+      ((err why) (err (str "ERR_BUILD: the notrace runtime needs a native asl1: " why)))))
 
 ; (:m :ref BUILD-CACHE :do "after a link from a configured :objStore the store is swept under the :native storeCap and storeMinAge rows, unless :native :sweep is false; an entry used within storeMinAge stays, which covers every build still running against the store")
 fn ! sweepStore! objs: String dir: String -> Int64
   (if (nb/sweepOn? dir) (nb/sweepObjectsAs! objs objs (nb/storeCapFor! dir) (nb/storeMinAgeNs! dir) (procSelf)) 0)
 
 fn ! link! ctx: sys/Context clang: String lib: String target: String out: String tmp: String requested: String shape: (Pair Int64 String) exact: Bool links: (List String) -> Int64
-  (let [(mode (effectiveMode! ctx clang lib requested))
+  (let [(modeChosen (effectiveMode! ctx clang lib requested))
+        (mode (resultOr modeChosen requested))
         (here (sys/parentOf (resultOr (realPath target) target)))
         (objs (nb/objStoreFor! here))
         (ll (str tmp "/out.ll"))
         (part (absolutePath! (str out ".part" (stringFromInt64 (procSelf)))))
-        (compiled (compileLl! ctx clang lib target ll mode))]
+        (compiled (match modeChosen ((err e) (fail e 1)) ((ok _) (compileLl! ctx clang lib target ll mode))))]
     (cond
       ((or (!= compiled 0) (not (sys/isFile? ll)))
         (do (drop! ll) (drop! tmp) (if (!= compiled 0) compiled 1)))

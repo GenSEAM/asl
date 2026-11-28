@@ -622,6 +622,12 @@ fn ! useEntry! b: Build dir: String -> Unit
 fn seedDirOf b: Build row: String -> String
   (str b.cache "/seed-" (optionOr (seedField row "llSha256") "") "-" (optionOr (stringSlice b.base 0 16) b.base))
 
+; (:m :ref GCR-SEED-NT :do "a seed row :rc notrace links the untraced libaslrt-notrace.a beside b.lib, a row without it the traced b.lib, so the seed IR never runs on a runtime of the other mode")
+fn seedBuild b: Build row: String -> Build
+  (if (and (= (seedField row "rc") (some "notrace")) (stringEndsWith? b.lib "/libaslrt.a"))
+    (with b :lib (str (optionOr (stringSlice b.lib 0 (- (stringLength b.lib) (stringLength "libaslrt.a"))) "") "libaslrt-notrace.a"))
+    b)
+
 fn ! seed! b: Build row: String -> (Result String String)
   (let [(file (optionOr (seedField row "file") ""))
         (llSha (optionOr (seedField row "llSha256") ""))
@@ -637,7 +643,7 @@ fn ! seed! b: Build row: String -> (Result String String)
           (cond
             ((not (passed? d)) (err (failure (str "gzip -dc " file) d)))
             ((!= (resultOr (shaOf ll) "") llSha) (err (str "seed " file " did not unpack to llSha256 " llSha)))
-            (else (match (link! b ll (str b.tmp "/seed.bin"))
+            (else (match (link! (seedBuild b row) ll (str b.tmp "/seed.bin"))
                     ((err e) (err e))
                     ((ok bin) (match (dirCreate dir)
                       ((err e) (err (str "cannot create " dir ": " e)))

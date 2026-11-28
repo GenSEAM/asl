@@ -249,19 +249,7 @@ fn ! latestHeadBinary! heads: (List String) -> (Option String)
           (let [(key (sys/stripTrailingNewlines rawKey))]
             (cond
               ((usable? key) (some (binaryPath! key)))
-              ((usableTracing? key) (some (str (entryDir! key) "-tracing/asl1-native")))
               (else (latestHeadBinary! (optionOr (listTail heads) (list))))))))))
-
-; (:m :ref TOOLNT :do "a tracing fallback entry is a valid prior compiler for the next bootstrap, but never satisfies usable? for the notrace key, so asl build keeps retrying the notrace stage")
-fn ! usableTracing? key: String -> Bool
-  (let [(dir (str (entryDir! key) "-tracing")) (binary (str dir "/asl1-native"))]
-    (and (sys/isFile? binary)
-      (and (sys/executable? binary)
-        (match (fileReadString (str dir "/sha256"))
-          ((err _) false)
-          ((ok expected) (match (shaFile binary)
-            ((err _) false)
-            ((ok actual) (= (sys/stripTrailingNewlines expected) actual))))))))
 
 fn seedField row: String key: String -> (Option String)
   (let [(parts (stringSplit row (str ":" key " ")))]
@@ -319,6 +307,12 @@ fn ! linkSeed! dir: String gz: String llBytes: String llSha: String lib: String 
                           ((err e) (do (drop part) (err (str "ERR_SEED_IO: " e))))
                           ((ok _) (ok binary)))))))))))))))))
 
+; (:m :ref GCR-SEED-NT :do "a seed row :rc notrace is notrace IR and links the untraced archive installed beside lib (libaslrt-notrace.a); a row without it is mode-0 IR and links lib, the traced archive")
+fn seedLib row: String lib: String -> String
+  (if (and (= (seedField row "rc") (some "notrace")) (stringEndsWith? lib "/libaslrt.a"))
+    (str (optionOr (stringSlice lib 0 (- (stringLength lib) (stringLength "libaslrt.a"))) "") "libaslrt-notrace.a")
+    lib)
+
 fn ! checkedInSeed! root: String lib: String clang: String -> (Result String String)
   (match (sys/capture! (list "env" "TMPDIR=/tmp" clang "-dumpmachine") (none))
     ((err e) (err (str "ERR_SEED_CLANG: " e)))
@@ -340,7 +334,7 @@ fn ! checkedInSeed! root: String lib: String clang: String -> (Result String Str
                   ((validSeed? binary) (ok binary))
                   (else (match (dirCreate dir)
                     ((err e) (err (str "ERR_SEED_IO: cannot create " dir ": " e)))
-                    ((ok _) (linkSeed! dir gz (optionOr (seedField row "llBytes") "") llSha lib clang)))))))))))))
+                    ((ok _) (linkSeed! dir gz (optionOr (seedField row "llBytes") "") llSha (seedLib row lib) clang)))))))))))))
 
 fn ! validSeed? path: String -> Bool
   (match (fileReadString (str path ".sha256"))
@@ -369,15 +363,11 @@ fn ! notraceLib! compiler: String root: String lib: String clang: String -> (Res
           ((ok _) (nb/notraceRuntime! (nb/Build :root root :cache dir :tmp dir :lib lib :base "" :clangVersion version :owner "" :deadlineNs (+ (monotonicNs) 1800000000000) :maxDesc 32)
                                       compiler (str root "/asl/packages")))))))
 
+; (:m :ref GCR-SEED-NT :do "a stage whose notrace runtime cannot be built fails; there is no tracing stage to fall back to")
 fn ! nativeStage! compiler: String source: String root: String lib: String clang: String -> (Result String String)
   (match (notraceLib! compiler root lib clang)
     ((ok ntLib) (stageWith! root compiler source ntLib clang (list "--rc" "notrace")))
-    ((err why) (do (sys/sayErr! (str "(:receipt :rc tracing :reason \"notrace runtime unavailable: " (stringReplace why "\"" "'") "\" :effect \"this asl1 is a tracing build, cached beside the notrace key and rebuilt on the next call\")"))
-                   (match (stageWith! root compiler source lib clang (list))
-                     ((err e) (err e))
-                     ((ok part) (match (fileWrite (str part ".tracing") "tracing\n")
-                       ((err e) (do (drop part) (err (str "cannot mark the tracing stage: " e))))
-                       ((ok _) (ok part))))))))
+    ((err why) (err (str "ERR_BUILD: native asl1 stage needs the notrace runtime: " why))))
 
 ; (:m :ref ASL1-STORE-RACE :do "a stage names its IR and output by pid and clock, never by the compiler path alone: concurrent cold builds share the seed and the newest cached compiler, and the fixed names <compiler>.boot.ll, .boot.native and their .partN.ll made one builder overwrite or drop the files another was linking (clang: no input files, native asl1 stage failed exit 127); only a stage output this call made is dropped")
 fn ! stageWith! root: String compiler: String source: String lib: String clang: String rcArgs: (List String) -> (Result String String)
@@ -385,7 +375,7 @@ fn ! stageWith! root: String compiler: String source: String lib: String clang: 
         (ll (str compiler ".boot." tag ".ll"))
         (part (str compiler ".boot." tag ".native"))
         (compiled (sys/runAt! root (listAppend (jp/niceWords) (listAppend (list compiler "build" source "-o" ll) rcArgs))))
-        (inputCleanup (if (and (stringContains? compiler ".boot.") (stringEndsWith? compiler ".native")) (and (drop compiler) (drop (str compiler ".tracing"))) true))]
+        (inputCleanup (if (and (stringContains? compiler ".boot.") (stringEndsWith? compiler ".native")) (drop compiler) true))]
     (if (!= compiled 0)
       (do (drop ll) (drop part) (err (str "native asl1 stage failed (exit " (stringFromInt64 compiled) ")")))
       (let [(linked (partsLink! root clang lib ll part))]
@@ -434,21 +424,15 @@ fn buildNativeTransaction! root: String key: String closure: String previousFn: 
           (fn [(stage2 String)] -> (Result String String)
             (installStage! stage2 part binary keyTmp shaTmp depsTmp entry key closure))))
 
-; (:m :ref TOOLNT :do "a stage that fell back to the tracing runtime is installed under <key>-tracing with rc=tracing, never under the notrace key, so usable? stays false for the key and the next call rebuilds the notrace stage; a notrace stage writes rc=notrace next to its binary")
+; (:m :ref TOOLNT :do "every installed stage is a notrace build and writes rc=notrace next to its binary")
 fn ! installStage! stage2: String part: String binary: String keyTmp: String shaTmp: String depsTmp: String entry: String key: String closure: String -> (Result String String)
-  (let [(tracing (fileExists? (str stage2 ".tracing")))
-        (dir (if tracing (str entry "-tracing") entry))
-        (rel (fn [(path String)] -> String (str dir (optionOr (stringSlice path (stringLength entry) (stringLength path)) ""))))
-        (made (if tracing (do (drop (str stage2 ".tracing")) (dirCreate dir)) (ok ())))]
-    (match made
-      ((err e) (err (str "cannot create the tracing stage dir: " e)))
-      ((ok _) (match (pathRename stage2 (rel part))
-        ((err e) (err (str "cannot stage bootstrapped native asl1: " e)))
-        ((ok _) (match (installNative! (rel part) (rel binary) (rel keyTmp) (rel shaTmp) (rel depsTmp) dir key closure)
-          ((err e) (err e))
-          ((ok installed) (match (fileWrite (str dir "/rc") (if tracing "tracing\n" "notrace\n"))
-            ((err e) (err (str "cannot write the rc marker: " e)))
-            ((ok _) (ok installed))))))))))
+  (match (pathRename stage2 part)
+    ((err e) (err (str "cannot stage bootstrapped native asl1: " e)))
+    ((ok _) (match (installNative! part binary keyTmp shaTmp depsTmp entry key closure)
+      ((err e) (err e))
+      ((ok installed) (match (fileWrite (str entry "/rc") "notrace\n")
+        ((err e) (err (str "cannot write the rc marker: " e)))
+        ((ok _) (ok installed)))))))
 
 fn ! lockOwnerAlive? lockPath: String -> (Result Bool String)
   (match (fileReadString lockPath)

@@ -1,6 +1,6 @@
 (module asl-cli/tests/asl1BootstrapTest
   :x [runTests main]
-  :i [(asl-cli/asl1Cache :a cache) (asl-cli/system :a sys)])
+  :i [(asl-cli/asl1Cache :a cache) (asl-cli/system :a sys) (asl-cli/nativeBuild :a nb)])
 
 fn ! tempRoot -> String
   (str "/tmp/asl1BootstrapTest_" (stringFromInt64 (monotonicNs)))
@@ -32,7 +32,8 @@ fn ! main -> (Result Int64 String)
                                                (and (= expected "stageFailed") (= e "native asl1 stage failed (exit 7)")))
                                            (or (or (and (= expected "retried") (stringContains? e "native asl1 stage failed (exit 7); retried from the seed: native asl1 stage failed (exit 7)"))
                                                    (and (= expected "stale") (stringStartsWith? e "ERR_SEED_STALE: ")))
-                                               (and (= expected "seedSha") (stringStartsWith? e "ERR_SEED_SHA: "))))
+                                               (or (and (= expected "seedSha") (stringStartsWith? e "ERR_SEED_SHA: "))
+                                                   (and (= expected "noNotrace") (stringContains? e "ERR_BUILD: native asl1 stage needs the notrace runtime: ")))))
                             (do (sys/say! e) (ok 0))
                             (err e)))
                           ((ok binary) (if (= expected "staged")
@@ -77,13 +78,23 @@ fn ! hasInstalledNative? path: String -> Bool
       (and (fileExists? (str path "/" entry "/sha256"))
         (sys/executable? (str path "/" entry "/asl1-native")))))
 
-; (:m :ref TOOLNT :do "the fixtures' fake clang cannot build the notrace runtime, so every installed stage there is the tracing fallback: it lives under <key>-tracing with rc=tracing and no entry under the plain key holds a binary, so the next call retries the notrace build")
-fn ! onlyTracingEntries? path: String -> Bool
+; (:m :ref GCR-SEED-NT :do "every installed stage is a notrace build: rc=notrace beside the binary and no <key>-tracing entry")
+fn ! onlyNotraceEntries? path: String -> Bool
   (let [(entries (entriesWithBinary path))]
     (and (not (listEmpty? entries))
       (listAll? (fn [(entry String)] -> Bool
-                  (and (stringEndsWith? entry "-tracing") (= (resultOr (fileReadString (str path "/" entry "/rc")) "") "tracing\n")))
+                  (and (not (stringEndsWith? entry "-tracing")) (= (resultOr (fileReadString (str path "/" entry "/rc")) "") "notrace\n")))
                 entries)))
+
+; (:m :ref GCR-SEED-NT :do "the fake clang cannot build a notrace runtime, so the fixture pins one per fake compiler under the key notraceLib! computes (clang line, compiler sha, runtime closure of root); a cache left unpinned shows the stage failing instead of falling back to tracing")
+fn ! pinNotraceRt! cache: String root: String compilers: (List String) -> Bool
+  (let [(b (nb/Build :root root :cache (str cache "/rt") :tmp (str cache "/rt") :lib "" :base "" :clangVersion "fixture-clang" :owner "" :deadlineNs 0 :maxDesc 1))]
+    (listAll? (fn [(c String)] -> Bool
+                (match (nb/variantKey! b (str root "/asl/packages") c "notrace")
+                  ((err _) false)
+                  ((ok key) (let [(dir (str cache "/rt/rt-notrace-" key))]
+                              (and (ok? (dirCreate (str cache "/rt"))) (and (ok? (dirCreate dir)) (ok? (fileWrite (str dir "/libaslrt-notrace.a") "fixture notrace runtime\n"))))))))
+              compilers))
 
 fn ! testColdBootstrapRequiresSeedBeforeStages -> Bool
   (let [(root (tempRoot))
@@ -185,6 +196,9 @@ fn ! testColdBootstrapRequiresSeedBeforeStages -> Bool
                 (_ (assert (= (sys/stripTrailingNewlines (resultOr (fileReadString clangLog) "")) "--version") "fake native toolchain receives only its version query"))
                 (_ (assert (onlyEmptyCacheEntry? cacheRoot) "missing seed leaves only the synchronization guard, no binary or cache metadata"))
                 (_ (assert (not (fileExists? (str seed ".sha256"))) "missing seed does not create a seed digest"))
+                (compilers (list seedFixture (str fixture "/native-compiler") (str fixture "/failing-native-compiler")))
+                (_ (assert (and (pinNotraceRt! cacheRoot ctx.root compilers) (and (pinNotraceRt! failedCacheRoot ctx.root compilers) (pinNotraceRt! relativeCacheRoot ctx.root compilers)))
+                           "a notrace runtime is pinned for every fixture compiler"))
                 (seededChild (sys/captureWith! (list host "run" testPath "main") (none)
                   (list (str "ASL1_BOOT_ROOT=" ctx.root)
                     (str "ASL1_FAKE_HOST=" fakeHost)
@@ -203,11 +217,11 @@ fn ! testColdBootstrapRequiresSeedBeforeStages -> Bool
                   (_ (assert (match seedResult ((none) false) ((some captured) (= captured.exitCode 0))) "seeded nativeAsl1! produces an installed compiler"))
                   (_ (assert (match seedResult ((none) false) ((some captured) (stringContains? captured.stdout "BUILT"))) "seeded bootstrap reports its installed result"))
                   (_ (assert (match seedResult ((none) false) ((some captured) (not (stringContains? captured.stderr "ERR_MAIN_FAILED")))) "seeded bootstrap has no main failure diagnostic"))
-                  (_ (assert (= (resultOr (fileReadString stageLog) "") "seed\nseed\nnative\nnative\n") "both native stages run in order, seed then stage one"))
+                  (_ (assert (= (resultOr (fileReadString stageLog) "") "seed\nnative\n") (str "both native stages run in order, seed then stage one: " (resultOr (fileReadString stageLog) "") (match seedResult ((none) "") ((some captured) captured.stderr)))))
                   (_ (assert (not (stringContains? (resultOr (fileReadString hostLog) "") " build ")) "seeded bootstrap does not interpret the compiler build"))
                   (_ (assert (stringStartsWith? (resultOr (fileReadString clangLog) "") "--version\n--version\n") "both native requests query toolchain version before linking"))
                   (_ (assert (hasInstalledNative? cacheRoot) "second-stage compiler is installed with digest and executable bit"))
-                  (_ (assert (onlyTracingEntries? cacheRoot) "a stage that fell back to the tracing runtime is cached under <key>-tracing with rc=tracing, never under the notrace key"))
+                  (_ (assert (onlyNotraceEntries? cacheRoot) "every installed stage is a notrace build with rc=notrace, never a <key>-tracing entry"))
                   (clearedStages (pathRemove stageLog))
                   (priorChild (sys/captureWith! (list host "run" testPath "main") (none)
                     (list (str "ASL1_BOOT_ROOT=" ctx.root)
@@ -227,11 +241,11 @@ fn ! testColdBootstrapRequiresSeedBeforeStages -> Bool
                   (_ (assert (some? priorResult) "cold request with a prior cache entry starts"))
                   (_ (assert (match priorResult ((none) false) ((some captured) (= captured.exitCode 0))) "prior cached native binary bootstraps a distinct cold key"))
                   (_ (assert (match priorResult ((none) false) ((some captured) (stringContains? captured.stdout "BUILT"))) "prior-cache bootstrap returns its installed compiler"))
-                  (_ (assert (= (resultOr (fileReadString stageLog) "") "native\nnative\nnative\nnative\nnative\n") "a deps probe on the cached compiler precedes both build stages, without falling back to the seed"))
+                  (_ (assert (= (resultOr (fileReadString stageLog) "") "native\nnative\nnative\n") (str "a deps probe on the cached compiler precedes both build stages, without falling back to the seed: " (resultOr (fileReadString stageLog) ""))))
                   (_ (assert (not (fileExists? seed)) "a cached compiler is never promoted to the bootstrap seed"))
                   (_ (assert (not (fileExists? (str seed ".sha256"))) "no seed digest is written for a cached compiler"))
                   (_ (assert (hasInstalledNative? cacheRoot) "prior-cache bootstrap installs the second-stage binary"))
-                  (_ (assert (onlyTracingEntries? cacheRoot) "a stage that fell back to the tracing runtime is cached under <key>-tracing with rc=tracing, never under the notrace key"))
+                  (_ (assert (onlyNotraceEntries? cacheRoot) "every installed stage is a notrace build with rc=notrace, never a <key>-tracing entry"))
                   (clearedFailureStages (pathRemove stageLog))
                   (failedChild (sys/captureWith! (list host "run" testPath "main") (none)
                     (list (str "ASL1_BOOT_ROOT=" ctx.root)
@@ -251,7 +265,7 @@ fn ! testColdBootstrapRequiresSeedBeforeStages -> Bool
                   (_ (assert (some? failedResult) "failing native stage process starts"))
                   (_ (assert (match failedResult ((none) false) ((some captured) (= captured.exitCode 0))) "native-stage failure is returned through the production entry point"))
                   (_ (assert (match failedResult ((none) false) ((some captured) (stringContains? captured.stdout "native asl1 stage failed (exit 7)"))) "native-stage failure reports its exact process error"))
-                  (_ (assert (= (resultOr (fileReadString stageLog) "") "seed\nseed\nnative-failed\nnative-failed\n") "failing stage follows the successful seed stage and stops before stage two"))
+                  (_ (assert (= (resultOr (fileReadString stageLog) "") "seed\nnative-failed\n") (str "failing stage follows the successful seed stage and stops before stage two: " (resultOr (fileReadString stageLog) ""))))
                   (_ (assert (not (hasInstalledNative? failedCacheRoot)) "failed native stage installs no cache binary"))
                   (relativeChild (sys/captureWith! (list host "run" testPath "main") (some fixture)
                     (list (str "ASL1_BOOT_ROOT=" ctx.root)
@@ -271,7 +285,27 @@ fn ! testColdBootstrapRequiresSeedBeforeStages -> Bool
                   (_ (assert (ok? relativeCacheMade) "root-relative deps case has its own cache directory"))
                   (_ (assert (match relativeResult ((none) false) ((some captured) (and (= captured.exitCode 0) (stringContains? captured.stdout "BUILT")))) (str "root-relative deps lines (asl1 deps since ASL1SELF) hash under the workspace root even when the caller runs elsewhere: " (match relativeResult ((none) "no child") ((some captured) (str captured.stdout captured.stderr))))))
                   (_ (assert (hasInstalledNative? relativeCacheRoot) "root-relative deps key installs its compiler"))
-                  (_ (assert (onlyTracingEntries? relativeCacheRoot) "a stage that fell back to the tracing runtime is cached under <key>-tracing with rc=tracing, never under the notrace key"))
+                  (_ (assert (onlyNotraceEntries? relativeCacheRoot) "every installed stage is a notrace build with rc=notrace, never a <key>-tracing entry"))
+                  (unpinnedCacheRoot (str root "/unpinned-cache"))
+                  (unpinnedMade (dirCreate unpinnedCacheRoot))
+                  (unpinnedChild (sys/captureWith! (list host "run" testPath "main") (none)
+                    (list (str "ASL1_BOOT_ROOT=" ctx.root)
+                      (str "ASL1_FAKE_HOST=" fakeHost)
+                      (str "ASL1_FAKE_CLANG=" fakeClang)
+                      (str "ASL1_FAKE_SOURCE=" source)
+                      (str "ASL1_NATIVE_SCRIPT=" (str fixture "/native-compiler"))
+                      (str "ASL1_STAGE_LOG=" stageLog)
+                      (str "ASL1_HOST_LOG=" hostLog)
+                      (str "ASL1_CLANG_LOG=" clangLog)
+                      (str "ASL_NATIVE_ASL1_CACHE=" unpinnedCacheRoot)
+                      (str "ASL_NATIVE_ASL1_SEED=" seedFixture)
+                      (str "ASL_NATIVE_ASL1_SOURCE=" source)
+                      "ASL1_EXPECT=noNotrace")))
+                  (unpinnedResult (match unpinnedChild ((err _) (none)) ((ok captured) (some captured))))
+                  (_ (assert (ok? unpinnedMade) "the unpinned case has its own cache directory"))
+                  (_ (assert (match unpinnedResult ((none) false) ((some captured) (and (= captured.exitCode 0) (stringContains? captured.stdout "ERR_BUILD: native asl1 stage needs the notrace runtime: "))))
+                             (str "a stage whose notrace runtime cannot be built fails ERR_BUILD instead of installing a tracing stage: " (match unpinnedResult ((none) "no child") ((some captured) (str captured.stdout captured.stderr))))))
+                  (_ (assert (not (hasInstalledNative? unpinnedCacheRoot)) "no stage binary, tracing or not, is installed without a notrace runtime"))
                   (passed true)]
               (cleanup root passed)))))))
 
@@ -353,6 +387,11 @@ fn ! testSeedSelection -> Bool
       ((err e) (do (pathRemove root) (assert (stringEmpty? e) (str "context unavailable: " e)) false))
       ((ok ctx)
         (let [(_ (assert made "seed selection fixtures are written"))
+              (linkedPackages (sys/capture! (list "ln" "-s" (str ctx.root "/asl/packages") (str good "/asl/packages")) (none)))
+              (compilers (map (fn [(n String)] -> String (str f "/" n)) (list "native" "failing" "seed" "staleSeed")))
+              (_ (assert (and (match linkedPackages ((ok c) (= c.exitCode 0)) ((err _) false))
+                              (listAll? (fn [(c String)] -> Bool (pinNotraceRt! c good compilers)) (list (str root "/cacheA") (str root "/cacheC") (str root "/cacheD"))))
+                         "the fixture repo sees the runtime sources and every staging cache has a pinned notrace runtime"))
               (checkedIn (seedChild! ctx f (str root "/cacheA") (none) (src 0) "native" "staged" good))
               (checkedInStages (stages! f))
               (llSha (bytesSha256 (stringToBytes "fixture ir\n")))

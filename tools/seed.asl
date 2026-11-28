@@ -1,5 +1,5 @@
 (module asl-tools/seed
-  :x [Entry Stages seedDir manifestPath compilerSource runtimeArchive fibSource tripleKey seedFileFor parseManifest entryFor bytesCheck unpack verifyEntry verify manifestRow replaceRow link linkArgv linkWith compileWith compileRc bootstrap importPaths sourceClosure sourceDigest staleness checkVerdict regen crossTargets crossTarget RuntimeEntry runtimeModules runtimeFileFor parseRuntime runtimeRow replaceRuntimeRows runtimeDigest runtimeStaleness main]
+  :x [Entry Stages stageRc emitterArgs seedDir manifestPath compilerSource runtimeArchive notraceArchive archiveFor linkFor fibSource tripleKey seedFileFor parseManifest entryFor bytesCheck unpack verifyEntry verify manifestRow replaceRow link linkArgv linkWith compileWith compileRc bootstrap importPaths sourceClosure sourceDigest staleness checkVerdict regen crossTargets crossTarget RuntimeEntry runtimeModules runtimeFileFor parseRuntime runtimeRow replaceRuntimeRows runtimeDigest runtimeStaleness main]
   :i [(asl-tools/fleet/run :a fr) (asl/packages/asl-cli/src/asl1Cache :a ac)])
 
 (schema Entry
@@ -11,7 +11,8 @@
   (:f llSha256 String)
   (:f fingerprint String)
   (:f sourceDigest String)
-  (:f sourceCommit String))
+  (:f sourceCommit String)
+  (:f rc String :default "0"))
 
 (schema Stages
   (:f stage1 String)
@@ -43,6 +44,13 @@ fn compilerSource -> String
 
 fn runtimeArchive -> String
   "asl/host/out/libaslrt.a"
+
+; (:m :ref GCR-SEED-NT :do "notrace IR links the untraced archive build.sh installs beside the traced libaslrt.a; a seed row without :rc notrace is mode-0 IR and links the traced one, so no IR ever runs on a runtime of the other mode")
+fn notraceArchive -> String
+  "asl/host/out/libaslrt-notrace.a"
+
+fn archiveFor rc: String -> String
+  (if (= rc "notrace") (notraceArchive) (runtimeArchive))
 
 fn fibSource -> String
   "tests/conformance/bootstrap/fibProgram.asl"
@@ -77,6 +85,10 @@ fn seedFileFor key: String -> String
 
 fn runtimeModules -> (List (Pair String String))
   (list (pair "gcAsl" "gcRoute") (pair "rtAbi" "rtAbi") (pair "rtFloor" "rtFloor"))
+
+; (:m :ref GCR-SEED-NT :do "gcRoute takes notrace after its output path: the runtime seed's gcAsl module is the untraced allocator, never the collector")
+fn emitterArgs module: String -> (List String)
+  (if (= module "gcAsl") (list "notrace") (list))
 
 fn emitterSource emitter: String -> String
   (str "asl/packages/asl-target-llvm/src/" emitter ".asl")
@@ -132,7 +144,8 @@ fn entryOfRow row: String -> (Option Entry)
                   :llSha256 (optionOr (fieldOf row "llSha256") "")
                   :fingerprint (optionOr (fieldOf row "fingerprint") "")
                   :sourceDigest (optionOr (fieldOf row "sourceDigest") "")
-                  :sourceCommit (optionOr (fieldOf row "sourceCommit") "")))))
+                  :sourceCommit (optionOr (fieldOf row "sourceCommit") "")
+                  :rc (optionOr (fieldOf row "rc") "0")))))
 
 fn parseManifest text: String -> (List Entry)
   (fold (fn [(acc (List Entry)) (l String)] -> (List Entry)
@@ -216,10 +229,18 @@ fn ! linkWith root: String ll: String out: String lib: String -> (Result String 
     (if (and (= d.exit 0) (fileExists? out)) (ok out) (err (str "ERR_SEED_LINK: clang " ll " (" d.verdict " exit " d.exit "): " (stringTrim d.out)))))
 
 fn ! link root: String ll: String out: String -> (Result String String)
-  (linkWith root ll out (str root "/" (runtimeArchive)))
+  (linkFor root ll out "notrace")
+
+fn ! linkFor root: String ll: String out: String rc: String -> (Result String String)
+  (let [(lib (str root "/" (archiveFor rc)))]
+    (if (fileExists? lib) (linkWith root ll out lib) (err (str "ERR_SEED_LINK: " lib " is missing; rebuild it with sh asl/host/build.sh"))))
+
+; (:m :ref GCR-SEED-NT :do "every seed stage, emitter and fixture build compiles --rc notrace: the seed IR and the runtime it emits carry no tracing collector")
+fn stageRc -> (List String)
+  (list "--rc" "notrace")
 
 fn ! compileWith root: String compiler: String entry: String out: String -> (Result String String)
-  (compileRc root compiler entry out (list))
+  (compileRc root compiler entry out (stageRc))
 
 fn ! compileRc root: String compiler: String entry: String out: String rc: (List String) -> (Result String String)
   (if (not (notHost? compiler)) (err (str "ERR_SEED_STAGE: " compiler " is the host interpreter, not a stage binary"))
@@ -235,7 +256,7 @@ fn ! bootstrap root: String e: Entry work: String -> (Result Stages String)
   (match (verifyEntry root e work)
     ((err x) (err x))
     ((ok seedPath)
-     (match (link root seedPath (str work "/stage1"))
+     (match (linkFor root seedPath (str work "/stage1") e.rc)
        ((err x) (err x))
        ((ok s1) (match (compileRc root s1 (compilerSource) (str work "/stage2.ll") (list "--rc" "notrace"))
                   ((err x) (err x))
@@ -292,10 +313,10 @@ fn runtimeStaleness e: RuntimeEntry current: String -> (Option String)
   (if (= e.sourceDigest current) (none) (some (str "sourceDigest " e.sourceDigest " in the manifest, " current " in the tree (runtime cut at " e.sourceCommit ")")))
 
 fn manifestRow e: Entry -> String
-  (str "  (:seed :triple \"" e.triple "\" :file \"" e.file "\" :bytes " e.bytes " :sha256 \"" e.sha256 "\" :llBytes " e.llBytes " :llSha256 \"" e.llSha256 "\" :fingerprint \"" e.fingerprint "\" :sourceDigest \"" e.sourceDigest "\" :sourceCommit \"" e.sourceCommit "\")")
+  (str "  (:seed :triple \"" e.triple "\" :file \"" e.file "\" :bytes " e.bytes " :sha256 \"" e.sha256 "\" :llBytes " e.llBytes " :llSha256 \"" e.llSha256 "\" :fingerprint \"" e.fingerprint "\" :sourceDigest \"" e.sourceDigest "\" :sourceCommit \"" e.sourceCommit "\" :rc \"" e.rc "\")")
 
 fn manifestHeader -> String
-  "(:seeds :v 1 :format \"whole-program LLVM IR of asl/packages/asl-compiler/src/asl1.asl, gzip -9 -n, one per triple; sha256/bytes of the .gz, llSha256/llBytes of the IR\" :regen \"bin/asl run asl/tools/seed.asl regen\" :link \"gzip -dc asl1.ll.gz > asl1.ll; clang -x ir asl1.ll -x none asl/host/out/libaslrt.a -lm\" :runtime \"libaslrt.a holds rtFloor.o, rtAbi.o and gcAsl.o, all emitted from ASL by build.sh (RT-FLOOR)\" :policy \"regenerate only when seedFixpointTest needs it (stage2.ll differs from stage3.ll) or at a release, never per commit; asl/tools/seed.asl check compares sourceDigest (sha256 over the asl1 import closure and the prelude) with the tree and rewrites nothing\""
+  "(:seeds :v 1 :format \"whole-program LLVM IR of asl/packages/asl-compiler/src/asl1.asl, gzip -9 -n, one per triple; sha256/bytes of the .gz, llSha256/llBytes of the IR\" :regen \"bin/asl run asl/tools/seed.asl regen\" :link \"gzip -dc asl1.ll.gz > asl1.ll; clang -x ir asl1.ll -x none asl/host/out/libaslrt-notrace.a -lm (a row without :rc notrace links asl/host/out/libaslrt.a)\" :runtime \"libaslrt.a holds rtFloor.o, rtAbi.o and the traced gcAsl.o, libaslrt-notrace.a the same with the untraced gcAsl.o, all emitted from ASL by build.sh (RT-FLOOR, GCR-SEED-NT)\" :rc \"a row :rc notrace seed and its runtime seed were cut --rc notrace\" :policy \"regenerate only when seedFixpointTest needs it (stage2.ll differs from stage3.ll) or at a release, never per commit; asl/tools/seed.asl check compares sourceDigest (sha256 over the asl1 import closure and the prelude) with the tree and rewrites nothing\""
 
 fn replaceRow text: String e: Entry -> String
   (let [(others (filter (fn [(o Entry)] -> Bool (!= o.triple e.triple)) (parseManifest text)))
@@ -318,13 +339,13 @@ fn ! freshWork -> (Result String String)
   (let [(dir (str (optionOr (envGet "TMPDIR") "/tmp") "/aslSeed." (procSelf) "." (monotonicNs)))]
     (match (dirCreate dir) ((ok _) (ok dir)) ((err e) (err (str "ERR_SEED_IO: cannot create " dir ": " e)))))
 
-fn ! iterate root: String candidate: String work: String round: Int64 -> (Result String String)
+fn ! iterate root: String candidate: String rc: String work: String round: Int64 -> (Result String String)
   (if (> round 4) (err (str "ERR_SEED_FIXPOINT: no fixpoint after 4 rounds from " candidate))
-    (match (link root candidate (str work "/r" round))
+    (match (linkFor root candidate (str work "/r" round) rc)
       ((err x) (err x))
       ((ok b) (match (compileWith root b (compilerSource) (str work "/r" round ".ll"))
                 ((err x) (err x))
-                ((ok next) (if (= (fileSha next) (fileSha candidate)) (ok next) (iterate root next work (+ round 1))))))))
+                ((ok next) (if (= (fileSha next) (fileSha candidate)) (ok next) (iterate root next "notrace" work (+ round 1))))))))
 
 fn ! hostCandidate root: String work: String -> (Result String String)
   (let [(out (str work "/host.ll"))
@@ -337,16 +358,17 @@ fn argAfter args: (List String) flag: String -> (Option String)
     ((none) (none))
     ((some a) (if (= a flag) (listGet args 1) (argAfter (optionOr (listTail args) (list)) flag))))
 
-fn ! candidateOf root: String args: (List String) work: String key: String -> (Result String String)
+; (:m :ref GCR-SEED-NT :do "a candidate carries its rc mode: the legacy host emits mode 0, --from FILE.ll is notrace unless --from-rc 0 says otherwise, a manifest seed has its row :rc")
+fn ! candidateOf root: String args: (List String) work: String key: String -> (Result (Pair String String) String)
   (cond
-    ((listContains? args "--from-host") (hostCandidate root work))
+    ((listContains? args "--from-host") (match (hostCandidate root work) ((ok p) (ok (pair p "0"))) ((err e) (err e))))
     ((listContains? args "--from")
-     (match (argAfter args "--from") ((some p) (if (fileExists? p) (ok p) (err (str "ERR_SEED_MISSING: " p)))) ((none) (err "--from needs a .ll path"))))
+     (match (argAfter args "--from") ((some p) (if (fileExists? p) (ok (pair p (optionOr (argAfter args "--from-rc") "notrace"))) (err (str "ERR_SEED_MISSING: " p)))) ((none) (err "--from needs a .ll path"))))
     (else (match (fileReadString (str root "/" (manifestPath)))
             ((err e) (err (str "ERR_SEED_MISSING: " (manifestPath) ": " e "; use --from-host or --from FILE.ll")))
             ((ok text) (match (entryFor (parseManifest text) key)
                          ((none) (err (str "ERR_SEED_TRIPLE: no seed for " key "; use --from-host or --from FILE.ll")))
-                         ((some e) (verifyEntry root e work)))))))
+                         ((some e) (match (verifyEntry root e work) ((ok p) (ok (pair p e.rc))) ((err x) (err x)))))))))
 
 fn ! pack root: String fixed: String work: String -> (Result String String)
   (let [(copy (str work "/pack.ll"))]
@@ -367,7 +389,7 @@ fn ! writeSeed root: String key: String fixed: String work: String -> (Result En
                              (_ (dirCreate (str root "/" (seedDir) "/" key)))
                              (entry (Entry :triple key :file file :bytes (bytesLength b) :sha256 (bytesSha256 b)
                                            :llBytes (bytesLength ll) :llSha256 (bytesSha256 ll)
-                                           :fingerprint (resultOr (fingerprintFor root key) "unknown") :sourceDigest (sourceDigest root) :sourceCommit (sourceCommitOf root)))
+                                           :fingerprint (resultOr (fingerprintFor root key) "unknown") :sourceDigest (sourceDigest root) :sourceCommit (sourceCommitOf root) :rc "notrace"))
                              (old (resultOr (fileReadString (str root "/" (manifestPath))) ""))]
                          (match (fileWrite (str root "/" file) b)
                            ((err x) (err (str "ERR_SEED_IO: " file ": " x)))
@@ -383,7 +405,7 @@ fn ! runtimeModule root: String key: String compiler: String work: String emitAr
       ((err x) (err x))
       ((ok progLl) (match (link root progLl (str work "/" emitter ".prog"))
         ((err x) (err x))
-        ((ok prog) (let [(d (runJob (cons prog (cons ll emitArgs)) root (list)))]
+        ((ok prog) (let [(d (runJob (cons prog (cons ll (listAppend (emitterArgs module) emitArgs))) root (list)))]
           (if (not (and (= d.exit 0) (fileExists? ll)))
             (err (str "ERR_SEED_RUNTIME: " emitter " (" d.verdict " exit " d.exit "): " (stringTrim d.out)))
             (match (pack root ll work)
@@ -404,8 +426,8 @@ fn ! runtimeAll root: String key: String compiler: String work: String emitArgs:
                 ((err x) (err x))
                 ((ok e) (runtimeAll root key compiler work emitArgs (optionOr (listTail mods) (list)) (listAppend acc (list e)))))))
 
-fn ! runtimeFrom root: String key: String ll: String work: String emitArgs: (List String) -> (Result (List RuntimeEntry) String)
-  (match (link root ll (str work "/runtimeCompiler"))
+fn ! runtimeFrom root: String key: String ll: String rc: String work: String emitArgs: (List String) -> (Result (List RuntimeEntry) String)
+  (match (linkFor root ll (str work "/runtimeCompiler") rc)
     ((err e) (err e))
     ((ok compiler) (match (runtimeAll root key compiler work emitArgs (runtimeModules) (list))
       ((err e) (err e))
@@ -421,24 +443,24 @@ fn ! seedIr root: String fixed: String work: String target: String -> (Result St
   (if (stringEmpty? target) (ok fixed)
     (match (link root fixed (str work "/crossCompiler"))
       ((err x) (err x))
-      ((ok compiler) (compileRc root compiler (compilerSource) (str work "/cross.ll") (targetArgv target)))))
+      ((ok compiler) (compileRc root compiler (compilerSource) (str work "/cross.ll") (listAppend (stageRc) (targetArgv target))))))
 
 fn ! regenIn root: String args: (List String) work: String hostKey: String key: String target: String -> (Result Entry String)
   (match (candidateOf root args work hostKey)
     ((err e) (err e))
-    ((ok c) (if (listContains? args "--runtime")
-              (match (runtimeFrom root key c work (targetArgv target))
+    ((ok cand) (let [(c (pairFirst cand)) (crc (pairSecond cand))] (if (listContains? args "--runtime")
+              (match (runtimeFrom root key c crc work (targetArgv target))
                 ((err e) (err e))
                 ((ok _) (match (entryFor (parseManifest (resultOr (fileReadString (str root "/" (manifestPath))) "")) key)
                           ((none) (err (str "ERR_SEED_TRIPLE: no seed for " key)))
                           ((some e) (ok e)))))
-              (match (iterate root c work 1)
+              (match (iterate root c crc work 1)
                 ((err e) (err e))
                 ((ok fixed) (match (seedIr root fixed work target)
                   ((err e) (err e))
                   ((ok ir) (match (writeSeed root key ir work)
                     ((err e) (err e))
-                    ((ok entry) (match (runtimeFrom root key fixed work (targetArgv target)) ((err e) (err e)) ((ok _) (ok entry))))))))))))
+                    ((ok entry) (match (runtimeFrom root key fixed "notrace" work (targetArgv target)) ((err e) (err e)) ((ok _) (ok entry)))))))))))))
 
 ; (:m :ref RV1 :do "--triple KEY names the seed to cut: the host's key, or no flag, regenerates the host seed, a crossTargets key a cross seed, anything else is refused")
 fn ! regen root: String args: (List String) -> (Result Entry String)
