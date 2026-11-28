@@ -2272,7 +2272,7 @@ fn ! compileMemoized! cap: Int64 cDir: String path: String actualPath: String sr
     ((some tool) (match (linkMemoTry! cDir tool actualPath slot fp mode)
       ((some b) b)
       ((none) (let [(built (compileBuild! cap cDir path actualPath src slot key fp mode only ovr))
-                    (_ (if (and (some? built.binary) (= built.cache "hit")) (linkMemoRecord! cDir tool actualPath (str (wrapperDirIn cDir) "/" key ".asl") slot fp mode key) ()))]
+                    (_ (if (some? built.binary) (linkMemoRecord! cDir tool actualPath (str (wrapperDirIn cDir) "/" key ".asl") slot fp mode key) ()))]
                built)))))
 
 fn ! compileInWith cap: Int64 cDir: String path: String actualPath: String src: String slot: String key: String fp: String mode: String only: String ovr: (Map String String) -> Built

@@ -129,6 +129,22 @@ fn runCorpusFilesLoop! cache: cc/Cache files: (List String) runCount: Int64 pass
          (let [(verdict (verifyCorpusFile! cache f))]
            (runCorpusFilesLoop! cache rest (+ runCount 1) (if (pairFirst verdict) (+ passCount 1) passCount) (if (pairSecond verdict) (+ cachedCount 1) cachedCount)))))))
 
+; (:m :ref FHR-LIFT-TRY :do "a hand-written pass-through match over a result (binders s and e, nested as a match scrutinee) is not the lowering's own try desugaring (binders __v and __e), so lift then lower keeps its text; the desugared spelling still lifts to try")
+fn passThroughShapeOk -> Bool
+  (let [(src "(module m :x [f g] :i [])
+
+fn f r: (Result Int64 String) -> Result Int64 String
+  (match (match r ((ok s) s) ((err e) (err e))) ((ok v) (ok v)) ((err e) (err e)))
+
+fn g r: (Result Int64 String) -> Result Int64 String
+  (match (f r) ((ok __v) __v) ((err __e) (err __e)))
+")]
+    (match (a/parse src)
+      ((err e) (do (assert false (str "pass-through shapes parse: " e.msg)) false))
+      ((ok forms)
+       (do (assert (none? (checkFileDefuns forms)) (str "pass-through match shapes keep their text through lift and lower: " (optionOr (checkFileDefuns forms) "")))
+           true))))
+
 fn testConverterMutants -> Bool
   (let [(unknownHead (rd/makeList (list (rd/makeAtom "invalidDeclarationHead") (rd/makeAtom "x"))))
         (underFn (rd/makeList (list (rd/makeAtom "fn") (rd/makeAtom "bad"))))
@@ -161,7 +177,7 @@ fn testTailrecTestRoundtrip! -> Bool
 
 fn ! runTests -> Bool
   (let [(tailrecOk (testTailrecTestRoundtrip!))
-        (mutantsOk (testConverterMutants))]
+        (mutantsOk (and (testConverterMutants) (passThroughShapeOk)))]
     (match (lib/allCorpusFiles!)
       ((err e)
        (do
