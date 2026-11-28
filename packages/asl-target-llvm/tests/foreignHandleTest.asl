@@ -364,6 +364,30 @@ fn ! liveIn root: String work: String mode: String -> Bool
         (assert (= (at 5) "file one two ") (str "under :rc :" mode " both writes reached the file: " ran.out))
         true))
 
+fn statIn out: String key: String -> Int64
+  (let [(parts (stringSplit out (str ":" key " ")))]
+    (optionOr (stringToInt64 (optionOr (listHead (stringSplit (optionOr (listGet parts 1) "") " ")) "")) -1))
+
+; (:m :ref GCR-PIN-FFI :do "a Handle result never pins and its finaliser runs at count zero, not at a sweep: 500 handle:fclose results opened, written and dropped under :rc :notrace leave 500 flushed files (fclose ran per drop), every large object freed and no pinned object")
+fn ! leakIn root: String work: String -> Bool
+  (let [(dir (str work "/leak"))
+        (made (dirCreate dir))
+        (src (resultOr (fileReadString (str root "/tests/fixtures/leak/ffiHandles.asl")) ""))
+        (wrote (and (not (stringEmpty? src))
+                    (and (ok? (fileWrite (str dir "/manifest.asn") "(:package ffiLeakHandles :version \"0.1.0\" :entry \"main.asl\")\n"))
+                         (and (ok? (fileWrite (str dir "/.asl.config.asn") "(:asl-config :native (:rc :notrace))\n"))
+                              (ok? (fileWrite (str dir "/main.asl") src))))))
+        (exe (str dir "/leak"))
+        (built (build root dir exe))
+        (ran (if (= built.exit 0) (runIn (list "/bin/sh" "-c" "ASL_RC_STATS=1 exec \"$0\" \"$1\" 500 2>&1" exe dir) dir 120) built))]
+    (do (assert (and (ok? made) wrote) (str "the leak fixture was written under " dir))
+        (assert (= built.exit 0) (str "bin/asl build links the leak fixture: exit " built.exit " " built.out))
+        (assert (= ran.exit 0) (str "the leak fixture runs: exit " ran.exit " " ran.out))
+        (assert (stringContains? ran.out "made 500 flushed 500") (str "every dropped Handle ran its finaliser: " ran.out))
+        (assert (and (>= (statIn ran.out "largeFreed") 500) (= (statIn ran.out "large") (statIn ran.out "largeFreed"))) (str "every large object, the 500 Handles included, is freed: " ran.out))
+        (assert (= (statIn ran.out "pinned") 0) (str "no foreign wrapper argument or result pins: " ran.out))
+        true))
+
 fn ! testRcModes root: String work: String -> Bool
   (and (fold (fn [(acc Bool) (mode String)] -> Bool (and (liveIn root work mode) acc)) true (list "counted" "asan"))
        (fold (fn [(acc Bool) (mode String)] -> Bool (and (churnIn root work mode) acc)) true (list "counted" "asan" "notrace")))
@@ -378,11 +402,13 @@ fn ! runTests -> Bool
         (handles (if (ok? made) (testHandles root work) false))
         (transitive (if (ok? made) (testTransitive root work) false))
         (modes (if (ok? made) (testRcModes root work) false))
+        (leak (if (ok? made) (leakIn root work) false))
         (cleaned (run/runOneLimited (run/job (list "/bin/rm" "-rf" work) root (run/childEnv (list))) (run/limits 60 4)))]
     (do (assert routedOk "ffiRoute declares the handle and errno externs")
         (assert handles "the native handle fixture prints the C results")
         (assert transitive "an imported package's :linkLibraries reach the link")
         (assert conventions "foreign wrappers call the ffi helpers with their own calling convention")
         (assert modes "every RC mode finalises a dropped Handle at once")
+        (assert leak "dropped Handles are finalised and freed at count zero with no pin")
         (assert (= cleaned.exit 0) "the work directory was removed")
         true))

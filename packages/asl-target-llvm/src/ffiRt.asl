@@ -2,7 +2,7 @@
   :x [ffiRtNames ffiRtPieces handleTag]
   :i [])
 
-; (:m :ref FFI2 :do "a Handle is the collector's Handle object (type 7, a large object: C pointer at 16, finaliser at 24) behind a Val of tag 15; the sweep calls fin(p) on an unreachable open handle, and a close clears both words so it never runs twice")
+; (:m :ref FFI2 :do "a Handle is the collector's Handle object (type 7, a large object: C pointer at 16, finaliser at 24) behind a Val of tag 15; the finaliser fin(p) runs when the Handle's count reaches zero (the collector sweep is no finaliser path), and a close clears both words so it never runs twice")
 fn handleTag -> Int64
   15
 
