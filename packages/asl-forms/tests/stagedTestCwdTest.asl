@@ -10,6 +10,43 @@ fn ! put! root: String rel: String text: String -> Bool
 fn ! readOr! p: String -> String
   (resultOr (fileReadString p) "<unreadable>")
 
+; (:m :ref STAGED-TEST-CWD :do "the real staged (:test) path: runGate! with a fake host that passes only when the unstaged fixture is readable at its working directory; reverting the links=true wiring in runHost! makes it fail")
+fn ! gateCase! -> Bool
+  (let [(tag (str (stringFromInt64 (procSelf)) "y" (stringFromInt64 (monotonicNs))))
+        (w0 (str "/tmp/stagedCwdG_" tag))
+        (_ (dirCreate w0))
+        (w (resultOr (realPath w0) w0))
+        (made (and (put! w ".asl.config.asn" "(:aslConfig :workspace \"stg\" :root true)\n")
+               (and (put! w "asl/stg/data/fixture.asn" "(:fixture :v 7)\n")
+               (and (put! w "asl/stg/tests/t.asl" "disk\n")
+                    (put! w "bin/fakehost" "#!/bin/sh\nif [ -f asl/stg/data/fixture.asn ] && [ \"$(cat asl/stg/tests/t.asl)\" = staged ]; then echo '1 assertion(s) executed'; exit 0; fi\necho 'fixture or staged text missing'; exit 1\n")))))
+        (_ (fileChmod (str w "/bin/fakehost") 493))
+        (env (g/GateEnv :root w :rootDir w :binDir (str w "/bin") :host (str w "/bin/fakehost") :staged (list (pair (str w "/asl/stg/tests/t.asl") "staged\n"))))
+        (run (fn [(i Int64) (c String)] -> (Pair (List String) Int64) (pair (list) 0)))
+        (out (g/runGate! env run 1 "test" (mapSet (mapEmpty) "file" "asl/stg/tests/t.asl") (list)))
+        (text (stringJoin out.lines "\n"))
+        (_ (pathRemove w))]
+    (do (assert made "the gate workspace is written")
+        (assert (= out.errCount 0) (str "the staged test passes through runGate!: " text))
+        (assert (and (stringContains? text ":source :staged") (stringContains? text ":passed true")) (str "the receipt says staged and passed: " text))
+        true))
+
+; (:m :ref STAGED-TEST-CWD :do "an unreadable data file fails the linked overlay build loudly instead of vanishing from it")
+fn ! lockedCase! -> Bool
+  (let [(w0 (str "/tmp/stagedCwdL_" (stringFromInt64 (procSelf)) "z" (stringFromInt64 (monotonicNs))))
+        (_ (dirCreate w0))
+        (w (resultOr (realPath w0) w0))
+        (made (and (put! w ".asl.config.asn" "(:aslConfig :workspace \"stl\" :root true)\n") (put! w "asl/stl/data/locked.asn" "x\n")))
+        (_ (fileChmod (str w "/asl/stl/data/locked.asn") 0))
+        (env (g/GateEnv :root w :rootDir w :binDir (str w "/bin") :host (str w "/bin/asl") :staged (list)))
+        (r (g/buildOverlayIn! env (list (pair (str w "/asl/stl/t.asl") "s\n")) true))
+        (_ (fileChmod (str w "/asl/stl/data/locked.asn") 420))
+        (_ (match r ((ok p) (pathRemove p)) ((err _) (ok ()))))
+        (_ (pathRemove w))]
+    (do (assert made "the locked workspace is written")
+        (assert (err? r) "an unreadable data file fails the overlay build")
+        true))
+
 fn ! runTests -> Bool
   (let [(tag (str (stringFromInt64 (procSelf)) "x" (stringFromInt64 (monotonicNs))))
         (w0 (str "/tmp/stagedCwdW_" tag))
@@ -60,5 +97,7 @@ fn ! runTests -> Bool
       (refute hasGit ".git is absent from the overlay")
       (refute hasCache ".asl/cache is absent from the overlay")
       (refute pfix "the copy-only overlay used by the checks does not link data files")
+      (assert (lockedCase!) "an unreadable file is a loud overlay error")
+      (assert (gateCase!) "the real staged (:test) path reads unstaged fixtures")
       (refute (fileExists? lp) "the overlay is removed")
       true))

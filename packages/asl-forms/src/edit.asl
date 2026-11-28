@@ -441,6 +441,9 @@ fn spliceRaw raw: String lfs: (List Int64) oldLen: Int64 new: String offs: (List
         (spliceRaw raw lfs oldLen new (optionOr (listTail offs) (list)) re end end (cons nt (cons gap acc))))))
 
 ; (:m :ref EDIT-STALE-STAGE :do "a rejected flush keeps the staged text, so the next edit of the file matches it and not the disk; the flush refusal says the stage is kept and a miss names the staged text it searched, with the discard that drops it")
+fn keptTail vs: v/Vfs targets: (List String) -> String
+  (if (listAny? (fn [(tp String)] -> Bool (some? (v/stagedContent! vs tp))) targets) (stageKeptTail) "")
+
 fn stageKeptTail -> String
   " :stageKept true :hint \"the staged text is kept and the next edit of this file matches it; (:discard) drops it\""
 
@@ -846,7 +849,7 @@ fn flushStep! vs: v/Vfs held: (List String) id: Int64 kw: (Map String String) ar
               (fails (pairSecond r))]
           (match (listHead fails)
             ((some f)
-              (failStep id "flush" (pairFirst f) (str " :flushedCount " (stringFromInt64 (listLength flushed)) " :failedCount " (stringFromInt64 (listLength fails)) (msgTail (pairSecond f)) (stageKeptTail))))
+              (failStep id "flush" (pairFirst f) (str " :flushedCount " (stringFromInt64 (listLength flushed)) " :failedCount " (stringFromInt64 (listLength fails)) (msgTail (pairSecond f)) (keptTail vs targets))))
             ((none)
               (let [(inPlace (map pairFirst (filter pairSecond flushed)))]
                 (okStep id "flush" (str " :flushedCount " (stringFromInt64 (listLength flushed)) " :persisted true :synced false :atomic "
@@ -904,7 +907,7 @@ fn ! flushCheckedStep! vs: v/Vfs ch: Checkers held: (List String) id: Int64 kw: 
         (bad (flushCheckAll! vs ch limit targets))]
     (if (stringEmpty? bad)
       (flushStep! vs held id kw args)
-      (failStep id "flush" ":ERR_CHECK" (str " :flushedCount 0" bad (stageKeptTail)))))
+      (failStep id "flush" ":ERR_CHECK" (str " :flushedCount 0" bad (keptTail vs targets)))))
 
 fn flat r: (Result (Result T String) String) -> (Result T String)
   (match r ((err e) (err e)) ((ok inner) inner))

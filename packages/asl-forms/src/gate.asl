@@ -817,7 +817,7 @@ fn overlayLink! sp: String dp: String links: Bool -> Bool
   (cond
     ((not links) true)
     ((> (resultOr (fileSize sp) 0) 1048576) (ok? (pathSymlink sp dp)))
-    (else (match (fileReadBytes sp) ((ok bs) (ok? (fileWrite dp bs))) ((err _) true))))
+    (else (match (fileReadBytes sp) ((ok bs) (ok? (fileWrite dp bs))) ((err _) false))))
 
 fn overlayWalk! env: GateEnv srcDir: String dstDir: String relDir: String stagedRel: (List String) realDirs: (List String) links: Bool -> Bool
   (match (dirList srcDir)
