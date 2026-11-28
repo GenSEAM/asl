@@ -440,6 +440,15 @@ fn spliceRaw raw: String lfs: (List Int64) oldLen: Int64 new: String offs: (List
             (end (+ (+ outLen (stringLength gap)) (stringLength nt)))]
         (spliceRaw raw lfs oldLen new (optionOr (listTail offs) (list)) re end end (cons nt (cons gap acc))))))
 
+; (:m :ref EDIT-STALE-STAGE :do "a rejected flush keeps the staged text, so the next edit of the file matches it and not the disk; the flush refusal says the stage is kept and a miss names the staged text it searched, with the discard that drops it")
+fn stageKeptTail -> String
+  " :stageKept true :hint \"the staged text is kept and the next edit of this file matches it; (:discard) drops it\""
+
+fn noMatchText rel: String staged: Bool -> String
+  (if staged
+    (str "Old target string not found in the staged text of " rel " (searched staged text, not disk; a staged edit or a rejected flush kept it): (:discard :file \"" rel "\") drops the stage and the next edit searches the disk text")
+    (str "Old target string not found in file: " rel))
+
 fn lineAt text: String byte: Int64 -> Int64
   (- (listLength (stringSplit (optionOr (stringSlice text 0 byte) "") "\n")) 1)
 
@@ -472,7 +481,7 @@ fn editLocked! vs: v/Vfs ch: Checkers id: Int64 kw: (Map String String) fpath: S
               (offs (occAt view vb old 0 (list)))
               (occ (listLength offs))]
           (cond
-            ((= occ 0) (failStep id "edit" ":ERR_NO_MATCH" (msgTail (str "Old target string not found in file: " rel))))
+            ((= occ 0) (failStep id "edit" ":ERR_NO_MATCH" (str (if (some? (v/stagedContent! vs fpath)) " :searched \"staged\"" "") (msgTail (noMatchText rel (some? (v/stagedContent! vs fpath)))))))
             ((and (> occ 1) (not all))
               (failStep id "edit" ":ERR_AMBIGUOUS" (str " :count " (stringFromInt64 occ) (msgTail (str "Old target string matches " (stringFromInt64 occ) " times in " rel "; widen it or pass :all true")))))
             (else
@@ -837,7 +846,7 @@ fn flushStep! vs: v/Vfs held: (List String) id: Int64 kw: (Map String String) ar
               (fails (pairSecond r))]
           (match (listHead fails)
             ((some f)
-              (failStep id "flush" (pairFirst f) (str " :flushedCount " (stringFromInt64 (listLength flushed)) " :failedCount " (stringFromInt64 (listLength fails)) (msgTail (pairSecond f)))))
+              (failStep id "flush" (pairFirst f) (str " :flushedCount " (stringFromInt64 (listLength flushed)) " :failedCount " (stringFromInt64 (listLength fails)) (msgTail (pairSecond f)) (stageKeptTail))))
             ((none)
               (let [(inPlace (map pairFirst (filter pairSecond flushed)))]
                 (okStep id "flush" (str " :flushedCount " (stringFromInt64 (listLength flushed)) " :persisted true :synced false :atomic "
@@ -895,7 +904,7 @@ fn ! flushCheckedStep! vs: v/Vfs ch: Checkers held: (List String) id: Int64 kw: 
         (bad (flushCheckAll! vs ch limit targets))]
     (if (stringEmpty? bad)
       (flushStep! vs held id kw args)
-      (failStep id "flush" ":ERR_CHECK" (str " :flushedCount 0" bad))))
+      (failStep id "flush" ":ERR_CHECK" (str " :flushedCount 0" bad (stageKeptTail)))))
 
 fn flat r: (Result (Result T String) String) -> (Result T String)
   (match r ((err e) (err e)) ((ok inner) inner))

@@ -1,4 +1,4 @@
-(module asl-forms/gate :x [GateEnv GateOutcome RunOut HostRun nativeCheck! checkOnce! DelimDiag Repair RepairRun gateOp? readOnlyOp? linesFailed? runGate! doctorStep! foreignSyntax! validateStaged! buildOverlay! aslDelimiterDiag aslDelimiterError aslRepair repairAsn pySplitLines pyExt runArgv! stagedWritable!] :i [(asl-forms/kernel :a k) (asl-forms/edit :a e) (asl-forms/indent :a ind) (asl-checker/checkCached :a cc) (asl-checker/types :a ty) (asl-gates/dyck :a dyck)])
+(module asl-forms/gate :x [GateEnv GateOutcome RunOut HostRun nativeCheck! checkOnce! DelimDiag Repair RepairRun gateOp? readOnlyOp? linesFailed? runGate! doctorStep! foreignSyntax! validateStaged! buildOverlay! buildOverlayIn! aslDelimiterDiag aslDelimiterError aslRepair repairAsn pySplitLines pyExt runArgv! stagedWritable!] :i [(asl-forms/kernel :a k) (asl-forms/edit :a e) (asl-forms/indent :a ind) (asl-checker/checkCached :a cc) (asl-checker/types :a ty) (asl-gates/dyck :a dyck)])
 
 
 (schema GateEnv (:f root String) (:f rootDir String) (:f binDir String) (:f host String) (:f staged (List (Pair String String))))
@@ -804,7 +804,22 @@ fn rankAsn r: (Option Repair) -> String
     ((some x) (if (listEmpty? x.rank) "" (str " :rank (" (stringJoin x.rank " ") ")")))
     ((none) ""))
 
-fn overlayWalk! env: GateEnv srcDir: String dstDir: String relDir: String stagedRel: (List String) realDirs: (List String) -> Bool
+; (:m :ref STAGED-TEST-CWD :do "with links on, what the overlay does not copy (data and fixture files, dot directories, node_modules) is a symlink to the workspace entry, so a staged test running at the overlay root reads its unstaged files from disk and only staged files differ")
+; (:m :ref STAGED-TEST-CWD :do "link policy: with links on every directory is a real overlay directory (new files land in the overlay and vanish with it), .git, node_modules and .asl run, cache, vfs are absent, a data file up to 1 MiB is copied so a rewrite never reaches the workspace, and only a larger file is a symlink (read-mostly binaries)")
+fn overlayKeep? relDir: String name: String links: Bool -> Bool
+  (cond
+    ((not links) true)
+    ((or (= name ".git") (= name "node_modules")) false)
+    ((and (= relDir ".asl") (or (= name "run") (or (= name "cache") (= name "vfs")))) false)
+    (else true))
+
+fn overlayLink! sp: String dp: String links: Bool -> Bool
+  (cond
+    ((not links) true)
+    ((> (resultOr (fileSize sp) 0) 1048576) (ok? (pathSymlink sp dp)))
+    (else (match (fileReadBytes sp) ((ok bs) (ok? (fileWrite dp bs))) ((err _) true))))
+
+fn overlayWalk! env: GateEnv srcDir: String dstDir: String relDir: String stagedRel: (List String) realDirs: (List String) links: Bool -> Bool
   (match (dirList srcDir)
     ((err _) true)
     ((ok names)
@@ -815,10 +830,12 @@ fn overlayWalk! env: GateEnv srcDir: String dstDir: String relDir: String staged
                     (cond
                       ((listContains? stagedRel r) true)
                       ((not (k/realChild? srcDir name)) true)
-                      ((and (k/isDir! sp) (or (listContains? realDirs r) (and (not (stringStartsWith? name ".")) (!= name "node_modules"))))
-                        (do (dirCreate dp) (overlayWalk! env sp dp r stagedRel realDirs)))
+                      ((not (overlayKeep? relDir name links)) true)
+                      ((and (k/isDir! sp) (or links (or (listContains? realDirs r) (and (not (stringStartsWith? name ".")) (!= name "node_modules")))))
+                        (do (dirCreate dp) (overlayWalk! env sp dp r stagedRel realDirs links)))
                       ((and (k/isFile! sp) (or (stringEndsWith? name ".asl") (= name "manifest.asn") (= name ".asl.config.asn")))
                         (match (fileReadBytes sp) ((ok bs) (do (fileWrite dp bs) true)) ((err _) true)))
+                      ((k/isFile! sp) (overlayLink! sp dp links))
                       (else true))))
                 (listSort names))))
 
@@ -827,17 +844,20 @@ fn parents rel: String acc: (List String) -> (List String)
     (if (or (stringEmpty? p) (= p ".") (= p rel)) acc (parents p (cons p acc))))
 
 fn buildOverlay! env: GateEnv staged: (List (Pair String String)) -> (Result String String)
+  (buildOverlayIn! env staged false)
+
+fn buildOverlayIn! env: GateEnv staged: (List (Pair String String)) links: Bool -> (Result String String)
   (match (makeTempDir! "aslOverlay")
     ((err e) (err e))
     ((ok tmp)
       (let [(rels (map (fn [(sp (Pair String String))] -> String (k/relPath (pairFirst sp) env.root)) staged))
             (realDirs (fold (fn [(acc (List String)) (r String)] -> (List String) (parents r acc)) (list) rels))
-            (walked (overlayWalk! env env.root tmp "" rels realDirs))
+            (walked (overlayWalk! env env.root tmp "" rels realDirs links))
             (written (listAll? (fn [(sp (Pair String String))] -> Bool
                                  (let [(out (k/joinPath tmp (k/relPath (pairFirst sp) env.root)))]
                                    (do (dirCreate (k/dirName out)) (resultOr (resultMap (fileWrite out (pairSecond sp)) (fn [(u Unit)] -> Bool true)) false))))
                                staged))]
-        (if written (ok tmp) (do (pathRemove tmp) (err (str "overlay write failed under " tmp)))))))
+        (if (and walked written) (ok tmp) (do (pathRemove tmp) (err (str "overlay write failed under " tmp)))))))
 
 fn unroot text: String roots: (List String) -> String
   (fold (fn [(t String) (r String)] -> String (if (stringEmpty? r) t (stringReplace t (str r "/") ""))) text roots)
@@ -846,7 +866,7 @@ fn runHost! env: GateEnv verb: String path: String timeoutS: Int64 -> (Result Ho
   (if (not (executable? env.host))
     (err "absent")
     (let [(staged (writableStaged! env))
-          (ov (if (listEmpty? staged) (ok "") (buildOverlay! env staged)))]
+          (ov (if (listEmpty? staged) (ok "") (buildOverlayIn! env staged true)))]
       (match ov
         ((err e) (err (str "exec:" e)))
         ((ok overlay)
