@@ -1280,7 +1280,7 @@ fn ! hubResearchJob! env: (Map String String) home: String root: String registry
                       ((err e) (jobError 400 e.msg))
                       ((ok routes)
                         (let [(clock (fn [(u Int64)] -> Int64 (/ (monotonicNs) 1000000)))]
-                          (match (rs/researchPipeline! topic dTarget mode (hubTriage? body) routes (hubSearchEnv! env) hubCliRefused hubCliRefused (nowMs!) clock)
+                          (match (rs/researchPipeline! topic dTarget mode (hubTriage? body) routes (hubSearchEnv! env) hubCliRefused hubCliRefused (nowMs!) clock (ul/defaultLedgerPath (optionOr (mapGet env "HOME") "")))
                             ((err e) (jobError 502 e.msg))
                             ((ok rep) (jobJson (if (= (pt/pyStr (optionOr (pt/jget rep "status") (j/jstr ""))) "failed") 502 200) rep)))))))))))))))
 ; (:m :ref HUB-GETROUTES-WIRING :do "a hub-job child also leaves a lease, and at start the hub reaps leases whose owner is gone (KillMode=process lets children outlive a restart). hubJob <kind> <arg>: the child of a hub route; its env is the hub's non-secret env plus the provider and search key rows the hub passed, overlaid like the server does (secrets file, config keyFiles); a research body arrives as a file the child reads and removes, never on argv; one JSON line goes to stdout")

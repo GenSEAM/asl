@@ -1,4 +1,4 @@
-(module asl-forms/delegate :x [researchModeAt! withSearchKeys! DelegateCtx agentBusEvent postBusEvent! receiptToken Outcome Spawned withParentPid agentStep engineOk? engineExchangeWith engineFrameData contextFromEnv! delegateOp? runDelegate agentKillSeconds poolRoute? poolForms poolStepWith fieldNumber spawnRun spawnRunInput stepHead okLine rejectedLine pyStrip pyRepr pyExt errnoText timeoutText researchGatewayEntry! researchGatewayRoutes! resolveResearchEntry! researchEntryJson searchLimit researchCliArgv! researchCliText researchTimeoutSeconds researchDispatch researchDispatchWith researchTriage? searchFailed? crawlerSpawn] :i [(asl-forms/kernel :a k) (asl-forms/extract :a ex) (aslGateway/search :a srch) (aslGateway/research :a rs) (aslGateway/config :a cfg) (aslGateway/pyText :a pt) (asl-json/json :a j) (asl-engine/transport :a etp) (asl-intel/text :a it) (asl-forms/evalOp :a ev) (asl-tools/fleet/run :a fr) (aslGateway/bus :a bus)])
+(module asl-forms/delegate :x [researchProfileChoice researchPlanTimeoutSeconds researchModeAt! withSearchKeys! DelegateCtx agentBusEvent postBusEvent! receiptToken Outcome Spawned withParentPid agentStep engineOk? engineExchangeWith engineFrameData contextFromEnv! delegateOp? runDelegate agentKillSeconds poolRoute? poolForms poolStepWith fieldNumber spawnRun spawnRunInput stepHead okLine rejectedLine pyStrip pyRepr pyExt errnoText timeoutText researchGatewayEntry! researchGatewayRoutes! resolveResearchEntry! researchEntryJson searchLimit researchCliArgv! researchCliText researchTimeoutSeconds researchDispatch researchDispatchWith researchTriage? searchFailed? crawlerSpawn] :i [(asl-forms/kernel :a k) (asl-forms/extract :a ex) (aslGateway/search :a srch) (aslGateway/research :a rs) (aslGateway/config :a cfg) (aslGateway/pyText :a pt) (asl-json/json :a j) (asl-engine/transport :a etp) (asl-intel/text :a it) (asl-forms/evalOp :a ev) (asl-tools/fleet/run :a fr) (aslGateway/bus :a bus) (aslGateway/cliDispatch :a cd) (aslGateway/usageLedger :a ul)])
 
 
 fn agentEventQuote s: String -> String
@@ -350,7 +350,11 @@ fn ! searchStep ctx: DelegateCtx id: Int64 kw: (Map String String) args: (List S
 fn researchProfileFromConfig! rootDir: String -> (Option String)
   (cfg/profilePinRead! rootDir)
 
-fn researchGatewayEntry! model: String rootDir: String -> (Result (Pair String (Pair (List j/Json) (List j/Json))) pt/PyErr)
+fn researchProfileChoice profile: String pinned: (Option String) -> (Option String)
+  (if (stringEmpty? profile) pinned (some profile))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "profile is the (:research :profile P) key: it wins over the worktree pin, so a caller picks the research profile per call without env; a name the gateway config lacks is an error from the route lookup")
+fn researchGatewayEntry! model: String rootDir: String profile: String -> (Result (Pair String (Pair (List j/Json) (List j/Json))) pt/PyErr)
   (let [(configured (envOr! "ASL_GATEWAY_CONFIG"))
         (home (envOr! "HOME"))
         (path (if (stringEmpty? configured) (cfg/gatewayProfilesPath home) configured))
@@ -358,7 +362,7 @@ fn researchGatewayEntry! model: String rootDir: String -> (Result (Pair String (
         (exists (fileExists? path))
         (profileText (if exists (fileReadString path) (err "gateway config unavailable")))
         (loaded (cfg/gatewayProfilesLoadText! path exists profileText registry))
-        (profileName (researchProfileFromConfig! rootDir))]
+        (profileName (researchProfileChoice profile (researchProfileFromConfig! rootDir)))]
     (match loaded
       ((err message) (err (pt/pyErr "ValueError" message)))
       ((ok table) (rs/researchGatewayRoutes! table profileName model))))
@@ -414,10 +418,13 @@ fn ! researchDispatchTimed cli: String model: j/Json effort: j/Json prompt: Stri
         (configuredBin (if (stringEmpty? key) "" (optionOr (mapGet overrides key) (envOr! key))))
         (argv (if (or (stringEmpty? configuredBin) (listEmpty? rawArgv)) rawArgv (cons configuredBin (optionOr (listTail rawArgv) (list)))))
         (sysPrompt "The reply goes back to the program that sent the request.")
-        (folder (if (= cli "agy") (k/joinPath (k/joinPath tmpDir ".agents/plugins/aslGateway") "agents") tmpDir))
-        (mkdir (spawnRun (list "mkdir" "-p" folder) (none) (mapEmpty) 5))
-        (systemText (if (= cli "agy") (str "---\nname: aslGateway\ndescription: asl gateway\nmainAgent: true\nsubagent: false\ntools: []\ninheritMcp: false\ninheritCustomizations: false\nexcludeDefaultComponents: true\n---\n\n" sysPrompt "\n\n(:conversation)\n" prompt) sysPrompt))
-        (written (if (and (stringEmpty? mkdir.failure) (= mkdir.code 0)) (fileWrite promptFile systemText) (err "failed to prepare CLI prompt directory")))]
+        (body (str sysPrompt "\n\n(:conversation)\n" prompt))
+        (written (if (= cli "agy")
+                   (match (cd/cliWritePromptDirFrom! "." "agy" body true tmpDir) ((err m) (err m)) ((ok _) (ok true)))
+                   (let [(mkdir (spawnRun (list "mkdir" "-p" tmpDir) (none) (mapEmpty) 5))]
+                     (if (and (stringEmpty? mkdir.failure) (= mkdir.code 0))
+                       (match (fileWrite promptFile sysPrompt) ((err m) (err m)) ((ok _) (ok true)))
+                       (err "failed to prepare CLI prompt directory")))))]
     (if (listEmpty? argv)
       (do (spawnRun (list "rm" "-rf" tmpDir) (none) (mapEmpty) 5) (err (pt/pyErr "ValueError" (str "unsupported research CLI provider " cli))))
       (match written
@@ -441,6 +448,17 @@ fn ! researchDispatch cli: String model: j/Json effort: j/Json prompt: String ->
 fn researchTimeoutSeconds -> Int64
   400
 
+; (:m :ref RESEARCH-ENGINE-FIX :do "the timeout of one CLI call of a plan run: the CLI's own ceiling cut to the stage wall, so an extraction call never takes the seconds kept for the audit")
+fn researchPlanTimeoutSeconds mode: j/Json pending: Bool prompt: String startMs: Int64 clock: (fn [Int64] -> Int64) -> Int64
+  (rs/stageSeconds (researchTimeoutSeconds) (rs/stageLeftFor mode pending prompt startMs clock))
+
+
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "one research run: the search env gains the secrets-file rows a provider :secret names, and every upstream attempt is appended to the gateway ledger under the user's home")
+fn ! researchRun! topic: String dTarget: String mode: j/Json triage: Bool routes: (Pair String (Pair (List j/Json) (List j/Json))) disp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) planDisp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) nowMs: Int64 clock: (fn [Int64] -> Int64) -> (Result j/Json pt/PyErr)
+  (match (rs/researchSecretEnv! (searchEnv!))
+    ((err e) (err (pt/pyErr "RuntimeError" e)))
+    ((ok env) (rs/researchPipeline! topic dTarget mode triage routes env disp planDisp nowMs clock (ul/defaultLedgerPath (envOr! "HOME")))))
 
 
 ; (:m :ref RESEARCH-DEPTH :do "every depth takes its mode row (only :flash falls back to the single pipeline when no table is readable) from <root>/.asl/researchModes.asn when the workspace has one, else from the gateway package, and a row with :pipeline plan runs executeResearchPlan! under its declared budgets")
@@ -449,6 +467,7 @@ fn ! researchStep ctx: DelegateCtx id: Int64 kw: (Map String String) args: (List
         (depth (k/lstripColons (k/kwOr kw "depth" "flash")))
         (triage (researchTriage? (optionOr (mapGet kw "triage") "")))
         (model (k/kwOr kw "model" ""))
+        (profile (k/lstripColons (k/kwOr kw "profile" "")))
         (dTarget (rs/researchDepth depth))]
     (cond
       ((stringEmpty? topic) (rejectedLine id "research" "ERR_MISSING_ARG" (msgTail "Missing topic argument")))
@@ -458,15 +477,16 @@ fn ! researchStep ctx: DelegateCtx id: Int64 kw: (Map String String) args: (List
           (match modeR
             ((err e) (rejectedLine id "research" "ERR_INVALID_ARG" (msgTail e.msg)))
             ((ok mode)
-              (match (researchGatewayEntry! model ctx.rootDir)
+              (match (researchGatewayEntry! model ctx.rootDir profile)
                 ((err e) (rejectedLine id "research" (failureCode e.msg) (msgTail e.msg)))
                 ((ok routes)
                   (let [(now (monotonicNs))
                         (disp (fn [(cli String) (r j/Json) (eff j/Json) (prompt String)] -> (Result j/Json pt/PyErr) (researchDispatch cli r eff prompt)))
                         (clock (fn [(u Int64)] -> Int64 (/ (monotonicNs) 1000000)))
+                        (pending (and (not triage) (not (listEmpty? (pairSecond (pairSecond routes))))))
                         (planDisp (fn [(cli String) (r j/Json) (eff j/Json) (prompt String)] -> (Result j/Json pt/PyErr)
-                                    (researchDispatchTimed cli r eff prompt (mapEmpty) (rs/stageSeconds (researchTimeoutSeconds) (rs/wallLeftMs mode (/ now 1000000) clock)))))
-                        (resPair (rs/researchPipeline! topic dTarget mode triage routes (searchEnv!) disp planDisp (/ now 1000000) clock))]
+                                    (researchDispatchTimed cli r eff prompt (mapEmpty) (researchPlanTimeoutSeconds mode pending prompt (/ now 1000000) clock))))
+                        (resPair (researchRun! topic dTarget mode triage routes disp planDisp (/ now 1000000) clock))]
                     (match resPair
                       ((err e) (rejectedLine id "research" (failureCode e.msg) (msgTail e.msg)))
                       ((ok rep)

@@ -6,11 +6,17 @@
       researchDebracket researchParse researchNorm researchWords researchQuoteFound researchVerify researchAuditPrompt researchAudit!
       auditVerdicts researchRelation researchExtract! executeResearchHub! researchRelationAsn formatResearchAsn
       researchModeOf researchParts subQueries executeResearchPlan! stageSeconds stageEntry wallLeftMs
-      searchKeyNames withSearchKeys! researchEntryJson researchRoutesFor! researchGatewayRoutes! resolveResearchEntry! routeUpstream researchDepth researchModeAt! researchPipeline!]
+      searchKeyNames withSearchKeys! researchEntryJson researchRoutesFor! researchGatewayRoutes! resolveResearchEntry! routeUpstream researchDepth researchModeAt! researchPipeline! researchCallRow researchLogCalls! researchSecretEnv! stageLeftFor]
   :i [(asl-json/json :a j)
       (pyText :a pt)
       (search :a srch)
-      (config :a cfg)])
+      (config :a cfg)
+      (chat :a ch)
+      (upstream :a u)
+      (usage :a g)
+      (usageLedger :a ul)
+      (federation :a fed)
+      (secrets :a sc)])
 
 fn asnAtom s: String -> j/Json
   (j/jobj (list (pair "atom" (j/jstr s))))
@@ -677,6 +683,17 @@ fn ! cliCall! st: srch/HubState r: Route cli: String prompt: String dispatch: (f
                         (pair (err (runtimeErr (str (provKey r.prov) " returned no text"))) (srch/hubNote st1 r.prov r.alias "failed" (j/jnull)))
                         (pair (ok text) (srch/hubNote st1 r.prov r.alias "ok" (optionOr (pt/jget res "usage") (j/jnull)))))))))))))))
 
+fn upKind r: Route -> String
+  (match (pt/jget r.upv "kind") ((some (j/jstr k)) (if (stringEmpty? k) "openai" k)) (_ "openai"))
+
+fn paramStream r: Route -> Bool
+  (match (pt/jget r.params "stream") ((some (j/jbool b)) b) (_ false))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "the reply shape a route answers with: an anthropic-kind provider speaks the Messages API, a :stream true row an OpenAI SSE stream, every other row a plain chat completion")
+fn replyShape r: Route -> String
+  (cond ((= (upKind r) "anthropic") "anthropic") ((paramStream r) "stream") (else "chat"))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "one chat body for every provider kind: the gateway's own effort dialect and stream body, then the Messages API shape for an anthropic-kind provider, so a research call and a (:chat) call send the same wire")
 fn chatBody r: Route prompt: String -> (Result String pt/PyErr)
   (match (paramGet r.params "temperature" (j/jfloat 0.2))
     ((err e) (err e))
@@ -685,11 +702,12 @@ fn chatBody r: Route prompt: String -> (Result String pt/PyErr)
                               (pair "messages" (j/jarr (list (j/jobj (list (pair "role" (j/jstr "user")) (pair "content" (j/jstr prompt)))))))
                               (pair "temperature" temp))))
             (b1 (match (pt/jget r.params "maxTokens") ((some m) (pt/jset b0 "max_tokens" m)) ((none) b0)))
-            (eff (optionOr (pt/jget r.params "effort") (j/jnull)))
-            (b2 (if (and (pt/pyEq r.prov (j/jstr "ollama")) (listAny? (fn [(x String)] -> Bool (pt/pyEq eff (j/jstr x))) (list "low" "medium" "high")))
-                  (pt/jset b1 "reasoning_effort" eff)
-                  b1))]
-        (ok (pt/jsonDumps b2 -1)))))
+            (kind (upKind r))
+            (eff (match (pt/jget r.params "effort") ((some (j/jstr e)) (some e)) (_ (none))))
+            (dialect (ch/effortDialectFor (pt/pyStr r.prov) kind (none)))
+            (b2 (if (= kind "anthropic") b1 (pairFirst (ch/applyEffort dialect eff b1))))
+            (b3 (if (= kind "anthropic") (ch/anthropicBody b2 r.name) (ch/streamBody (paramStream r) "chat" b2)))]
+        (ok (pt/jsonDumps b3 -1)))))
 
 fn rstripSlashes s: String -> String
   (if (stringEndsWith? s "/") (rstripSlashes (pt/sliceB s 0 (- (stringLength s) 1))) s)
@@ -705,6 +723,20 @@ fn replyContent data: j/Json -> (Result j/Json pt/PyErr)
             ((err e) (err e))
             ((ok m) (pt/jgetOr (if (pt/pyTruthy m) m (j/jobj (list))) "content" (j/jnull))))))))
 
+; (:m :ref RESEARCH-ENGINE-FIX :do "the key of a research route is the chat path's own credentialKey over the hub env, so a provider :secret wins over :keyEnv exactly as in a chat call; a route entry without provider fields keeps the key it was resolved with")
+fn routeKey r: Route st: srch/HubState -> String
+  (let [(own (match (pt/jget r.upv "key") ((some (j/jstr k)) k) (_ "")))
+        (keyEnv (match (pt/jget r.upv "keyEnv") ((some (j/jstr k)) k) (_ "")))
+        (secretId (match (pt/jget r.upv "secret") ((some (j/jstr k)) k) (_ "")))
+        (viaChat (if (and (stringEmpty? keyEnv) (stringEmpty? secretId)) "" (ch/credentialKey (upKind r) st.env keyEnv secretId)))]
+    (if (stringEmpty? viaChat) own viaChat))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "a provider that names :sessionHeader gets one session value per research run (the hub clock at its start), as opencodeGo needs x-opencode-session to answer at all")
+fn sessionHeaders r: Route st: srch/HubState -> (List (Pair String String))
+  (match (pt/jget r.upv "sessionHeader")
+    ((some (j/jstr h)) (if (stringEmpty? h) (list) (list (pair h (str "asl-research-" (stringFromInt64 st.nowMs))))))
+    (_ (list)))
+
 fn ! httpCall! st: srch/HubState r: Route prompt: String -> (Pair (Result j/Json pt/PyErr) srch/HubState)
   (let [(pool (poolOf r.prov))]
     (match (chatBody r prompt)
@@ -716,17 +748,36 @@ fn ! httpCall! st: srch/HubState r: Route prompt: String -> (Pair (Result j/Json
             (match (strOrErr urlv "url")
               ((err e) (pair (err e) st))
               ((ok u0)
-                (let [(url (str (rstripSlashes u0) "/chat/completions"))
-                      (key (optionOr (pt/jget r.upv "key") (j/jnull)))]
-                  (match (srch/urlTypeCheck url)
-                    ((err e) (pair (err e) st))
-                    ((ok _)
-                      (let [(req (srch/HttpReq :url url
-                                   :headers (listAppend (list (pair "Content-Type" "application/json") (pair "User-Agent" "ASL-Gateway/1.0 (Darwin; macOS)"))
-                                                        (if (pt/pyTruthy key) (list (pair "Authorization" (str "Bearer " (pt/pyStr key)))) (list)))
-                                   :data (some body) :timeout r.timeout))
-                            (res (srch/runOne! st req))]
-                        (httpOutcome st r pool res))))))))))))
+                (let [(keyText (routeKey r st))
+                      (shape (replyShape r))
+                      (session (sessionHeaders r st))
+                      (built (if (= shape "anthropic")
+                               (u/anthropicUpstreamRequest (rstripSlashes u0) "/messages" keyText body session)
+                               (ok (u/UpstreamRequest :url (str (rstripSlashes u0) "/chat/completions") :fragment "" :method "POST"
+                                                      :headers (listAppend (listAppend (list (pair "User-Agent" "ASL-Gateway/1.0 (Darwin; macOS)")) session)
+                                                                           (if (stringEmpty? keyText) (list) (list (pair "Authorization" (str "Bearer " keyText)))))
+                                                      :data body))))]
+                  (match built
+                    ((err m) (pair (err (valueErr m)) st))
+                    ((ok ur)
+                      (match (srch/urlTypeCheck ur.url)
+                        ((err e) (pair (err e) st))
+                        ((ok _)
+                          (let [(req (srch/HttpReq :url ur.url
+                                       :headers (cons (pair "Content-Type" "application/json") ur.headers)
+                                       :data (some body) :timeout r.timeout))
+                                (res (srch/runOne! st req))]
+                            (httpOutcome st r pool res))))))))))))))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "a reply body is read in the shape of its route: an anthropic Messages reply or an OpenAI SSE stream folds into one chat completion; a stream cut before its finish_reason is an error, never partial text")
+fn foldReply shape: String body: String -> (Result String pt/PyErr)
+  (cond
+    ((= shape "anthropic") (match (ch/anthropicToChat body) ((some t) (ok t)) ((none) (err (runtimeErr "unreadable anthropic reply")))))
+    ((= shape "stream")
+      (match (ch/sseToChat body)
+        ((some t) (ok t))
+        ((none) (if (stringStartsWith? (stringTrim body) "{") (ok body) (err (runtimeErr "stream ended without a finish_reason"))))))
+    (else (ok body)))
 
 fn ! httpOutcome st: srch/HubState r: Route pool: String res: srch/HttpResult -> (Pair (Result j/Json pt/PyErr) srch/HubState)
   (match res
@@ -736,7 +787,7 @@ fn ! httpOutcome st: srch/HubState r: Route pool: String res: srch/HttpResult ->
       (if (not (srch/httpOk? code))
         (let [(st1 (cond ((or (= code 429) (isQuotaError (pt/decodeReplace body))) (markDown st pool)) ((= code 503) (note503 st pool)) (else (reset503 st pool))))]
           (pair (err (runtimeErr (str "HTTP " (stringFromInt64 code)))) (srch/hubNote st1 r.prov r.alias (usageHttpError code) (j/jnull))))
-        (match (match (pt/strictUtf8 body) ((err e) (err e)) ((ok text) (pt/jsonLoads text)))
+        (match (match (pt/strictUtf8 body) ((err e) (err e)) ((ok text) (match (foldReply (replyShape r) text) ((err e) (err e)) ((ok folded) (pt/jsonLoads folded)))))
           ((err e) (pair (err e) (srch/hubNote (reset503 st pool) r.prov r.alias "other" (j/jnull))))
           ((ok data)
             (match (replyContent data)
@@ -1104,17 +1155,68 @@ fn attemptJson r: (Pair (Result Attempt pt/PyErr) srch/HubState) order: (List St
 fn ! researchAudit! st: srch/HubState facts: (List j/Json) byUrl: j/Json entries: (List j/Json) up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) -> (Pair (Result j/Json pt/PyErr) srch/HubState)
   (researchAuditUntil! st facts byUrl entries up dispatch (fn [(u Int64)] -> Int64 9000000000000))
 
+; (:m :ref RESEARCH-ENGINE-FIX :do "adopted 2026-11-28: the largest audit prompt, in characters; 90 to 138 facts in one prompt reached 150 to 185 thousand characters and no auditor answered, so facts are audited in batches below this size")
+fn auditBatchChars -> Int64
+  60000
+
+fn ! auditFactChars! f: j/Json byUrl: j/Json -> (Result Int64 pt/PyErr)
+  (match (researchAuditPrompt (list f) byUrl)
+    ((err e) (err e))
+    ((ok p) (ok (stringLength p))))
+
+fn ! auditBatchesLoop! rest: (List j/Json) byUrl: j/Json cur: (List j/Json) curLen: Int64 done: (List (List j/Json)) -> (Result (List (List j/Json)) pt/PyErr)
+  (match (listHead rest)
+    ((none) (ok (listReverse (if (listEmpty? cur) done (cons (listReverse cur) done)))))
+    ((some f)
+      (match (auditFactChars! f byUrl)
+        ((err e) (err e))
+        ((ok n)
+          (if (and (not (listEmpty? cur)) (> (+ curLen n) (auditBatchChars)))
+            (auditBatchesLoop! rest byUrl (list) 0 (cons (listReverse cur) done))
+            (auditBatchesLoop! (optionOr (listTail rest) (list)) byUrl (cons f cur) (+ curLen n) done))))))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "every batch runs the whole audit chain; one batch with no answering auditor leaves every fact unaudited, since verdicts for part of the facts would leave the rest looking unchecked-but-clean; the first answering entry names the auditor, tried rows of all batches are kept")
+fn ! auditEach! st: srch/HubState batches: (List (List j/Json)) byUrl: j/Json entries: (List j/Json) up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) leftMs: (fn [Int64] -> Int64) acc: j/Json -> (Pair (Result j/Json pt/PyErr) srch/HubState)
+  (match (listHead batches)
+    ((none) (pair (ok acc) st))
+    ((some batch)
+      (match (researchAuditPrompt batch byUrl)
+        ((err e) (pair (err e) st))
+        ((ok prompt)
+          (let [(r (attemptJson
+                     (chainUntil! entries st (list) prompt up dispatch
+                       (fn [(text j/Json)] -> (Result j/Json String)
+                         (let [(v (auditVerdicts (pt/pyStr text)))]
+                           (if (= (listLength (match v ((j/jobj kvs) kvs) (_ (list)))) 0) (err "no (:check) verdicts") (ok (j/jobj (list (pair "verdicts" v)))))))
+                       leftMs)
+                     (list "alias" "model" "verdicts")))
+                (st2 (pairSecond r))]
+            (match (pairFirst r)
+              ((err e) (pair (err e) st2))
+              ((ok aud)
+                (let [(tried (listAppend (listOf (optionOr (pt/jget acc "tried") (j/jarr (list)))) (listOf (optionOr (pt/jget aud "tried") (j/jarr (list))))))
+                      (acc1 (pt/jset acc "tried" (j/jarr tried)))]
+                  (match (pt/jget aud "verdicts")
+                    ((none) (pair (ok (pt/jset acc1 "failed" (j/jbool true))) st2))
+                    ((some (j/jobj kvs))
+                      (let [(old (match (pt/jget acc1 "verdicts") ((some (j/jobj o)) o) (_ (list))))
+                            (acc2 (pt/jset (if (none? (pt/jget acc1 "alias")) (pt/jset (pt/jset acc1 "alias" (optionOr (pt/jget aud "alias") (j/jnull))) "model" (optionOr (pt/jget aud "model") (j/jnull))) acc1)
+                                           "verdicts" (j/jobj (listAppend old kvs))))]
+                        (auditEach! st2 (optionOr (listTail batches) (list)) byUrl entries up dispatch leftMs acc2)))
+                    ((some _) (pair (ok (pt/jset acc1 "failed" (j/jbool true))) st2)))))))))))
+
 fn ! researchAuditUntil! st: srch/HubState facts: (List j/Json) byUrl: j/Json entries: (List j/Json) up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) leftMs: (fn [Int64] -> Int64) -> (Pair (Result j/Json pt/PyErr) srch/HubState)
-  (match (researchAuditPrompt facts byUrl)
+  (match (auditBatchesLoop! facts byUrl (list) 0 (list))
     ((err e) (pair (err e) st))
-    ((ok prompt)
-      (attemptJson
-        (chainUntil! entries st (list) prompt up dispatch
-          (fn [(text j/Json)] -> (Result j/Json String)
-            (let [(v (auditVerdicts (pt/pyStr text)))]
-              (if (= (listLength (match v ((j/jobj kvs) kvs) (_ (list)))) 0) (err "no (:check) verdicts") (ok (j/jobj (list (pair "verdicts" v)))))))
-          leftMs)
-        (list "alias" "model" "verdicts"))))
+    ((ok batches)
+      (let [(r (auditEach! st batches byUrl entries up dispatch leftMs (j/jobj (list (pair "tried" (j/jarr (list)))))))]
+        (match (pairFirst r)
+          ((err e) (pair (err e) (pairSecond r)))
+          ((ok merged)
+            (pair (ok (withTried (match (pt/jget merged "failed") ((some (j/jbool true)) (none)) (_ (match (pt/jget merged "verdicts") ((some _) (some merged)) ((none) (none)))))
+                                 (listOf (optionOr (pt/jget merged "tried") (j/jarr (list))))
+                                 (list "alias" "model" "verdicts")))
+                  (pairSecond r)))))))
 
 fn researchRelation pred: j/Json -> (Result (List String) pt/PyErr)
   (let [(bad (valueErr "no (:relation ...) predicate"))]
@@ -1399,6 +1501,18 @@ fn modeRow forms: (List j/Json) id: String -> (Option j/Json)
 fn modeAtom p: j/Json k: String d: String -> j/Json
   (j/jstr (lstripColon (asnText (propGet p k (j/jstr d)))))
 
+; (:m :ref RESEARCH-ENGINE-FIX :do "an optional :auditWallSeconds N keeps N seconds of the wall back for the audit stage; absent, nothing is kept back (the package table sets it per depth, adopted 2026-11-28 at a quarter of :wallSeconds, so one audit call can still run after the extraction stages spent their share)")
+fn auditWallKey p: j/Json m: j/Json id: String -> (Result j/Json pt/PyErr)
+  (match (asnScalar (propGet p "auditWallSeconds" (j/jnull)))
+    ((j/jnull) (ok m))
+    ((j/jint v) (if (>= v 0) (ok (pt/jset m "auditWallSeconds" (j/jint v))) (err (valueErr (str "research mode " id " has a negative :auditWallSeconds")))))
+    (_ (err (valueErr (str "research mode " id " has a non-integer :auditWallSeconds")))))
+
+fn auditReserveMs mode: j/Json -> Int64
+  (match (pt/jget mode "auditWallSeconds")
+    ((some (j/jint v)) (* 1000 v))
+    (_ 0))
+
 fn researchModeOf text: String id: String -> (Result j/Json pt/PyErr)
   (match (asnRead text)
     ((err e) (err e))
@@ -1425,10 +1539,13 @@ fn researchModeOf text: String id: String -> (Result j/Json pt/PyErr)
                                      (_ (err (valueErr (str "research mode " id " lacks an integer :" k))))))))
                              (ok base) (modeIntKeys))
                   ((err e) (err e))
-                  ((ok m)
+                  ((ok m0)
+                    (match (auditWallKey p m0 id)
+                      ((err e) (err e))
+                      ((ok m)
                     (match (listHead (filter (fn [(k String)] -> Bool (< (modeInt m k) 1)) (list "subQuestions" "queriesPerSub" "resultsPerQuery" "fetchPerQuery" "batchSources" "maxSourcesPerSub" "maxNodes" "maxSearches" "maxFetches" "maxModelCalls" "wallSeconds")))
                       ((some k) (err (valueErr (str "research mode " id " needs :" k " of at least 1"))))
-                      ((none) (ok m))))))))))))
+                      ((none) (ok m))))))))))))))
 
 ; (:m :do "a marker opens a part only at a part boundary: the start of the text, or after sentence or line punctuation (spaces between do not count), so option 1) or version 1. 2 in running text is not an enumeration")
 fn partBoundary? bs: Bytes at: Int64 -> Bool
@@ -1542,10 +1659,20 @@ fn subCovered? mode: j/Json facts: (List j/Json) -> Bool
 fn wallLeftMs mode: j/Json startMs: Int64 clock: (fn [Int64] -> Int64) -> Int64
   (- (* 1000 (modeInt mode "wallSeconds")) (- (clock 0) startMs))
 
+; (:m :ref RESEARCH-ENGINE-FIX :do "the wall a stage may use: with an audit stage still to run (reserve above 0) the audit's seconds stay back, so an extraction call can never take the wall the audit needs")
+fn stageLeftMs mode: j/Json reserve: Int64 startMs: Int64 clock: (fn [Int64] -> Int64) -> Int64
+  (- (wallLeftMs mode startMs clock) (if (> reserve 0) (auditReserveMs mode) 0))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "the wall a CLI model call may use: an audit prompt takes the whole wall left, any other prompt of a run with an audit pending leaves the audit's seconds back, the same cut an HTTP route gets from stageLeftMs")
+fn stageLeftFor mode: j/Json pending: Bool prompt: String startMs: Int64 clock: (fn [Int64] -> Int64) -> Int64
+  (if (and pending (not (stringStartsWith? prompt "AUDIT.")))
+    (stageLeftMs mode 1 startMs clock)
+    (wallLeftMs mode startMs clock))
+
 ; (:m :do "empty = the run may go on; a model stage keeps :reserve stages back for the audit")
 fn budgetStop ps: PlanState mode: j/Json model: Bool reserve: Int64 startMs: Int64 clock: (fn [Int64] -> Int64) -> String
   (cond
-    ((< (wallLeftMs mode startMs clock) 1) "wall")
+    ((< (stageLeftMs mode reserve startMs clock) 1) "wall")
     ((and model (>= (+ ps.modelCalls reserve) (modeInt mode "maxModelCalls"))) "modelCalls")
     ((and (not model) (>= ps.searches (modeInt mode "maxSearches"))) "searches")
     (else ""))
@@ -1650,7 +1777,7 @@ fn ! unit! ps: PlanState mode: j/Json sub: j/Json queries: (List (Pair Bool Stri
                                (map (fn [(r j/Json)] -> (Pair Bool j/Json) (pair (pairFirst q) r)) results) 0 entries triage reserve up dispatch startMs clock))))))))))
       (else
         (let [(mstop (budgetStop ps mode true reserve startMs clock))
-              (leftMs (fn [(u Int64)] -> Int64 (wallLeftMs mode startMs clock)))
+              (leftMs (fn [(u Int64)] -> Int64 (stageLeftMs mode reserve startMs clock)))
               (n (min room (- (modeInt mode "maxFetches") ps.fetches)))]
           (cond
             ((not (stringEmpty? mstop)) (pair (ok (setStop sub "budget")) (noteStop ps mstop)))
@@ -1810,7 +1937,7 @@ fn ! decompose! ps: PlanState mode: j/Json topic: String entries: (List j/Json) 
       ((or (not (= (modeStr mode "decompose") "model")) (< cap 2) (not (stringEmpty? (budgetStop ps mode true reserve startMs clock))))
         (pair (ok (pair (pair "none" "") (subsOf (list topic) ""))) ps))
       (else
-        (let [(ap (attemptJson (chainUntil! entries ps.st (list) (decomposePrompt topic cap) up dispatch (fn [(text j/Json)] -> (Result j/Json String) (parseSubQuestions text cap)) (fn [(u Int64)] -> Int64 (wallLeftMs mode startMs clock))) (list "alias" "model" "questions")))
+        (let [(ap (attemptJson (chainUntil! entries ps.st (list) (decomposePrompt topic cap) up dispatch (fn [(text j/Json)] -> (Result j/Json String) (parseSubQuestions text cap)) (fn [(u Int64)] -> Int64 (stageLeftMs mode reserve startMs clock))) (list "alias" "model" "questions")))
               (ps1 (psModelCall ps (pairSecond ap)))]
           (match (pairFirst ap)
             ((err e) (pair (err e) ps1))
@@ -1965,8 +2092,11 @@ fn researchEffort p: cfg/GatewayParams -> (List (Pair String j/Json))
 fn researchMaxTokens p: cfg/GatewayParams -> (List (Pair String j/Json))
   (match p.maxTokens ((some v) (list (pair "maxTokens" (j/jint v)))) ((none) (list)))
 
+fn researchStream p: cfg/GatewayParams -> (List (Pair String j/Json))
+  (match p.stream ((some v) (list (pair "stream" (j/jbool v)))) ((none) (list)))
+
 fn researchParams p: cfg/GatewayParams -> j/Json
-  (j/jobj (listAppend (listAppend (researchTemp p) (researchEffort p)) (researchMaxTokens p)))
+  (j/jobj (listAppend (listAppend (listAppend (researchTemp p) (researchEffort p)) (researchMaxTokens p)) (researchStream p)))
 
 fn researchEntryJson e: cfg/GatewayEntry -> j/Json
   (let [(u e.upstream)]
@@ -1974,25 +2104,35 @@ fn researchEntryJson e: cfg/GatewayEntry -> j/Json
       (pair "dispatch" (j/jstr e.dispatch))
       (pair "upstream" (j/jobj (list
         (pair "provider" (j/jstr u.provider))
+        (pair "kind" (j/jstr e.kind))
         (pair "url" (j/jstr u.url))
         (pair "key" (j/jstr u.key)))))
       (pair "params" (researchParams e.params))
       (pair "timeoutSec" (j/jfloat e.timeoutSec))
       (pair "rpm" (match e.rpm ((some v) (j/jfloat v)) ((none) (j/jnull)))))))
 
-fn resolvedResearchEntry r: cfg/GatewayResolvedEntry -> (Result j/Json pt/PyErr)
+; (:m :ref RESEARCH-ENGINE-FIX :do "the provider row's key env, secret id and session header ride on the route entry, so the research call can resolve its credential and send its session header the way a chat call does")
+fn withProviderFields table: cfg/GatewayTable e: cfg/GatewayEntry json: j/Json -> j/Json
+  (match (mapGet table.providers e.provider)
+    ((none) json)
+    ((some pv)
+      (match (pt/jget json "upstream")
+        ((some up) (pt/jset json "upstream" (pt/jset (pt/jset (pt/jset up "keyEnv" (j/jstr pv.keyEnv)) "secret" (j/jstr pv.secret)) "sessionHeader" (j/jstr pv.sessionHeader))))
+        ((none) json))))
+
+fn resolvedResearchEntry table: cfg/GatewayTable r: cfg/GatewayResolvedEntry -> (Result j/Json pt/PyErr)
   (match r
-    ((cfg/entryResolved e) (ok (researchEntryJson e)))
+    ((cfg/entryResolved e) (ok (withProviderFields table e (researchEntryJson e))))
     ((cfg/entryUnresolved a) (err (pt/pyErr "ValueError" (str "unresolved research route " a)))))
 
-fn resolvedResearchEntries entries: (List cfg/GatewayResolvedEntry) -> (Result (List j/Json) pt/PyErr)
+fn resolvedResearchEntries table: cfg/GatewayTable entries: (List cfg/GatewayResolvedEntry) -> (Result (List j/Json) pt/PyErr)
   (match (listHead entries)
     ((none) (ok (list)))
     ((some entry)
-      (match (resolvedResearchEntry entry)
+      (match (resolvedResearchEntry table entry)
         ((err e) (err e))
         ((ok json)
-          (match (resolvedResearchEntries (optionOr (listTail entries) (list)))
+          (match (resolvedResearchEntries table (optionOr (listTail entries) (list)))
             ((err e) (err e))
             ((ok rest) (ok (cons json rest))))))))
 
@@ -2004,7 +2144,7 @@ fn researchRoutesFor! table: cfg/GatewayTable profile: (Option String) intent: S
   (match (cfg/gatewayRouteEntries! table (list) profile intent)
     ((err message) (err (pt/pyErr "ValueError" message)))
     ((ok routes)
-      (match (resolvedResearchEntries routes.entries)
+      (match (resolvedResearchEntries routes.table routes.entries)
         ((err e) (err e))
         ((ok entries)
           (let [(selected (if (stringEmpty? model) entries (filter (fn [(e j/Json)] -> Bool (researchLabelMatches e model)) entries)))]
@@ -2048,7 +2188,7 @@ fn ! researchModeAt! wsTable: String pkgTable: String depth: String -> (Result j
       ((ok text) (researchModeOf text depth))))
 
 ; (:m :ref HUB-GETROUTES-WIRING :do "the one research pipeline both callers run: the (:research) op of the agent plane and the hub's POST /api/asl/research hand it the routes of the active profile, the mode row and their model dispatchers; a :pipeline plan row runs executeResearchPlan!, every other row the single-pass executeResearchHub!, and the profile name is stamped on the report")
-fn ! researchPipeline! topic: String dTarget: String mode: j/Json triage: Bool routes: (Pair String (Pair (List j/Json) (List j/Json))) env: (Map String String) disp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) planDisp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) nowMs: Int64 clock: (fn [Int64] -> Int64) -> (Result j/Json pt/PyErr)
+fn ! researchPipeline! topic: String dTarget: String mode: j/Json triage: Bool routes: (Pair String (Pair (List j/Json) (List j/Json))) env: (Map String String) disp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) planDisp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) nowMs: Int64 clock: (fn [Int64] -> Int64) ledgerPath: String -> (Result j/Json pt/PyErr)
   (let [(st (srch/newHubState env nowMs 0 (mapEmpty) (mapEmpty)))
         (entries (pairFirst (pairSecond routes)))
         (auditEntries (pairSecond (pairSecond routes)))
@@ -2057,6 +2197,36 @@ fn ! researchPipeline! topic: String dTarget: String mode: j/Json triage: Bool r
         (resPair (if (= (pt/pyStr (optionOr (pt/jget mode "pipeline") (j/jstr ""))) "plan")
                    (executeResearchPlan! st topic mode entries triage auditOpt up planDisp nowMs clock)
                    (executeResearchHub! st topic (pt/pyStr (optionOr (pt/jget mode "depth") (j/jstr dTarget))) entries (j/jstr "auto") triage auditOpt up disp)))]
-    (match (pairFirst resPair)
-      ((err e) (err e))
-      ((ok rawRep) (ok (pt/jset rawRep "profile" (j/jstr (pairFirst routes)))))))
+    (let [(logged (researchLogCalls! ledgerPath (pairFirst routes) nowMs (pairSecond resPair).usage))]
+      (match (pairFirst resPair)
+        ((err e) (match logged ((err le) (err (pt/pyErr "RuntimeError" (str e.msg "; ledger: " le)))) ((ok _) (err e))))
+        ((ok rawRep)
+          (let [(rep0 (pt/jset rawRep "profile" (j/jstr (pairFirst routes))))
+                (unreserved (and (= (pt/pyStr (optionOr (pt/jget mode "pipeline") (j/jstr ""))) "plan") (and (not (listEmpty? auditEntries)) (none? (pt/jget mode "auditWallSeconds")))))
+                (rep (if unreserved (pt/jset rep0 "auditReserve" (j/jstr "none: the mode row has no :auditWallSeconds, extraction may take the whole wall")) rep0))]
+            (ok (match logged ((err le) (pt/jset rep "ledgerError" (j/jstr le))) ((ok _) rep))))))))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "one ledger row for a usage note of a research run, in the shape the chat path writes: intent research, the alias as model, tokens read by the gateway's own usageTokens")
+fn researchCallRow profile: String nowMs: Int64 note: j/Json -> ul/CallRow
+  (let [(items (match note ((j/jarr xs) xs) (_ (list))))
+        (text (fn [(i Int64)] -> String (match (listGet items i) ((some (j/jstr s)) s) (_ ""))))
+        (usage (optionOr (listGet items 3) (j/jnull)))
+        (tokens (g/usageTokens usage))]
+    (ul/CallRow :atMs nowMs :profile profile :intent "research" :alias (text 1) :provider (text 0) :model (text 1)
+                :inTokens (optionOr (listGet tokens 0) 0) :cachedTokens (optionOr (listGet tokens 1) 0) :outTokens (optionOr (listGet tokens 2) 0)
+                :reasoningTokens (optionOr (listGet tokens 3) 0) :ttftMs none :ms none :outcome (text 2) :charge 0 :tag (some "research")
+                :temperature none :topP none :maxTokens none :effort none :api "chat" :stream false :toolCount 0 :promptBytes 0 :sysHash ""
+                :session none :turn none :consumer none :cacheWriteTokens (g/usageCacheWrite usage) :status 0 :reason none))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "every upstream attempt of a research run goes to the gateway ledger through usageLedger's own appender; an empty path means the caller keeps no ledger, and a failed append is returned for the report, never dropped")
+fn ! researchLogCalls! path: String profile: String nowMs: Int64 notes: (List j/Json) -> (Result Bool String)
+  (cond
+    ((stringEmpty? path) (ok false))
+    ((not (stringStartsWith? path "/")) (err (str "ledger path is not absolute: " path)))
+    (else (fold (fn [(acc (Result Bool String)) (n j/Json)] -> (Result Bool String)
+            (match acc ((err e) (err e)) ((ok _) (ul/appendCallRow! path (researchCallRow profile nowMs n)))))
+          (ok true) notes)))
+
+; (:m :ref RESEARCH-ENGINE-FIX :do "provider :secret rows are read from the machine's secrets file into the env a research run starts with, as the hub does for a chat call, so credentialKey finds them")
+fn ! researchSecretEnv! env: (Map String String) -> (Result (Map String String) String)
+  (fed/secretsEnvOverlay! (sc/secretsDefaultPath) env)

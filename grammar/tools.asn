@@ -479,10 +479,11 @@
 
     (:op :research
       :scope toolchain
-      :brief "(:research :topic t [:depth :flash|:deep|:exhaustive]) researches t on the web and returns a report whose facts carry their sources and a verification status"
+      :brief "(:research :topic t [:depth :flash|:deep|:exhaustive] [:profile p]) researches t on the web and returns a report whose facts carry their sources and a verification status"
       :params (
         (:topic :type str :req true :note "research topic inquiry")
         (:depth :type sym :default :flash :note "one of :flash (3 results, gateway flash), :deep (5 results, gateway targeted), :exhaustive (5 results plus an adversarial search, gateway matrix); another value is rejected")
+        (:profile :type sym :note "gateway profile whose research and audit routes this call uses, instead of the worktree pin or the default; a name the gateway config lacks is an error")
       )
       :errors (ERR_MISSING_ARG ERR_INVALID_ARG ERR_GATEWAY_NO_CONFIG ERR_NETWORK_DENIED ERR_NETWORK_UNREACHABLE ERR_EXEC_FAILED)
       :doc "Web research through the gateway: the research route of its profile extracts facts; the gateway is configured in ~/.asl/gateway.asn (ERR_GATEWAY_NO_CONFIG without it); a report is :verified only when facts with source urls pass verification, else :unverified, :noEvidence or :failed with a :reason.")
