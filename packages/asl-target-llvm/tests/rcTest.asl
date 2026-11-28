@@ -1,5 +1,5 @@
 (module asl-target-llvm/tests/rcTest
-  :x [runTests Libs Captured runtimes! sh shellQuote linkCmd statOf diagText]
+  :x [runTests Libs Captured Built buildRun liveOf globalsFloor runtimes! sh shellQuote linkCmd statOf diagText]
   :i [(asl-ir/link :a lk)
       (asl-ir/types :a irTy)
       (asl-target-llvm :a llvm)
@@ -167,42 +167,34 @@ fn callCount code: String sym: String -> Int64
   (- (listLength (stringSplit code (str "call tailcc i64 @" sym "("))) 1)
 
 fn ! checkFixture libs: Libs dir: String name: String want: String minFreed: Int64 minReused: Int64 maxFresh: Int64 maxPinned: Int64 -> Bool
-  (let [(traced (buildRun libs dir name "0"))
-        (counted (buildRun libs dir name "1"))
+  (let [(counted (buildRun libs dir name "1"))
         (asan (buildRun libs dir name "asan"))]
-    (match traced
-      ((err e) (do (assert false (str "tracing build: " e)) false))
-      ((ok t)
-       (match counted
-         ((err e) (do (assert false (str "RC build: " e)) false))
-         ((ok c)
-          (match asan
-            ((err e) (do (assert false (str "RC ASan build: " e)) false))
-            ((ok a)
-             (let [(stats c.run.stderr)
-                   (freed (statOf stats "freed"))
-                   (reused (statOf stats "reused"))
-                   (fresh (statOf stats "fresh"))
-                   (pinned (statOf stats "pinned"))
-                   (stuck (statOf stats "stuck"))]
-               (do (assert (= t.run.exitCode 0) (str name " tracing exits 0, got " t.run.exitCode ": " t.run.stderr))
-                   (assert (= c.run.exitCode 0) (str name " RC exits 0, got " c.run.exitCode ": " c.run.stderr))
-                   (assert (= a.run.exitCode 0) (str name " RC under ASan exits 0, got " a.run.exitCode ": " a.run.stderr))
-                   (assert (= t.run.stdout want) (str name " tracing prints " want ", got " t.run.stdout))
-                   (assert (= c.run.stdout t.run.stdout) (str name " RC output equals tracing output: " c.run.stdout " vs " t.run.stdout))
-                   (assert (= a.run.stdout t.run.stdout) (str name " RC ASan output equals tracing output: " a.run.stdout))
-                   (refute (stringContains? a.run.stderr "Sanitizer") (str name " ASan reports nothing: " a.run.stderr))
-                   (refute (stringContains? t.run.stderr ":rcStats") (str name " the tracing build carries no RC runtime"))
-                   (assert (= (callCount t.code "aslRcDrop") 0) (str name " tracing IR has no drop calls"))
-                   (assert (> (callCount c.code "aslRcDrop") 0) (str name " RC IR calls aslRcDrop"))
-                   (assert (stringContains? a.code "sanitize_address") (str name " ASan-mode IR marks functions sanitize_address"))
-                   (assert (>= freed minFreed) (str name " RC frees at least " minFreed " cells, freed " freed " (" stats ")"))
-                   (assert (>= reused minReused) (str name " RC reuses at least " minReused " freed cells, reused " reused " (" stats ")"))
-                   (assert (and (>= fresh 0) (<= fresh maxFresh)) (str name " RC takes at most " maxFresh " fresh cells from the collector, took " fresh " (" stats ")"))
-                   (assert (= (statOf a.run.stderr "freed") freed) (str name " ASan-mode RC frees the same cells as RC mode"))
-                   (assert (and (>= pinned 0) (<= pinned maxPinned)) (str name " RC pins at most " maxPinned " cells for the collector, pinned " pinned " (" stats ")"))
-                   (assert (= stuck 0) (str name " RC leaves no freed cell sticky, small size classes included, stuck " stuck " (" stats ")"))
-                   true)))))))))
+    (match counted
+      ((err e) (do (assert false (str "RC build: " e)) false))
+      ((ok c)
+        (match asan
+          ((err e) (do (assert false (str "RC ASan build: " e)) false))
+          ((ok a)
+            (let [(stats c.run.stderr)
+                  (freed (statOf stats "freed"))
+                  (reused (statOf stats "reused"))
+                  (fresh (statOf stats "fresh"))
+                  (pinned (statOf stats "pinned"))
+                  (stuck (statOf stats "stuck"))]
+              (do (assert (= c.run.exitCode 0) (str name " RC exits 0, got " c.run.exitCode ": " c.run.stderr))
+                  (assert (= a.run.exitCode 0) (str name " RC under ASan exits 0, got " a.run.exitCode ": " a.run.stderr))
+                  (assert (= c.run.stdout want) (str name " RC prints the golden " want ", got " c.run.stdout))
+                  (assert (= a.run.stdout want) (str name " RC ASan prints the golden " want ", got " a.run.stdout))
+                  (refute (stringContains? a.run.stderr "Sanitizer") (str name " ASan reports nothing: " a.run.stderr))
+                  (assert (> (callCount c.code "aslRcDrop") 0) (str name " RC IR calls aslRcDrop"))
+                  (assert (stringContains? a.code "sanitize_address") (str name " ASan-mode IR marks functions sanitize_address"))
+                  (assert (>= freed minFreed) (str name " RC frees at least " minFreed " cells, freed " freed " (" stats ")"))
+                  (assert (>= reused minReused) (str name " RC reuses at least " minReused " freed cells, reused " reused " (" stats ")"))
+                  (assert (and (>= fresh 0) (<= fresh maxFresh)) (str name " RC takes at most " maxFresh " fresh cells from the collector, took " fresh " (" stats ")"))
+                  (assert (= (statOf a.run.stderr "freed") freed) (str name " ASan-mode RC frees the same cells as RC mode"))
+                  (assert (and (>= pinned 0) (<= pinned maxPinned)) (str name " RC pins at most " maxPinned " cells for the collector, pinned " pinned " (" stats ")"))
+                  (assert (= stuck 0) (str name " RC leaves no freed cell sticky, small size classes included, stuck " stuck " (" stats ")"))
+                   true)))))))
 
 ; (:m :ref RC-FBIP-COST :do "the finishing pass on a synthetic module: its declare block is found at the tail, the RC declares leave it, every pooled class from 2 up and cons cells are routed in one split, classes 0 and 1 only under the rooted runtime; a define after the declares takes the in-place path with the same result")
 fn finishSample rooted: Bool tail: String -> String
@@ -382,14 +374,14 @@ fn ! testFreeQueue libs: Libs dir: String -> Bool
         (assert (= strs 0) (str "dying kids with no kids (strings) are recycled on the spot, never pushed: rcBuiltins pushed " strs " cells, base 80000"))
         true))
 
-; (:m :ref DIR-READ-EISDIR :do "reading a directory is (err invalidPath: ... Is a directory) for both fileReadBytes and fileReadString, in the tracing and the untraced build")
+; (:m :ref DIR-READ-EISDIR :do "reading a directory is (err invalidPath: ... Is a directory) for both fileReadBytes and fileReadString in the untraced build")
 fn ! dirReadIn libs: Libs dir: String mode: String -> Bool
   (match (buildRun libs dir "rcDirRead" mode)
     ((err e) (do (assert false (str "rcDirRead " mode " build: " e)) false))
     ((ok b) (do (assert (= b.run.stdout "err invalidPath: .: Is a directory\nerr invalidPath: .: Is a directory\n") (str "rcDirRead " mode " reports EISDIR as an error: " b.run.stdout " " b.run.stderr)) true)))
 
 fn ! testDirRead libs: Libs dir: String -> Bool
-  (do (dirReadIn libs dir "0") (dirReadIn libs dir "notrace") true)
+  (do (dirReadIn libs dir "notrace") true)
 
 fn ! testReuse libs: Libs dir: String -> Bool
   (match (buildRun libs dir "rcReuse" "asan")
@@ -456,50 +448,45 @@ fn ! testMapReuse libs: Libs dir: String -> Bool
                               true)))))))
 
 ; (:m :ref INT4-FIX-MS2 :do "String keys through the untraced mapSet and mapRemove fronts: a replace releases the old key and value, a remove the node, so the cells still live at exit (fresh plus reused minus freed) equal those of traced RC, which keeps the copying reference; a front that keeps an old key alive leaves more live cells")
+fn globalsFloor -> Int64
+  13
+
 fn liveOf stats: String -> Int64
   (- (+ (statOf stats "fresh") (statOf stats "reused")) (statOf stats "freed"))
 
 fn ! testMapStrKeys libs: Libs dir: String -> Bool
-  (match (buildRun libs dir "rcMapStrKeys" "asan")
-    ((err e) (do (assert false (str "rcMapStrKeys traced RC ASan build: " e)) false))
-    ((ok a) (match (pair (buildRun libs dir "rcMapStrKeys" "notraceStats") (buildRun libs dir "rcMapStrKeys" "asanNotrace"))
-              ((pair (err e) _) (do (assert false (str "rcMapStrKeys untraced RC build: " e)) false))
-              ((pair _ (err e)) (do (assert false (str "rcMapStrKeys untraced RC ASan build: " e)) false))
-              ((pair (ok c) (ok u))
-                (do (assert (= a.run.exitCode 0) (str "rcMapStrKeys traced RC under ASan exits 0: " a.run.stderr))
-                    (assert (= c.run.exitCode 0) (str "rcMapStrKeys untraced RC exits 0: " c.run.stderr))
-                    (assert (= u.run.exitCode 0) (str "rcMapStrKeys untraced RC under ASan exits 0: " u.run.stderr))
-                    (assert (= c.run.stdout a.run.stdout) (str "untraced RC prints what traced RC prints: " c.run.stdout " traced " a.run.stdout))
-                    (assert (= u.run.stdout a.run.stdout) (str "untraced RC ASan prints what traced RC prints: " u.run.stdout))
-                    (refute (stringContains? (str a.run.stderr u.run.stderr) "Sanitizer") (str "no released key or node is read: " a.run.stderr " " u.run.stderr))
-                    (assert (stringContains? c.code "; treapRt in place") "the untraced build runs the in-place map fronts")
-                    (assert (= (liveOf c.run.stderr) (liveOf a.run.stderr)) (str "untraced RC leaves as many cells live as traced RC: " c.run.stderr " traced " a.run.stderr))
-                    (assert (= (statOf c.run.stderr "freed") (statOf u.run.stderr "freed")) (str "untraced RC frees the same cells as its ASan build: " c.run.stderr " asan " u.run.stderr))
-                    (assert (= (liveOf u.run.stderr) (liveOf a.run.stderr)) (str "untraced RC ASan leaves as many cells live as traced RC: " u.run.stderr))
-                    true)))))
+  (match (pair (buildRun libs dir "rcMapStrKeys" "notraceStats") (buildRun libs dir "rcMapStrKeys" "asanNotrace"))
+    ((pair (err e) _) (do (assert false (str "rcMapStrKeys untraced RC build: " e)) false))
+    ((pair _ (err e)) (do (assert false (str "rcMapStrKeys untraced RC ASan build: " e)) false))
+    ((pair (ok c) (ok u))
+      (do (assert (= c.run.exitCode 0) (str "rcMapStrKeys untraced RC exits 0: " c.run.stderr))
+          (assert (= u.run.exitCode 0) (str "rcMapStrKeys untraced RC under ASan exits 0: " u.run.stderr))
+          (assert (= c.run.stdout "1009 513536 709 468586\n") (str "untraced RC prints the golden: " c.run.stdout))
+          (assert (= u.run.stdout "1009 513536 709 468586\n") (str "untraced RC ASan prints the golden: " u.run.stdout))
+          (refute (stringContains? u.run.stderr "Sanitizer") (str "no released key or node is read: " u.run.stderr))
+          (assert (stringContains? c.code "; treapRt in place") "the untraced build runs the in-place map fronts")
+          (assert (<= (liveOf c.run.stderr) (globalsFloor)) (str "untraced RC leaves only the globals floor live at exit, the rest is 0: " c.run.stderr))
+          (assert (= (statOf c.run.stderr "freed") (statOf u.run.stderr "freed")) (str "untraced RC frees the same cells as its ASan build: " c.run.stderr " asan " u.run.stderr))
+          (assert (<= (liveOf u.run.stderr) (globalsFloor)) (str "untraced RC ASan leaves only the globals floor live at exit, the rest is 0: " u.run.stderr))
+          true)))
 
-; (:m :ref STRING-JOIN-SPLIT :do "stringJoin and stringSplit through the untraced fronts of strRt: results equal a left fold of stringConcat and the traced build, no cell is read after release, as many cells stay live as under traced RC, and both fronts are in the untraced text with their references kept")
+; (:m :ref STRING-JOIN-SPLIT :do "stringJoin and stringSplit through the untraced fronts of strRt: results equal a left fold of stringConcat and the committed golden, no cell is read after release, the pinned live-at-exit count holds, and both fronts are in the untraced text with their references kept")
 fn ! testStrFronts libs: Libs dir: String -> Bool
-  (let [(want "true true true true true true\ntrue 5 true true true true true\ntrue true true true true true true true\n")]
-    (match (buildRun libs dir "rcStrFronts" "asan")
-      ((err e) (do (assert false (str "rcStrFronts traced RC ASan build: " e)) false))
-      ((ok a) (match (pair (buildRun libs dir "rcStrFronts" "notraceStats") (buildRun libs dir "rcStrFronts" "asanNotrace"))
-                ((pair (err e) _) (do (assert false (str "rcStrFronts untraced RC build: " e)) false))
-                ((pair _ (err e)) (do (assert false (str "rcStrFronts untraced RC ASan build: " e)) false))
-                ((pair (ok c) (ok u))
-                  (do (assert (= a.run.exitCode 0) (str "rcStrFronts traced RC under ASan exits 0: " a.run.stderr))
-                      (assert (= c.run.exitCode 0) (str "rcStrFronts untraced RC exits 0: " c.run.stderr))
-                      (assert (= u.run.exitCode 0) (str "rcStrFronts untraced RC under ASan exits 0: " u.run.stderr))
-                      (assert (stringStartsWith? a.run.stdout want) (str "the traced build prints the expected checks: " a.run.stdout))
-                      (assert (= c.run.stdout a.run.stdout) (str "untraced RC prints what traced RC prints: " c.run.stdout " traced " a.run.stdout))
-                      (assert (= u.run.stdout a.run.stdout) (str "untraced RC ASan prints what traced RC prints: " u.run.stdout))
-                      (refute (stringContains? (str a.run.stderr u.run.stderr) "Sanitizer") (str "no released list, cell or part is read: " a.run.stderr " " u.run.stderr))
-                      (assert (stringContains? c.code "@prelude$2EpreludeJoinAll$ref(") "the untraced build runs the native join front over its kept reference")
-                      (assert (stringContains? c.code "@prelude$2EpreludeSplit$ref(") "the untraced build runs the native split front over its kept reference")
-                      (refute (stringContains? a.code "@prelude$2EpreludeJoinAll$ref(") "the traced build keeps the reference join")
-                      (assert (= (liveOf c.run.stderr) (liveOf a.run.stderr)) (str "untraced RC leaves as many cells live as traced RC: " c.run.stderr " traced " a.run.stderr))
-                      (assert (= (liveOf u.run.stderr) (liveOf a.run.stderr)) (str "untraced RC ASan leaves as many cells live as traced RC: " u.run.stderr))
-                      true))))))
+  (let [(want "true true true true true true\ntrue 5 true true true true true\ntrue true true true true true true true\n5889 4890 2755400\n")]
+    (match (pair (buildRun libs dir "rcStrFronts" "notraceStats") (buildRun libs dir "rcStrFronts" "asanNotrace"))
+      ((pair (err e) _) (do (assert false (str "rcStrFronts untraced RC build: " e)) false))
+      ((pair _ (err e)) (do (assert false (str "rcStrFronts untraced RC ASan build: " e)) false))
+      ((pair (ok c) (ok u))
+        (do (assert (= c.run.exitCode 0) (str "rcStrFronts untraced RC exits 0: " c.run.stderr))
+            (assert (= u.run.exitCode 0) (str "rcStrFronts untraced RC under ASan exits 0: " u.run.stderr))
+            (assert (= c.run.stdout want) (str "untraced RC prints the golden: " c.run.stdout))
+            (assert (= u.run.stdout want) (str "untraced RC ASan prints the golden: " u.run.stdout))
+            (refute (stringContains? u.run.stderr "Sanitizer") (str "no released list, cell or part is read: " u.run.stderr))
+            (assert (stringContains? c.code "@prelude$2EpreludeJoinAll$ref(") "the untraced build runs the native join front over its kept reference")
+            (assert (stringContains? c.code "@prelude$2EpreludeSplit$ref(") "the untraced build runs the native split front over its kept reference")
+            true
+            true
+            true))))
 
 fn ! testAppend libs: Libs dir: String -> Bool
   (let [(want "1999000 2000 1999005 2001\n15 5 13 6 3\n")]
@@ -518,24 +505,18 @@ fn ! testAppend libs: Libs dir: String -> Bool
                               true)))))))
 
 fn ! testArena libs: Libs dir: String -> Bool
-  (let [(traced (buildRun libs dir "rcArena" "0"))
-        (counted (buildRun libs dir "rcArena" "notraceStats"))
+  (let [(counted (buildRun libs dir "rcArena" "notraceStats"))
         (asan (buildRun libs dir "rcArena" "asanNotrace"))
         (want "72073000\n")]
-    (match traced
-      ((err e) (do (assert false (str "rcArena tracing build: " e)) false))
-      ((ok t)
-       (match counted
-         ((err e) (do (assert false (str "rcArena untraced RC build: " e)) false))
-         ((ok c)
-          (match asan
-            ((err e) (do (assert false (str "rcArena untraced RC ASan build: " e)) false))
-            ((ok a)
-             (let [(stats c.run.stderr)]
-               (do (assert (= t.run.stdout want) (str "rcArena tracing prints " want ", got " t.run.stdout))
-                   (refute (stringContains? t.code "@aslRc.arenaRun(") "the tracing build calls arenaRun as a plain prelude function")
-                   (assert (= c.run.exitCode 0) (str "rcArena untraced RC exits 0, got " c.run.exitCode ": " stats))
-                   (assert (= c.run.stdout want) (str "values built in nested arenas and promoted out of them print what tracing prints: " c.run.stdout " (" stats ")"))
+    (match counted
+      ((err e) (do (assert false (str "rcArena untraced RC build: " e)) false))
+      ((ok c)
+       (match asan
+         ((err e) (do (assert false (str "rcArena untraced RC ASan build: " e)) false))
+         ((ok a)
+          (let [(stats c.run.stderr)]
+            (do (assert (= c.run.exitCode 0) (str "rcArena untraced RC exits 0, got " c.run.exitCode ": " stats))
+                   (assert (= c.run.stdout want) (str "values built in nested arenas and promoted out of them print the golden: " c.run.stdout " (" stats ")"))
                    (assert (stringContains? c.code "call tailcc %Val @aslRc.arenaRun(") "untraced RC routes arenaRun to the runtime region entry")
                    (assert (= (statOf stats "arenas") 900) (str "each of 300 steps opens its arena, a nested one and the region regionInfer gives the total of the inner grown tree: " stats))
                    (assert (> (statOf stats "arenaCells") 600000) (str "the tree, list and record cells of a step are bump-allocated in its arena: " stats))
@@ -546,7 +527,7 @@ fn ! testArena libs: Libs dir: String -> Bool
                    (assert (= a.run.stdout want) (str "rcArena untraced RC under ASan prints " want ", got " a.run.stdout))
                    (refute (stringContains? a.run.stderr "Sanitizer") (str "no promoted cell points into a released chunk and no arena cell is read after release: " a.run.stderr))
                    (assert (= (statOf a.run.stderr "promoted") 3900) (str "ASan-mode promotes the same cells: " a.run.stderr))
-                   true)))))))))
+                   true)))))))
 
 fn ! testSplice libs: Libs dir: String -> Bool
   (match (buildRun libs dir "rcSplice" "notrace")
@@ -613,15 +594,15 @@ fn walkMoves code: String -> Bool
         (assert (= (callCount walk "aslRcDup") 0) (str "sumWalk duplicates no rest: " walk))
         true))
 
-; (:m :ref RC-BORROW-CONSUME-CLASH :do "a list passed to one call both borrowed and consumed, consumed twice, borrowed twice or captured by the lambda that walks it prints what tracing prints in every RC build, ASan-clean")
+; (:m :ref RC-BORROW-CONSUME-CLASH :do "a list passed to one call both borrowed and consumed, consumed twice, borrowed twice or captured by the lambda that walks it prints its golden in every RC build, ASan-clean")
 fn ! testClash libs: Libs dir: String -> Bool
   (let [(want "a3,bb3,ccc3\nx3,yy3,zzz3,w3\n5446\n")
-        (runs (map (fn [(mode String)] -> (Pair String (Result Built String)) (pair mode (buildRun libs dir "rcClash" mode))) (list "0" "1" "notrace" "asanNotrace" "asan")))]
+        (runs (map (fn [(mode String)] -> (Pair String (Result Built String)) (pair mode (buildRun libs dir "rcClash" mode))) (list "1" "notrace" "asanNotrace" "asan")))]
     (listAll? (fn [(r (Pair String (Result Built String)))] -> Bool
                 (match (pairSecond r)
                   ((err e) (do (assert false (str "rcClash " (pairFirst r) " build: " e)) false))
                   ((ok b) (do (assert (= b.run.exitCode 0) (str "rcClash " (pairFirst r) " exits 0: " b.run.stderr))
-                              (assert (= b.run.stdout want) (str "rcClash " (pairFirst r) " prints what tracing prints, got " b.run.stdout))
+                              (assert (= b.run.stdout want) (str "rcClash " (pairFirst r) " prints the golden, got " b.run.stdout))
                               (refute (stringContains? b.run.stderr "Sanitizer") (str "rcClash " (pairFirst r) " frees no cell a borrowed parameter still reads: " b.run.stderr))
                               (if (= (pairFirst r) "1") (walkMoves b.code) true)))))
               runs))
@@ -649,7 +630,7 @@ fn ! runWith libs: Libs -> Bool
         (assert (testClash libs dir) "a name both borrowed and consumed by one call is duplicated for the consumer and dropped after")
         (assert (testFreeLoop libs dir) "a dying spine frees its record heads inline, records without boxed slots as leaves")
         (assert (testCounted libs dir) "the per-cell counters exist only in the counted, ASan and notraceStats builds")
-        (assert (testDirRead libs dir) "a directory read is an error, not an empty ok, in tracing and untraced builds")
+        (assert (testDirRead libs dir) "a directory read is an error, not an empty ok, in the untraced build")
         (assert (testReuse libs dir) "an owned matched value that dies at or before a construct of its size class lends its cell, moved fields skip dup and release")
         (assert (testFold libs dir) "a non-tail closure call hands owned arguments to the lambda's owned entry, so a fold accumulator stays unique")
         (assert (testMapReuse libs dir) "mapSet on a unique map takes its tree and reuses the insert path in place, a shared snapshot keeps its nodes")

@@ -70,13 +70,13 @@ fn ! emitted mode: String -> (Result String String)
               ((err ds) (err (str "fixture emits in mode " mode ": " (rc/diagText ds))))
               ((ok code) (ok code)))))
 
-; (:m :ref CLOSPEC :do "the fold, Generate, Fold and Scan loops of the fixture call their lambda directly under tracing and under RC: none of the functions they reach makes a closure call")
+; (:m :ref CLOSPEC :do "the fold, Generate, Fold and Scan loops of the fixture call their lambda directly under RC: none of the functions they reach makes a closure call")
 fn ! testIr -> Bool
   (fold (fn [(acc Bool) (mode String)] -> Bool
           (match (emitted mode)
             ((err e) (do (assert false e) false))
             ((ok text) (and acc (listAll? (fn [(n String)] -> Bool (loopFree text mode n)) (loops))))))
-        true (list "0" "notrace"))
+        true (list "notrace"))
 
 fn ! buildExe! libs: rc/Libs dir: String mode: String -> (Result String String)
   (match (emitted mode)
@@ -93,7 +93,7 @@ fn ! buildExe! libs: rc/Libs dir: String mode: String -> (Result String String)
 fn leakEnv mode: String -> String
   (if (= mode "asanNotrace") "ASAN_OPTIONS=detect_leaks=0 " "")
 
-; (:m :ref CLOSPEC :do "specialised calls compute what the closure calls computed, captures, nested lambdas and effects in order included, under tracing, RC and RC with ASan")
+; (:m :ref CLOSPEC :do "specialised calls compute what the closure calls computed, captures, nested lambdas and effects in order included, under RC and RC with ASan")
 fn ! testRun libs: rc/Libs dir: String -> Bool
   (fold (fn [(acc Bool) (mode String)] -> Bool
           (match (buildExe! libs dir mode)
@@ -102,12 +102,10 @@ fn ! testRun libs: rc/Libs dir: String -> Bool
                         (do (assert (= r.exitCode 0) (str mode " exits 0: " r.stderr))
                             (assert (= r.stdout (expected)) (str mode " output: " r.stdout))
                             (refute (stringContains? r.stderr "Sanitizer") (str mode " ASan reports nothing: " r.stderr))
-                            (if (= mode "0") true
-                              (do (assert (= (- (rc/statOf r.stderr "large") (rc/statOf r.stderr "largeFreed")) 3) (str mode ": every generated array is freed, only the three arrays Fold and Scan pin (as before) stay: " r.stderr))
-                                  (assert (= (rc/statOf r.stderr "pinned") 3) (str mode ": nothing else is pinned: " r.stderr))
-                                  true))
+                            (assert (= (- (rc/statOf r.stderr "large") (rc/statOf r.stderr "largeFreed")) 3) (str mode ": every generated array is freed, only the three arrays Fold and Scan pin (as before) stay: " r.stderr))
+                            (assert (= (rc/statOf r.stderr "pinned") 3) (str mode ": nothing else is pinned: " r.stderr))
                             acc)))))
-        true (list "0" "notrace" "asanNotrace"))
+        true (list "notrace" "asanNotrace"))
 
 fn ! clean dir: String -> Bool
   (do (map (fn [(e String)] -> Bool (ok? (pathRemove (str dir "/" e)))) (resultOr (dirList dir) (list)))

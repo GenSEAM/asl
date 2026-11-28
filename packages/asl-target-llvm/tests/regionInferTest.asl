@@ -85,7 +85,7 @@ fn ! testShapes -> Bool
                            (assert (keptShape m "keepClosure" "build") "a list a closure captures is not regioned")
                            (assert (keptShape m "keepUnknown" "build") "a list passed to a consumer with an effectful builtin is not regioned")
                            (assert (keptShape m "keepOuter" "build") "a list built onto an outer list is not regioned")
-                           (assert (listAny? (fn [(f ty/SsaFunction)] -> Bool (= f.name (flat))) m.functions) "the module defines arenaRunFlat for the traced builds")
+                           (assert (listAny? (fn [(f ty/SsaFunction)] -> Bool (= f.name (flat))) m.functions) "the module defines arenaRunFlat")
                            true)))))
 
 fn ! build! libs: rc/Libs dir: String mode: String -> (Result (Pair String rc/Captured) String)
@@ -109,15 +109,12 @@ fn ! testMode libs: rc/Libs dir: String mode: String -> Bool
   (match (build! libs dir mode)
     ((err e) (do (assert false e) false))
     ((ok built)
-      (let [(code (pairFirst built)) (run (pairSecond built)) (traced (= mode "0"))]
+      (let [(code (pairFirst built)) (run (pairSecond built))]
         (do (assert (= run.exitCode 0) (str mode " exits 0: " run.stderr))
             (assert (= run.stdout (want)) (str mode " prints what the List semantics give: " run.stdout))
             (refute (stringContains? run.stderr "Sanitizer") (str mode " reads no released cell: " run.stderr))
-            (if traced
-              (do (assert (stringContains? code "call tailcc %Val @prelude$2EarenaRunFlat(") "the tracing build calls arenaRunFlat as a plain function")
-                  (refute (stringContains? code "@aslRc.arenaRunFlat(") "the tracing build has no region runtime"))
-              (do (assert (stringContains? code "call tailcc %Val @aslRc.arenaRunFlat(") (str mode " routes the regions to the flat region entry"))
-                  (assert (stringContains? code "define internal void @aslRc.arenaRelease(ptr %a)") (str mode " links the flat release"))))
+            (assert (stringContains? code "call tailcc %Val @aslRc.arenaRunFlat(") (str mode " routes the regions to the flat region entry"))
+            (assert (stringContains? code "define internal void @aslRc.arenaRelease(ptr %a)") (str mode " links the flat release"))
             true))))
 
 ; (:m :do "the counted untraced build: every region opens an arena, none is retained, and the regioned lists are cut from arenas rather than freed cell by cell")
@@ -168,11 +165,9 @@ fn ! runTests -> Bool
         (assert (testTailShape) "a slice reaching its owner keeps its call")
         (match (rc/runtimes!)
           ((err e) (assert false (str "runtimes: " e)))
-          ((ok libs) (do (assert (testMode libs dir "0") "tracing build")
-                         (assert (testMode libs dir "notrace") "untraced RC build")
+          ((ok libs) (do (assert (testMode libs dir "notrace") "untraced RC build")
                          (assert (testMode libs dir "asanNotrace") "untraced RC build under ASan")
                          (assert (testStats libs dir) "counted untraced RC build")
-                         (assert (testTailMode libs dir "0") "tail rounds, tracing")
                          (assert (testTailMode libs dir "notrace") "tail rounds, untraced RC")
                          (assert (testTailMode libs dir "asanNotrace") "tail rounds, untraced RC under ASan"))))
         (assert (clean dir) "work directory removed")

@@ -54,6 +54,10 @@ fn ! checkIr code: String -> Bool
         (assert (stringContains? code "define internal %Val @opsrt.keyCmpSlow(") "String and mixed keys keep one slow compare")
         true))
 
+fn golden -> String
+  "16 7989424\n5 199990500 39990100 -1 496214 -1\n"
+
+; (:m :ref GCR-ORACLE :do "committed golden stdout from the interpreter (asl run) on 4a7a9c420; the tracing build is no longer the oracle")
 fn ! runTests -> Bool
   (let [(dir (str (optionOr (envGet "TMPDIR") "/tmp") "/qwMapTest." (procSelf) "." (monotonicNs)))
         (made (dirCreate dir))]
@@ -61,22 +65,18 @@ fn ! runTests -> Bool
         (match (rc/runtimes!)
           ((err e) (assert false (str "runtimes: " e)))
           ((ok libs)
-            (match (build! libs dir "0")
-              ((err e) (assert false e))
-              ((ok traced)
-                (let [(oracle (pairSecond traced).stdout)]
-                  (do (assert (= (pairSecond traced).exitCode 0) (str "tracing exits 0: " (pairSecond traced).stderr))
-                      (assert (stringContains? oracle "16 ") (str "tracing prints the map row: " oracle))
-                      (fold (fn [(acc Bool) (mode String)] -> Bool
-                              (match (build! libs dir mode)
-                                ((err e) (do (assert false e) false))
-                                ((ok built)
-                                  (let [(run (pairSecond built))]
-                                    (do (assert (= run.exitCode 0) (str mode " exits 0: " run.stderr))
-                                        (assert (= run.stdout oracle) (str mode " prints what tracing prints: " run.stdout " want " oracle))
-                                        (refute (stringContains? run.stderr "Sanitizer") (str mode " reads no released node: " run.stderr))
-                                        (assert (checkIr (pairFirst built)) (str mode " IR"))
-                                        acc)))))
-                            true (list "notrace" "asanNotrace"))))))))
+            (let [(oracle (golden))]
+              (do (assert (stringStartsWith? oracle "16 ") (str "golden prints the map row: " oracle))
+                  (fold (fn [(acc Bool) (mode String)] -> Bool
+                          (match (build! libs dir mode)
+                            ((err e) (do (assert false e) false))
+                            ((ok built)
+                              (let [(run (pairSecond built))]
+                                (do (assert (= run.exitCode 0) (str mode " exits 0: " run.stderr))
+                                    (assert (= run.stdout oracle) (str mode " prints the golden: " run.stdout " want " oracle))
+                                    (refute (stringContains? run.stderr "Sanitizer") (str mode " reads no released node: " run.stderr))
+                                    (assert (checkIr (pairFirst built)) (str mode " IR"))
+                                    acc)))))
+                        true (list "notrace" "asanNotrace"))))))
         (assert (clean dir) "work directory removed")
         true))

@@ -147,7 +147,7 @@ fn ! buildExe! libs: rc/Libs dir: String mode: String -> (Result String String)
           ((ok _) (let [(linked (rc/sh (rc/linkCmd libs mode ll exe)))]
                     (if (!= linked.exitCode 0) (err (str "fixture " mode " links: " linked.stderr)) (ok exe))))))))
 
-; (:m :ref LOOPGUARD :do "under tracing and untraced RC the versioned fixture prints what the base build prints, and every failing run exits 1 with the base build's error line: the same index for a read past either end or behind the bound, the same overflow error")
+; (:m :ref LOOPGUARD :do "under untraced RC and untraced RC with ASan the versioned fixture prints what the base build prints, and every failing run exits 1 with the base build's error line: the same index for a read past either end or behind the bound, the same overflow error")
 fn ! testRun libs: rc/Libs dir: String mode: String -> Bool
   (match (buildExe! libs dir mode)
     ((err e) (do (assert false e) false))
@@ -176,7 +176,7 @@ fn ! runTests -> Bool
         (assert (testIr dir) "the fast loops vectorize")
         (match (rc/runtimes!)
           ((err e) (assert false (str "runtimes: " e)))
-          ((ok libs) (do (assert (testRun libs dir "0") "tracing build fails and sums as the base build")
-                         (assert (testRun libs dir "notrace") "untraced RC build fails and sums as the base build"))))
+          ((ok libs) (do (assert (testRun libs dir "notrace") "untraced RC build fails and sums as the base build")
+                         (assert (testRun libs dir "asanNotrace") "untraced RC build under ASan fails and sums as the base build"))))
         (assert (clean dir) "work directory removed")
         true))

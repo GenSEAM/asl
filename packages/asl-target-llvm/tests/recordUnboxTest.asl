@@ -75,9 +75,9 @@ fn descSym text: String schema: String -> String
     (optionOr (listHead (stringSplit line " ")) ""))
 
 fn ! testShape -> Bool
-  (match (emitted "soa" "0")
+  (match (emitted "soa" "notrace")
     ((err e) (do (assert false e) false))
-    ((ok soa) (match (emitted "mixed" "0")
+    ((ok soa) (match (emitted "mixed" "notrace")
       ((err e) (do (assert false e) false))
       ((ok mixed)
         (let [(rec (descSym soa "Rec"))
@@ -130,14 +130,14 @@ fn descTaggedText sym: String -> String
   (str "getelementptr inbounds (i8, ptr " sym ", i64 9)")
 
 fn ! runLinked libs: rct/Libs dir: String name: String mode: String env: String -> (Result Run String)
-  (match (emitted name (if (= mode "stress") "0" mode))
+  (match (emitted name mode)
     ((err e) (err e))
     ((ok code)
       (let [(ll (str dir "/" name "." mode ".ll"))
             (exe (str dir "/" name "." mode))]
         (match (fileWrite ll code)
           ((err e) (err (str "cannot write " ll ": " e)))
-          ((ok _) (let [(linked (rct/sh (rct/linkCmd libs (if (= mode "stress") "0" mode) ll exe)))]
+          ((ok _) (let [(linked (rct/sh (rct/linkCmd libs mode ll exe)))]
                     (if (!= linked.exitCode 0)
                       (err (str name " " mode " links: " linked.stderr))
                       (ok (Run :code code :out (rct/sh (str env (rct/shellQuote exe))))))))))))
@@ -160,13 +160,12 @@ fn ! checkNative libs: rct/Libs dir: String name: String want: String -> Bool
         (fresh (rct/statOf stats "fresh")) (reused (rct/statOf stats "reused"))
         (freed (rct/statOf stats "freed"))
         (stuck (rct/statOf stats "stuck"))
-        (a (checkRun name "tracing" (runLinked libs dir name "0" "") want))
+        (a (checkRun name "notrace" (runLinked libs dir name "notrace" "") want))
         (b (checkRun name "rc" counted want))
-        (c (checkRun name "asan" (runLinked libs dir name "asan" "") want))
-        (d (checkRun name "gcStress" (runLinked libs dir name "stress" "ASL_GC_STRESS=1 ") want))]
+        (c (checkRun name "asanNotrace" (runLinked libs dir name "asanNotrace" "") want))]
     (do (assert (and (> fresh 0) (<= (- (+ fresh reused) freed) (baseHeld name))) (str name " RC holds at most the " (baseHeld name) " cells the boxed layout held at exit: " stats))
         (assert (= stuck 0) (str name " RC leaves no freed cell sticky: " stats))
-        (and a (and b (and c d)))))
+        (and a (and b c))))
 
 fn errText r: (Result Run String) -> String
   (match r ((ok _) "ok") ((err e) e))
