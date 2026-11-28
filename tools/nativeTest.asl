@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [evictVerdict! cpuOutFor reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [evictVerdict! cpuOutFor reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -2158,15 +2158,121 @@ fn ! compileWhole! cDir: String path: String src: String slot: String key: Strin
 fn ! compileIn cDir: String path: String actualPath: String src: String slot: String key: String fp: String mode: String -> Built
   (compileInWith 0 cDir path actualPath src slot key fp mode "" (mapEmpty))
 
+(schema LinkMemoRec (:f digest String) (:f prelude String) (:f deps (List String)) (:f units (List (Pair String String))))
+
+; (:m :ref RUN-COMPILE-CACHE :do "a warm run re-parsed its whole closure with bodies only to learn that every unit object and the full prelude object were cached; the link memo keeps, per entry, tool, fingerprint and opt, the closure's path+sha digest, the prelude object and the unit objects in link order, so an unchanged closure links them at once; the digest comes from the closure memo (stat token plus content sha), every object is re-verified against its meta, and any doubt falls back to the full build")
+fn ! linkMemoFile! cDir: String tool: String fp: String opt: String real: String -> String
+  (str cDir "/linkMemo/" (bytesSha256 (stringToBytes (stringJoin (list "aslLinkMemo 1" tool fp opt real) "\n"))) ".memo")
+
+fn ! linkMemoEligible? mode: String only: String ovr: (Map String String) path: String -> Bool
+  (and (= mode "run")
+       (and (stringEmpty? only)
+            (and (= (mapSize ovr) 0)
+                 (match (rcModeFor! path) ((ok rc) (= rc "0")) ((err _) false)))))
+
+fn ! linkMemoPrelude! cDir: String fp: String -> String
+  (let [(darwin (hostDarwin? cDir fp))]
+    (str (modulesDirIn cDir) "/prelude-full-" (fullPreludeKey fp (preludeDigestIn (toolRoot)) (optLevelFor "run") (preludeSectionFlags darwin))))
+
+fn linkMemoText digest: String prelude: String deps: (List String) units: (List (Pair String String)) -> String
+  (str "aslLinkMemo 1\ndigest " digest "\nprelude " prelude "\n"
+       (stringJoin (map (fn [(d String)] -> String (str "dep " d)) deps) "\n") "\n"
+       (stringJoin (map (fn [(q (Pair String String))] -> String (str "unit " (pairFirst q) "\t" (pairSecond q))) units) "\n") "\nend\n")
+
+fn linkMemoParse text: String -> (Option LinkMemoRec)
+  (let [(lines (stringLines text))
+        (digest (optionOr (listGet lines 1) ""))
+        (prelude (optionOr (listGet lines 2) ""))
+        (units (map (fn [(l String)] -> (Pair String String)
+                      (let [(body (optionOr (stringSlice l 5 (stringLength l)) ""))
+                            (k (optionOr (stringIndexOf body "\t") 0))]
+                        (pair (optionOr (stringSlice body 0 k) "") (optionOr (stringSlice body (+ k 1) (stringLength body)) ""))))
+                    (filter (fn [(l String)] -> Bool (stringStartsWith? l "unit ")) lines)))]
+    (if (and (= (optionOr (listHead lines) "") "aslLinkMemo 1")
+             (and (stringStartsWith? digest "digest ")
+                  (and (stringStartsWith? prelude "prelude ")
+                       (and (= (optionOr (listLast (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) lines)) "") "end")
+                            (not (listEmpty? units))))))
+      (some (LinkMemoRec :digest (optionOr (stringSlice digest 7 (stringLength digest)) "")
+                         :prelude (optionOr (stringSlice prelude 8 (stringLength prelude)) "")
+                         :deps (map (fn [(l String)] -> String (optionOr (stringSlice l 4 (stringLength l)) "")) (filter (fn [(l String)] -> Bool (stringStartsWith? l "dep ")) lines))
+                         :units units))
+      (none)))
+
+fn ! linkMemoUnits! stems: (List (Pair String String)) acc: (List ModCompileResult) -> (Option (List ModCompileResult))
+  (match (listHead stems)
+    ((none) (some acc))
+    ((some q) (match (readVerifiedMeta (str (pairSecond q) ".meta") (str (pairSecond q) ".o"))
+      ((none) (none))
+      ((some refs) (linkMemoUnits! (optionOr (listTail stems) (list)) (listAppend acc (list (hitResult (pairFirst q) (str (pairSecond q) ".o") refs))))))))
+
+fn ! linkMemoTry! cDir: String tool: String actualPath: String slot: String fp: String mode: String -> (Option Built)
+  (match (realPath actualPath)
+    ((err _) (none))
+    ((ok real)
+     (match (fileReadString (linkMemoFile! cDir tool fp (optLevelFor mode) real))
+       ((err _) (none))
+       ((ok text)
+        (match (linkMemoParse text)
+          ((none) (none))
+          ((some m)
+           (let [(closure (ccache/closureMemoWith! (ccache/cacheDir!) tool real))
+                 (pStem (linkMemoPrelude! cDir fp))]
+             (if (or (stringEmpty? closure.digest) (or (not (= closure.digest m.digest)) (or (not (= pStem m.prelude)) (not (fullPreludeWanted?)))))
+               (none)
+               (match (readVerifiedMeta (str pStem ".meta") (str pStem ".o"))
+                 ((none) (none))
+                 ((some _)
+                  (match (linkMemoUnits! m.units (list))
+                    ((none) (none))
+                    ((some results)
+                     (let [(t0 (monotonicNs))
+                           (_ (telemetry "NATIVE-LINK-MEMO :hit"))]
+                       (some (linkUnits! slot (str slot "/" mode) m.deps (str pStem ".o") results (hostDarwin? cDir fp) (nativeFacts! cDir fp) t0 t0 t0)))))))))))))))
+
+fn ! linkMemoRecord! cDir: String tool: String actualPath: String wrapper: String slot: String fp: String mode: String key: String -> Unit
+  (match (realPath actualPath)
+    ((err _) ())
+    ((ok real)
+     (let [(before (ccache/closureMemoWith! (ccache/cacheDir!) tool real))]
+       (if (or (stringEmpty? before.digest) (not (fileExists? wrapper))) (telemetry (str "NATIVE-LINK-MEMO :skip noDigestOrWrapper " (stringFromInt64 (stringLength before.digest)) " " wrapper))
+         (match (lk/loadClosure! wrapper)
+           ((err _) (telemetry "NATIVE-LINK-MEMO :skip loadClosure"))
+           ((ok units)
+            (match (cachedUnits cDir fp (optLevelFor mode) slot units (ifaceMapOf units) (optionOr (listGet units (- (listLength units) 1)) (lk/emptyUnit "")))
+              ((none) (telemetry "NATIVE-LINK-MEMO :skip cachedUnits"))
+              ((some results)
+               (let [(after (ccache/closureMemoWith! (ccache/cacheDir!) tool real))
+                     (stems (map (fn [(r ModCompileResult)] -> (Pair String String) (pair r.path (optionOr (stringSlice r.obj 0 (- (stringLength r.obj) 2)) r.obj))) results))
+                     (file (linkMemoFile! cDir tool fp (optLevelFor mode) real))
+                     (tmp (str file ".tmp." (stringFromInt64 (procSelf)) "x" (stringFromInt64 (nowNs))))]
+                 (if (or (not (= after.digest before.digest)) (listAny? (fn [(q (Pair String String))] -> Bool (or (stringContains? (pairFirst q) "\t") (or (stringContains? (pairFirst q) "\n") (stringContains? (pairSecond q) "\n")))) stems)) (telemetry "NATIVE-LINK-MEMO :skip digestMoved")
+                   (match (dirCreate (str cDir "/linkMemo"))
+                     ((err _) ())
+                     ((ok _) (match (fileWrite tmp (linkMemoText before.digest (linkMemoPrelude! cDir fp) (closureDeps units key) stems))
+                       ((err _) (match (pathRemove tmp) ((ok _) ()) ((err _) ())))
+                       ((ok _) (match (pathRename tmp file) ((ok _) ()) ((err _) (match (pathRemove tmp) ((ok _) ()) ((err _) ()))))))))))))))))))
+
+fn ! compileBuild! cap: Int64 cDir: String path: String actualPath: String src: String slot: String key: String fp: String mode: String only: String ovr: (Map String String) -> Built
+  (if (= mode "eval")
+    (compileSeparate! cap cDir path src slot key fp mode only ovr)
+    (match (rcModeFor! path)
+      ((err e) (storeFallback slot (list path) e (list)))
+      ((ok rc) (if (= rc "0") (compileSeparate! cap cDir path src slot key fp mode only ovr) (compileWhole! cDir path src slot key mode rc only ovr)))))
+
+fn ! compileMemoized! cap: Int64 cDir: String path: String actualPath: String src: String slot: String key: String fp: String mode: String only: String ovr: (Map String String) -> Built
+  (match (if (linkMemoEligible? mode only ovr path) (ccache/toolchainId!) (none))
+    ((none) (do (telemetry (str "NATIVE-LINK-MEMO :off eligible=" (if (linkMemoEligible? mode only ovr path) "y" "n") " tool=" (optionOr (optionMap (fn [(t String)] -> String t) (ccache/toolchainId!)) "none"))) (compileBuild! cap cDir path actualPath src slot key fp mode only ovr)))
+    ((some tool) (match (linkMemoTry! cDir tool actualPath slot fp mode)
+      ((some b) b)
+      ((none) (let [(built (compileBuild! cap cDir path actualPath src slot key fp mode only ovr))
+                    (_ (if (and (some? built.binary) (= built.cache "hit")) (linkMemoRecord! cDir tool actualPath (str (wrapperDirIn cDir) "/" key ".asl") slot fp mode key) ()))]
+               built)))))
+
 fn ! compileInWith cap: Int64 cDir: String path: String actualPath: String src: String slot: String key: String fp: String mode: String only: String ovr: (Map String String) -> Built
   (match (if (or (= mode "test") (= mode "run")) (checkerRejectionOver! actualPath path fp ovr) (none))
     ((some body) (Built :binary (none) :reason body :cache "checker-reject" :recompiled (list) :reused (list) :depsMs 0 :asl1Ms 0 :clangMs 0))
-    ((none)
-     (if (= mode "eval")
-       (compileSeparate! cap cDir path src slot key fp mode only ovr)
-       (match (rcModeFor! path)
-         ((err e) (storeFallback slot (list path) e (list)))
-         ((ok rc) (if (= rc "0") (compileSeparate! cap cDir path src slot key fp mode only ovr) (compileWhole! cDir path src slot key mode rc only ovr)))))))
+    ((none) (compileMemoized! cap cDir path actualPath src slot key fp mode only ovr)))
 
 ; (:m :ref RUN-ENTRY-REBUILD-COST :do "the link of a separate build, shared by the compiling path and the all-cached path: the prelude object, the unit objects in closure order and the runtime archive")
 fn ! linkUnits! slot: String bin: String deps: (List String) preludeObj: String unitResults: (List ModCompileResult) darwin: Bool facts: (Option libc/TripleFacts) t0: Int64 t1: Int64 t2: Int64 -> Built

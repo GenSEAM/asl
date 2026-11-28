@@ -35,7 +35,7 @@ fn bugPatch -> String
 
 fn specText root: String here: String prodSha: String devRepo: String -> String
   (str "(:trialSpec :store \"" root "/store\" :repo \"" root "/repo\" :toolRoot \"" here "\" :devRepo \"" devRepo "\" :devPrefix \"trialDev-\" :devBase \"dev\""
-       " :worktrees \"" root "/wts\" :home \"" root "/home\" :lanes \"" root "/home/lanes.asn\" :base \"sh/BASE\" :leaseSec 600 :writers 1 :gates 1 :reviews 1 :stageSec 600"
+       " :worktrees \"" root "/wts\" :home \"" root "/home\" :lanes \"" root "/home/lanes.asn\" :base \"sh/BASE\" :leaseSec 600 :writers 3 :gates 3 :reviews 3 :stageSec 600"
        " :minFreeMb 0 :minDiskMb 1)\n"
        "(:head :repo \"" root "/p/repo\" :sha \"" prodSha "\" :ref \"trialProbe\")\n"
        "(:model :tag \"A\" :alias \"flashLow\")\n"
@@ -125,7 +125,7 @@ fn ! testCycle -> Bool
         (_ (pf/cleanup root))
         (fx (fixture! root here))
         (hub (pf/startHubFor! root 1500))
-        (env (pf/envFor root))
+        (env (listAppend (pf/envFor root) (filter (fn [(r String)] -> Bool (not (stringStartsWith? r "ASL_NATIVE_CLI_CACHE="))) (fr/cacheEnv!))))
         (dev (str root "/dev"))
         (prod (str root "/p/repo"))
         (prodSha (gitIn prod "rev-parse trialProbe"))

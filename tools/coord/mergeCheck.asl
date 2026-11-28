@@ -199,7 +199,7 @@ fn touchedSuites side: String files: (List String) importerPaths: (List String) 
           (list) (listAppend (listSort own) (listAppend (listSort inDirs) (listSort importerPaths)))))
 
 fn ! gitOut! dir: String argv: (List String) -> fr/Done
-  (fr/runOneLimited (fr/job (listAppend (list "git" "-C" dir) argv) dir (fr/childEnv (list))) (fr/limits 120 16))
+  (fr/runOneLimited (fr/job (listAppend (list "git" "-C" dir) argv) dir (fr/childEnv (list))) (fr/limits 120 0))
 
 fn envName row: String -> String
   (optionOr (listHead (stringSplit row "=")) row)

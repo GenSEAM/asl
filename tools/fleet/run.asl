@@ -1,5 +1,5 @@
 (module asl-tools/fleet/run
-  :x [niceWords niceStateRow cacheEnv! cacheRows Job Done Limits Proc ProcOut Running RunningSep Lease Forked ForkEnd ForkStep forkLimited! forkAdvance! forkKill! job limits defaultLimits runPool runPoolLimited runPoolEach runOne runOneLimited heavy runShell! gateOut gateOutHost gateFiles stubHost! stubHostIn! stubHostPath stubHostFor! stubRemove! stubSweepDead! stubTrustedIn! stubDirsOwnedBy ownerPidOf stubBase stubPrefix stubVerifiedIn! privateDir? stubHostText runGuarded Guarded GuardStep guardStart! guardBegin! guardAdvance! guardPoll! guardLoop guardFds spawn spawnSep reapStaleLeases! fleetRunDir sweepOrphanTests! sweepStamp sweepLog orphanTestPids orphanTestPidsWith argsExe nativeTestExe? poolLeaseDeadline reapLeasesIn! reapLeasesAt! leaseDir leasePath writeLease! writeLeaseAt! bornIn sameStart? psPairs descendantsOf psSnapshot procsOf procsAt pinOf pinsOf procSnapshot treeOf fenceOf fenced? killTree! killTreeWith! judge judgeSep fleetInt fleetGroupAt drainConfig! Drain drainFd stopGuard! ownGroup shellOut childEnv secretName? executedOf errorLinesOf builtBinary! nativeCliPath! nativeCli! nativeCliFor legacyHost! sideEnv quoteArgv gateVerdict redEvidence? LoadAdmit admitLoad! loadCenti loadNote wallOver fitTimeoutS]
+  :x [niceWords niceStateRow cacheEnv! cacheRows Job Done Limits Proc ProcOut Running RunningSep Lease Forked ForkEnd ForkStep forkLimited! forkAdvance! forkKill! job limits defaultLimits runPool runPoolLimited runPoolEach runOne runOneLimited heavy runShell! gateOut gateOutHost gateFiles stubHost! stubHostIn! stubHostPath stubHostFor! stubRemove! stubSweepDead! stubTrustedIn! stubDirsOwnedBy ownerPidOf stubBase stubPrefix stubVerifiedIn! privateDir? stubHostText runGuarded Guarded GuardStep guardStart! guardBegin! guardAdvance! guardPoll! guardLoop guardFds spawn spawnSep reapStamp reapStaleLeases! fleetRunDir sweepOrphanTests! sweepStamp sweepLog orphanTestPids orphanTestPidsWith argsExe nativeTestExe? poolLeaseDeadline reapLeasesIn! reapLeasesAt! leaseDir leasePath writeLease! writeLeaseAt! bornIn sameStart? psPairs descendantsOf psSnapshot procsOf procsAt pinOf pinsOf procSnapshot treeOf fenceOf fenced? killTree! killTreeWith! judge judgeSep fleetInt fleetGroupAt drainConfig! Drain drainFd stopGuard! ownGroup shellOut childEnv secretName? executedOf errorLinesOf builtBinary! nativeCliPath! nativeCli! nativeCliFor legacyHost! sideEnv quoteArgv gateVerdict redEvidence? LoadAdmit admitLoad! loadCenti loadNote wallOver fitTimeoutS]
   :i [(asl-tools/fleet/jobserver :a js) (asl-proc/jobPool :a jp) (asl-gates/suiteTimes :a st)])
 
 (schema Job
@@ -952,8 +952,24 @@ fn ! poolPump jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (Li
 fn ! poolStart! -> Int64
   (+ (reapStaleLeases!) (sweepOrphanTests!))
 
+; (:m :ref SPAWN-FAST-PATH :do "a child with no descendant limit and no jobserver class (a git call, a stat) costs no ps: its start reaps stale leases at most once per reapEveryNs across processes (a wall stamp beside the leases) instead of one blocking ps per child, and with maxDesc 0 the pool takes no descendant snapshot; the lease, the timeout and the orphan sweep are kept (about 160 ms to 35 ms per child, mac 2026-11-27)")
+fn reapEveryNs -> Int64
+  2000000000
+
+fn ! reapStamp -> String
+  (str (fleetRunDir) "/reap.stamp")
+
+fn ! fastStart! -> Int64
+  (let [(wall (nowNs))
+        (last (optionOr (stringToInt64 (stringTrim (resultOr (fileReadString (reapStamp)) ""))) 0))]
+    (if (< (- wall last) (reapEveryNs))
+      (sweepOrphanTests!)
+      (let [(_ (dirCreate (leaseDir)))
+            (_ (fileWrite (reapStamp) (stringFromInt64 wall)))]
+        (poolStart!))))
+
 fn ! runPoolLimited jobs: (List Job) slots: Int64 lim: Limits -> (List Done)
-  (let [(_ (poolStart!))] (pairFirst (poolLoop jobs 0 (if (< slots 1) 1 slots) lim (list) (list) 0 (fn [(i Int64)] -> Bool true) (fn [(n Int64) (d Done)] -> Int64 (+ n 1)) 0)))
+  (let [(_ (if (and (= lim.maxDesc 0) (stringEmpty? lim.class)) (fastStart!) (poolStart!)))] (pairFirst (poolLoop jobs 0 (if (< slots 1) 1 slots) lim (list) (list) 0 (fn [(i Int64)] -> Bool true) (fn [(n Int64) (d Done)] -> Int64 (+ n 1)) 0)))
 
 fn ! runPoolEach jobs: (List Job) slots: Int64 lim: Limits admit: (fn [Int64] -> Bool) onDone: (fn [S Done] -> S) state: S -> (Pair (List Done) S)
   (let [(_ (poolStart!))] (poolLoop jobs 0 (if (< slots 1) 1 slots) lim (list) (list) 0 admit onDone state))
