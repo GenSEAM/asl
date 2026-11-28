@@ -3136,6 +3136,49 @@ fn oneCharText -> String
                "  ret ptr %p"
                "}"))
 
+; (:m :ref SMALL-SLICE-INTERN :do "two-byte slices (hex pairs in hexyl, one per input byte) are interned under untraced RC: a lazy table of 65536 slots indexed by the two bytes holds one immortal cell each, header 0xFFFF000000000013 (class 255, count 255, type string, size 19), so dup, drop and reuse leave it alone; a racing fill keeps the first cell by cmpxchg and frees its own. Only touched pages of the table become resident")
+fn pairHead -> String
+  (str "define internal ptr @strrt." "pair(ptr %src) {")
+
+fn pairGenericHead -> String
+  (str "define internal ptr @strrt." "pairGeneric(ptr %src) {")
+
+fn pairText -> String
+  (lines (list "@strrt.pairs = internal global [65536 x ptr] zeroinitializer, align 8"
+               (pairHead)
+               "entry:"
+               "  %b = load i16, ptr %src, align 1"
+               "  %i = zext i16 %b to i64"
+               "  %slot = getelementptr inbounds [65536 x ptr], ptr @strrt.pairs, i64 0, i64 %i"
+               "  %have = load atomic ptr, ptr %slot acquire, align 8"
+               "  %hit = icmp ne ptr %have, null"
+               "  br i1 %hit, label %done, label %make"
+               "make:"
+               "  %c = call ptr @realloc(ptr null, i64 24)"
+               "  store i64 -281474976710637, ptr %c"
+               "  %lenp = getelementptr inbounds i8, ptr %c, i64 8"
+               "  store i64 2, ptr %lenp"
+               "  %data = getelementptr inbounds i8, ptr %c, i64 16"
+               "  store i16 %b, ptr %data, align 1"
+               "  %end = getelementptr inbounds i8, ptr %c, i64 18"
+               "  store i8 0, ptr %end"
+               "  %x = cmpxchg ptr %slot, ptr null, ptr %c acq_rel acquire"
+               "  %prev = extractvalue { ptr, i1 } %x, 0"
+               "  %won = extractvalue { ptr, i1 } %x, 1"
+               "  br i1 %won, label %done, label %lost"
+               "lost:"
+               "  call void @free(ptr %c)"
+               "  br label %done"
+               "done:"
+               "  %r = phi ptr [ %have, %entry ], [ %c, %make ], [ %prev, %lost ]"
+               "  ret ptr %r"
+               "}"))
+
+fn pairSplice text: String notrace: Bool -> String
+  (if (and notrace (stringContains? text (str "\n" (pairHead))))
+    (str (stringReplace text (str "\n" (pairHead)) (str "\n" (pairGenericHead))) "\n" (pairText) "\n")
+    text)
+
 fn oneCharSplice text: String notrace: Bool -> String
   (if (and notrace (stringContains? text (str "\n" (oneCharHead))))
     (str (stringReplace text (str "\n" (oneCharHead)) (str "\n" (oneCharGenericHead))) "\n" (oneCharText) "\n")
@@ -3188,7 +3231,7 @@ fn rcFinishTextCounted text: String asan: Bool notrace: Bool counted: Bool -> St
         (sized (or active fin.sized))
         (body fin.text)
         (sizedDef (if sized (list (sizedAllocText asan rooted)) (list)))
-        (final (if active (arenaGetters body) body))
+        (final (pairSplice (if active (arenaGetters body) body) notrace))
         (writing (stringContains? final (formatWriteCallText)))]
     (str (if writing (stringReplace final (formatWriteCallText) (formatWriteOwnedCall)) final) section "\n" (uncounted counted (runtimeTextIn final (if (< cut n) section (declareSection final)) asan notrace)) "\n"
          (uncounted counted (lines (map guard (listAppend (map (fn [(c Int64)] -> String (allocText (rcAllocSym c) (allocFastSym c) c asan)) large)
@@ -3414,6 +3457,7 @@ fn filterStore -> String
 fn filterDup text: String -> String
   (stringReplace text (filterStore) (str "  %x.rc = call tailcc i64 @" (dupName) "(%Val %x)\n" (filterStore)))
 
+; (:m :ref RC-ALLOC-NOZERO :do "a reused String cell (type 0) is not zeroed: every type-0 allocation (valrt.str, objrt, rtfmt_make_str, strrt slice, single, concat, join and split) stores the length and all n data bytes and the NUL before the value escapes, every String read is bounded by the length, and the tail of the class is never read")
 fn sizedAllocText asan: Bool rooted: Bool -> String
   (lines (listAppend
            (list "define internal ptr @aslRc.alloc(i32 %t, i64 %n) {"
@@ -3468,7 +3512,12 @@ fn sizedAllocText asan: Bool rooted: Bool -> String
              (list "  %sc2 = add i64 %sc, 2"
                    "  %ss = mul i64 %sc2, 8"
                    (if asan "  call void @__asan_unpoison_memory_region(ptr %g, i64 %ss)" "  %noAsan = add i64 0, 0")
+                   "  %isStr = icmp eq i32 %t, 0"
+                   "  br i1 %isStr, label %stamp, label %zero"
+                   "zero:"
                    "  call void @llvm.memset.p0.i64(ptr %g, i8 0, i64 %ss, i1 false)"
+                   "  br label %stamp"
+                   "stamp:"
                    "  %t64 = sext i32 %t to i64"
                    "  %ty = shl i64 %t64, 32"
                    "  %h1 = or i64 %n, %ty"

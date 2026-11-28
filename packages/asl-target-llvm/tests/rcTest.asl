@@ -530,6 +530,33 @@ fn ! testArena libs: Libs dir: String -> Bool
                    true)))))))
 
 ; (:m :ref LOOP-RSS-GROWTH :do "print renders a fresh string per call that the RC pass never sees; a loop printing one let-bound line per step keeps as many cells live at 2000 steps as at 500, so peak memory does not grow with output, and ASan sees no read of a released text")
+; (:m :ref SMALL-SLICE-INTERN :do "two-byte slices are interned under untraced RC: 1500 more steps, each taking two two-byte slices, allocate at most one cell per step (the Option box), where copies took three; the traced build, which copies, prints the same sums, and ASan sees nothing")
+fn ! testPairSlice libs: Libs dir: String -> Bool
+  (match (pair (buildRun libs dir "rcPairSlice" "notraceStats") (pair (buildRun libs dir "rcPairSlice" "0") (buildRun libs dir "rcPairSlice" "asanNotrace")))
+    ((pair (ok s) (pair (ok t) (ok a)))
+      (let [(exe (shellQuote (str dir "/rcPairSlice.notraceStats")))
+            (small (sh (str exe " 500")))
+            (large (sh (str exe " 2000")))
+            (allocs (fn [(c Captured)] -> Int64 (+ (statOf c.stderr "fresh") (statOf c.stderr "reused"))))
+            (delta (- (allocs large) (allocs small)))]
+        (do (assert (= s.run.exitCode 0) (str "rcPairSlice untraced exits 0: " s.run.stderr))
+            (assert (and (!= t.run.stdout "") (= s.run.stdout t.run.stdout)) (str "interned slices give the sums copied slices give: " s.run.stdout " vs " t.run.stdout))
+            (assert (= a.run.stdout t.run.stdout) (str "the ASan build prints the same sums: " a.run.stdout))
+            (refute (stringContains? a.run.stderr "Sanitizer") (str "no interned cell is freed or read out of bounds: " a.run.stderr))
+            (assert (> delta 0) (str "the Option front still allocates its box: " small.stderr " then " large.stderr))
+            (assert (<= delta 1500) (str "1500 more steps allocate at most one cell each, no two-byte string: delta " delta ", " small.stderr " then " large.stderr))
+            (assert (stringContains? s.code "@strrt.pairs = internal global [65536 x ptr] zeroinitializer") "the untraced build carries the pair table")
+            true)))
+    ((pair (err e) _) (do (assert false (str "rcPairSlice untraced build: " e)) false))
+    ((pair _ (pair (err e) _)) (do (assert false (str "rcPairSlice traced build: " e)) false))
+    ((pair _ (pair _ (err e))) (do (assert false (str "rcPairSlice ASan build: " e)) false)))
+
+fn allocBody code: String -> String
+  (match (stringIndexOf code "define internal ptr @aslRc.alloc(i32 %t, i64 %n) {")
+    ((none) "")
+    ((some at) (let [(rest (optionOr (stringSlice code at (stringLength code)) ""))]
+                 (match (stringIndexOf rest "\n}\n") ((some e) (optionOr (stringSlice rest 0 e) "")) ((none) rest)))))
+
 fn ! testLoopEmit libs: Libs dir: String -> Bool
   (match (pair (buildRun libs dir "rcLoopEmit" "notraceStats") (buildRun libs dir "rcLoopEmit" "asanNotrace"))
     ((pair (ok s) (ok a))
@@ -546,6 +573,8 @@ fn ! testLoopEmit libs: Libs dir: String -> Bool
             (assert (= checked.exitCode 0) (str "rcLoopEmit under ASan exits 0: " checked.stderr))
             (refute (stringContains? checked.stderr "Sanitizer") (str "no printed text is read after its release: " checked.stderr))
             (assert (= checked.stdout large.stdout) "the ASan build prints what the stats build prints")
+            (assert (stringContains? (allocBody s.code) "  br i1 %isStr, label %stamp, label %zero") (str "RC-ALLOC-NOZERO: a reused String cell skips the memset that zeroes other cells: " (allocBody s.code)))
+            (assert (stringContains? (allocBody s.code) "zero:\n  call void @llvm.memset.p0.i64(ptr %g, i8 0, i64 %ss, i1 false)") "cells of other types are still zeroed on reuse")
             true)))
     ((pair (err e) _) (do (assert false (str "rcLoopEmit stats build: " e)) false))
     ((pair _ (err e)) (do (assert false (str "rcLoopEmit ASan build: " e)) false)))
@@ -660,6 +689,7 @@ fn ! runWith libs: Libs -> Bool
         (assert (testStrFronts libs dir) "stringJoin and stringSplit through the untraced fronts equal their references, leak no cell and read none after release")
         (assert (testAppend libs dir) "an untraced listAppend relinks a unique left list, splices a copy at its first shared cell, and copies a shared one")
         (assert (testArena libs dir) "a thunk run in its own arena frees its cells together and copies its result out, ASan-clean across nested domains")
+        (assert (testPairSlice libs dir) "two-byte slices are interned under untraced RC, sums equal to copies, ASan-clean")
         (assert (testLoopEmit libs dir) "a printing loop leaves as many cells live at 2000 steps as at 500, ASan-clean")
         (assert (testSplice libs dir) "routing never rewrites the call texts it searches for when they sit in the module as data")
         (assert (checkFixture libs dir "rcReuse" "6008445041\n" 28000 28000 100 0) "reused cells, shared resets and moved fields stay correct and ASan-clean")
