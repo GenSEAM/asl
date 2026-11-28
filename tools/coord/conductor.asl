@@ -5,8 +5,9 @@
       requestClose! closeDrain! failT! staleStateSweep! closePath depsMerged? depStalled? depBlockWhy armOf writeArm armExtra withToolRoot! vacuousWrite? vacuousSig vacuousSig? requestRebrief! rebriefDrain! rebriefOne! rebriefPath requestRemodel! remodelRefusal remodelAliasKnown? remodelDrain! remodelOne! remodelAliasOf remodelAliasPath remodelCfg inFlightState? ownedChanges! commitWrite! noEdits? blankSlate? vacuousAround! aheadGreen! baseGreen! baseGreenPath baseGreenNoteN gateInOwns? harnessPath? pinDrop! aheadRedPath reviewFailedSinceWriter? onBaseRun! onBaseEnter! onBaseHeal! attachOrAddIn! outsideOwned! writerOf! baseRef moveA! resolved! depBase! repoBase! aheadMarked? commitsPast? checkOne! gateTimeoutSig gateRowOf gateErrors gateCheckS gateTimeoutSig? gateDoneRes move! waitMore! parkedOf gateTimeoutRequeue! wakeRowsOf wakeErrors freeWake! blockSig reuseWt! baseNote! promoteDev! dispatchedModel unknownWriterFor reviewWriterOf! pickWriteProfile pickWriteProfileH pickWriteProfileX writeProfileFor stalledProfilesOf stalledProfilePath schedPace lightSlotsAt! rungCap hopsSince pfDefaultPatterns pfRowOf pfPatterns pfBackoffS pfMaxInRow pfErrors pfCfg providerFailSig? noCommits? providerHit? providerWaiting? pwLast offerBacklog! leadBacklogCap leadFresh? leadTtlMs nextRung! priorNote! tick! wake! status! drain! stopAll! gitOut gatesRes gatesResN docRowsCheck! redBaseRow redBaseHit redCached! redBefore! redBeforeRefusal refuseRes redOverlayPaths testPath? loadUnit! writeRes! realRes realLaunch attachOrAdd parkedRows! needRows! importCycle! ledgerPath offerStrong! lastTiers tiersOfRows offeredRung! offerPath freshBase! leonTokens leonCost dropRemotes! mergeEnv realPace      settled? realCfg sigKey laneSnapshot refreshWake! availWake! availNames starvedAwait? AwaitScan AvailPlan awaitScan availPlan allowanceOf staggered wakeUpTo! availWakeSpent! deadAwait? startupProblemsFor stopPath requestStop! restartPath draining? requestRestart! restartUntil! flyingIds! restart! loopOnce! runLoop! gatesStage
       stallProbes stallHooks stallStays? stallParked stallParkSig stallKept stallResetRow? stallRunOf providerWaitTail? stallInfraWhy stallInfra! aheadRes aheadWriterOf servedAliasIn aheadWriter! reapLeases! leaseDead? holderPid laneDeadRows skipDead rememberDeadLanes! laneDeadPath laneDeadLive laneCause tickBeat! tickBeatPath deployHeld? cuOf launchNow! runPath stopOf modelEscalatedSig modelEscalatedSig? writeFailSig parkModelEscalated! starvedOut? starvedRows starvedCap trimSlashes conductorLeaseSig? conductorStallSig? ladderHopSig? ladderHop! blockedStageIn impossibleWhy! impossibleRecheck! baseHead! impossibleSig? handoffBranches gateFiles retryBlocked! ladderHop! transientWhy! blockedRetryMax retryBackoffS claimFreed? claimHolderGone? retryLast! retriesPath stallRequeue! stallElapsedMs starvedHeld? availPlanAt starvedWakeMin unitOfRow requeuePath requestRequeue! requeueDrain! depWake! wrRowOf wrCfg wrErrors wrMinFreeMb admitWriter? warmWait! writerHeld? slotHolder? freeSlots wrNeedToken? wrIdleMin writerHoldOf warmStill? warmHeldNow? writerWhy! readyWhy! holdNames readyHoldCounts! topHold! readyHoldText! idlePath idleNote! firstCallSeen? warmPath
       attemptsRowOf attemptsErrors attemptsMax writeCounted! fixCredit fixRoundsMax fixCounted! fixBoundSig writeBoundSig writeBound! stageInfraSig? infraCause? infraStreak infraOwnAfter cdFlag! retryWaitMs ownsGone! needsPlanWhy! needsPlanSweep! planWait newStamped reloadArchive! archiveName! archiveFailed! unbranched mergeRedFix! requeueOne! reloadPath requestReload! reloadOne! reloadDrain! unitDigest! countersReset! depWaitSig? depWaiting? depRootsOf waitsOn rootCounts rootsText rootsAll rootsFor rootCountsIn rootsTextIn rootRelease! flowStages flowRowOf flowErrors flowOn? flowOrderOf flowIdle? fixRound? flowClass flowClassOf flowHeldBy ownsHeldIds! fixOwed? flowNarrow? cleaned written flowHeldIn flowHeldPath flowHeldText fixOwed flowNote! flowStep! dwellStates ageS whyOf oldestOf stateRows dwellRowOf dwellErrors dwellBound dwellMarkPath dwellNote! claimWaitWhy! claimWaitIoSig? claimWaitMark! laneWake! readyDwellWhy! laneParkedSig? tierLiveIn? laneLive! laneAlwaysLive writerProfilesOf
+      healEventOf healResume! healReseed! noMergeEvents healEvents! healSweep! healCheck! healEffect! staleCheck! dxRowIn doctorStage!
       main]
-  :i [(asl-tools/coord/greens :a gnz) (asl-tools/coord/deployWindow :a dwn) (asl-tools/coord/leadStream :a ls) (asl-tools/coord/store :a st) (asl-gates/auditLanded :a al) (asl-gates/docLedger :a dl) (asl-tools/coord/grade :a gr) (asl-tools/coord/planImport :a pi) (asl-tools/coord/brief :a bf) (asl-tools/coord/worktree :a w) (asl-tools/coord/sched :a sc) (asl-tools/coord/stall :a stl) (asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js) (tools/fleet/freePool :a fp) (tools/fleet/train :a trn) (tools/fleet/leonClient :a lc) (asl-tools/hub/preflight :a hp) (asl-tools/vcs/vcs :a vcs)
+  :i [(asl-tools/coord/greens :a gnz) (asl-tools/coord/deployWindow :a dwn) (asl-tools/coord/leadStream :a ls) (asl-tools/coord/store :a st) (asl-gates/auditLanded :a al) (asl-gates/docLedger :a dl) (asl-tools/coord/grade :a gr) (asl-tools/coord/planImport :a pi) (asl-tools/coord/brief :a bf) (asl-tools/coord/worktree :a w) (asl-tools/coord/sched :a sc) (asl-tools/coord/stall :a stl) (asl-tools/coord/heal :a hl) (asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js) (tools/fleet/freePool :a fp) (tools/fleet/train :a trn) (tools/fleet/leonClient :a lc) (asl-tools/hub/preflight :a hp) (asl-tools/vcs/vcs :a vcs)
       (asl-parser/lexer :a lx) (asl-parser/ast :a ast) (asl-tools/coord/reviewStage :a rs) (asl-tools/coord/ladder :a l) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/docRows :a dr) (asl-syntax/asl/asn :a asn) (asl-tools/coord/mergeCheck :a mc) (aslGateway/subPace :a sp) (aslGateway/localTime :a lt) (aslGateway/usageLedger :a ul) (aslGateway/subsRefresh :a sr)])
 
 ; (:m :ref CONDUCTOR :do "deterministic scheduler, no model in the loop: units are store rows (:after = deps, :owns, :gate, :channel = lane), the conductor keeps one state row per unit under <dir>/cond and appends one journal row per transition; the store lease is held from writing to merging so owns stay disjoint, and the store row turns done only when the unit is merged")
@@ -1938,6 +1939,244 @@ fn ! surfaceReads! ctx: Ctx -> Int64
         (_ (match bad ((some e) (ls/emitAt! (dirOf ctx.dir) now "conductor" "warn" "storeUnreadable" "store" "" (str "store rows unreadable: " e))) ((none) true)))]
     (+ (listLength ids) (match bad ((some _) 1) ((none) 0))))
 
+; (:m :ref LEON-SELF-HEAL :do "the events the heal policy sees, all read from cond and run rows: a blocked unit escalated after maxSame same-signature failures (sameSig), a blocked review witness (reviewLoop), an in-flight stage past its run deadline by more than :graceS (overdue), and one store-wide noMerge when a unit has waited ready longer than :noMergeMin and no unit merged in that window; HEAL- fix units never open a case of their own, their end closes the case that filed them")
+fn ! healEventOf ctx: Ctx cfg: hl/Cfg now: Int64 c: CUnit -> (List hl/Event)
+  (cond
+    ((and (= c.st "blocked") (= c.await "witness")) (list (hl/Event :kind "reviewLoop" :unit c.id :sig c.sig :norm (reviewReasonKey c.sig) :at now)))
+    ((and (= c.st "blocked") (and (= c.esc 1) (and (>= c.fails ctx.maxSame) (not (stringEmpty? c.sig))))) (list (hl/Event :kind "sameSig" :unit c.id :sig c.sig :norm (mergeSigKey c.sig) :at now)))
+    ((and (inFlight? c) (!= c.launched 0))
+      (match (runRow ctx.dir c.id (stageName c.st))
+        ((some r) (let [(late (- now (pairSecond r)))]
+                    (if (and (> (pairSecond r) 0) (> late (* cfg.graceS 1000)))
+                      (list (hl/Event :kind "overdue" :unit c.id :sig (str "stage " (stageName c.st) " " (n (/ late 1000)) " s past its deadline") :norm (str "overdue " (stageName c.st)) :at now))
+                      (list))))
+        ((none) (list))))
+    (else (list)))
+
+fn noMergeEvents cfg: hl/Cfg now: Int64 cus: (List CUnit) -> (List hl/Event)
+  (let [(win (* cfg.noMergeMin 60000))
+        (last (fold (fn [(a Int64) (c CUnit)] -> Int64 (if (= c.st "merged") (max a c.since) a)) 0 cus))
+        (waiting (filter (fn [(c CUnit)] -> Bool (and (= c.st "ready") (and (> c.since 0) (> (- now c.since) win)))) cus))]
+    (if (or (listEmpty? waiting) (<= (- now last) win)) (list)
+      (list (hl/Event :kind "noMerge" :unit "" :sig (str "no merge for " (n (/ (- now last) 60000)) " min while " (n (listLength waiting)) " units wait ready: " (stringJoin (listTake (map (fn [(c CUnit)] -> String c.id) waiting) 10) " ")) :norm "noMerge" :at now))))
+
+fn ! healEvents! ctx: Ctx cfg: hl/Cfg now: Int64 -> (List hl/Event)
+  (let [(cus (filter (fn [(c CUnit)] -> Bool (not (stringStartsWith? c.id "HEAL-"))) (readCUnits! ctx.dir)))]
+    (listAppend (listFlatMap (fn [(c CUnit)] -> (List hl/Event) (healEventOf ctx cfg now c)) cus) (noMergeEvents cfg now cus)))
+
+fn ! healLog! dir: String row: String -> Bool
+  (ok? (fileAppend (hl/logPath dir) (str row "\n")))
+
+; (:m :ref LEON-SELF-HEAL :do "the doctor brief names what to read: journal, escalations, ladder, heal log, the run dir, and per case unit its cond row and train attempts")
+fn healReads dir: String k: hl/Case -> (List (Pair String String))
+  (listAppend (list (pair "journal" (journalPath dir)) (pair "escalations" (escalationsPath dir)) (pair "ladder" (ladderPath dir)) (pair "healLog" (hl/logPath dir)) (pair "runs" (runsDir dir)))
+              (listFlatMap (fn [(id String)] -> (List (Pair String String)) (list (pair "cond" (cuPath dir id)) (pair "trains" (trainsDir dir id)))) k.units))
+
+; (:m :ref LEON-SELF-HEAL :do "a doctor is a stage child like any other: ctx.launch doctor KEY started through spawnSep, its pid and deadline (:doctorS) in runs/KEY-doctor.run; the brief is heal/KEY/brief.asn and its answer heal/KEY/wt/dx.asn, an older answer is removed first")
+fn ! healDoctor! ctx: Ctx cfg: hl/Cfg k: hl/Case -> String
+  (let [(wt (str (hl/casePath ctx.dir k.key) "/wt"))
+        (_ (dirCreate (hl/healDir ctx.dir)))
+        (_ (dirCreate (hl/casePath ctx.dir k.key)))
+        (_ (dirCreate wt))
+        (_ (dirCreate (runsDir ctx.dir)))
+        (_ (pathRemove (hl/dxPath ctx.dir k.key)))
+        (wrote (fileWrite (hl/briefPath ctx.dir k.key) (hl/briefText k (healReads ctx.dir k) (hl/dxPath ctx.dir k.key))))
+        (u (st/Task :id k.key :owns (list) :reads (list) :gate "" :channel "doctor" :model "" :base "main" :after (list) :st "queued" :epoch 0 :receipt ""))
+        (c (CUnit :id k.key :st "doctor" :lane "doctor" :fails 0 :sig k.sig :waited 0 :parked 0 :epoch 0 :branch "" :wt wt :model "" :tokens 0 :costMicro 0 :esc 0 :launched 0 :await ""))
+        (mk ctx.launch)]
+    (if (not (ok? wrote)) (str "doctor brief not written to " (hl/briefPath ctx.dir k.key))
+      (match (fr/spawnSep (mk "doctor" u c) "." (fr/childEnv (list)))
+        ((err po) (str "doctor spawn failed: " (utf8Clip po.stderr 160)))
+        ((ok r)
+          (let [(_ (fdClose r.outFd))
+                (_ (fdClose r.errFd))
+                (_ (fileWrite (runPath ctx.dir k.key "doctor" "run") (str "(:run :unit " (st/q k.key) " :stage doctor :pid " (n r.pid) " :startedMs " (n (nowMs)) " :deadlineMs " (n (+ (nowMs) (* cfg.doctorS 1000))) ")\n")))
+                (_ (healLog! ctx.dir (str "(:doctor :key " (st/q k.key) " :kind " k.kind " :attempt " (n k.attempts) " :units " (st/qList k.units) " :pid " (n r.pid) " :at " (n (nowMs)) ")")))]
+            "")))))
+
+; (:m :ref LEON-SELF-HEAL :do "clearStale roots: the store, and the repo's .asl/cache and .asl/run, compared by real path; the content key is the sha256 of the file bytes")
+fn ! staleCheck! dir: String path: String sha: String -> String
+  (let [(repo (stringTrim (readOr (repoPath dir))))
+        (roots (map (fn [(r String)] -> String (resultOr (realPath r) r)) (filter (fn [(r String)] -> Bool (fileExists? r)) (list dir (str repo "/.asl/cache") (str repo "/.asl/run")))))
+        (real (resultOr (realPath path) path))
+        (actual (match (fileStat real) ((ok s) (if s.isDir "" (match (fileReadBytes real) ((ok b) (bytesSha256 b)) ((err _) "")))) ((err _) "")))]
+    (hl/staleWhy real sha actual roots))
+
+; (:m :ref LEON-SELF-HEAL :do "the code fix: one store unit HEAL-KEY with the doctor's :owns, its gate (else the first case unit's gate) and the lane of the first case unit, its task the (:healFix ...) form; an existing HEAL-KEY is kept")
+fn ! healFile! ctx: Ctx units: (List st/Task) k: hl/Case e: hl/Effect -> String
+  (let [(id (hl/fixIdOf k.key))
+        (first (listFind (fn [(u st/Task)] -> Bool (listContains? k.units u.id)) units))
+        (gate (if (stringEmpty? e.arg2) (match first ((some u) u.gate) ((none) "")) e.arg2))
+        (lane (match first ((some u) u.channel) ((none) "free")))]
+    (cond
+      ((listAny? (fn [(u st/Task)] -> Bool (= u.id id)) units) "")
+      ((stringEmpty? gate) "code fix has no gate: the answer names none and no case unit has one")
+      (else
+        (let [(_ (dirCreate (str ctx.dir "/tasks")))
+              (_ (fileWrite (str ctx.dir "/tasks/" id ".txt") (str "(:healFix :key " (st/q k.key) " :do " (st/q e.arg) " :sig " (st/q k.sig) " :units " (st/qList k.units) " :gate " (st/q gate) " :tried " (st/q k.tried) ")\n")))]
+          (match (st/put! ctx.dir (st/Task :id id :owns e.owns :reads (list) :gate gate :channel lane :model "" :base "main" :after (list) :st "queued" :epoch 0 :receipt ""))
+            ((ok _) (let [(_ (healLog! ctx.dir (str "(:healCode :key " (st/q k.key) " :unit " (st/q id) " :owns " (st/qList e.owns) " :gate " (st/q gate) " :at " (n (nowMs)) ")")))] ""))
+            ((err m) (str "fix unit " id " not put: " m)))))))
+
+; (:m :ref LEON-SELF-HEAL :do "the stage of the unit's newest move to blocked in the journal, empty when none")
+fn ! blockStage! dir: String id: String -> String
+  (let [(rows (filter (fn [(l String)] -> Bool (and (stringStartsWith? l (str "(:t :unit " (st/q id) " ")) (stringContains? l " :to blocked "))) (journalLinesOf dir)))]
+    (optionOr (listHead (stringSplit (stringTrim (segment (str (optionOr (listLast rows) "") " ") " :stage " " ")) " ")) ""))
+
+; (:m :ref LEON-SELF-HEAL :do "resume after a state fix: a unit blocked in its merge stage with a written branch gets its lease again and goes back to merging with a clean count, so the fix does not cost a second write (requeue would send it back to write); every other blocked unit is requeued")
+fn ! healResume! ctx: Ctx units: (List st/Task) id: String -> Bool
+  (match (cuOf (readCUnits! ctx.dir) id)
+    ((none) false)
+    ((some found)
+      (let [(c CUnit found)]
+      (if (and (= c.st "blocked") (and (not (stringEmpty? c.branch)) (= (blockStage! ctx.dir id) "merge")))
+        (match (st/claim! ctx.dir c.id ctx.holder ctx.ttlMs)
+          ((err _) false)
+          ((ok lease)
+            (let [(epoch (match (st/parseLease lease) ((ok l) l.epoch) ((err _) 0)))
+                  (_ (move! ctx (with c :await "" :epoch epoch :waited 0 :esc 0 :fails 0 :sig "") "merging" "heal" "" 0 0 "heal resume" 0))]
+              true)))
+        (requeueOne! ctx units id)))))
+
+fn ! commonDirOf path: String -> String
+  (let [(d (gitOut path (list "rev-parse" "--path-format=absolute" "--git-common-dir")))]
+    (if (= d.exit 0) (let [(p (stringTrim d.out))] (resultOr (realPath p) p)) ""))
+
+; (:m :ref LEON-SELF-HEAL :do "reseedHostOut: the train scratch at path lost its host artefacts; while no merge stage runs, and only when path is a worktree of the dev repo (else the repo) by git common dir, train's own copyArtefacts! copies the build outputs from the repo's asl/host/out; the fix ran only when libaslrt.a is there afterwards")
+fn ! healReseed! ctx: Ctx path: String -> String
+  (let [(repo (stringTrim (readOr (repoPath ctx.dir))))
+        (dev (stringTrim (readOr (devRepoPath ctx.dir))))
+        (owner (if (stringEmpty? dev) repo dev))
+        (want (commonDirOf owner))
+        (busy (listAny? (fn [(c CUnit)] -> Bool (and (= c.st "merging") (!= c.launched 0))) (readCUnits! ctx.dir)))]
+    (cond
+      (busy "reseedHostOut: a merge stage is running")
+      ((not (fileExists? (str repo "/asl/host/out/libaslrt.a"))) (str "reseedHostOut: no libaslrt.a under " repo "/asl/host/out"))
+      ((or (stringEmpty? want) (!= (commonDirOf path) want)) (str "reseedHostOut: " path " is not a worktree of " owner))
+      (else
+        (let [(o trn/Opts (trn/parseOpts (list "--repo" repo)))
+              (_ (trn/copyArtefacts! (with o :scratch path)))]
+          (if (fileExists? (str path "/asl/host/out/libaslrt.a")) "" (str "reseedHostOut: libaslrt.a still missing under " path))))))
+
+; (:m :ref LEON-SELF-HEAL :do "the thin effect runner: each effect returns empty when it ran, else the reason, and a reason stops the rest of the case's effects")
+fn ! healEffect! ctx: Ctx cfg: hl/Cfg units: (List st/Task) k: hl/Case e: hl/Effect -> String
+  (cond
+    ((= e.op "doctor") (healDoctor! ctx cfg k))
+    ((= e.op "dedupe") (let [(_ (healLog! ctx.dir (str "(:dedupe :key " (st/q k.key) " :unit " (st/q e.arg) " :at " (n (nowMs)) ")")))] ""))
+    ((= e.op "requeue")
+      (let [(done (filter (fn [(id String)] -> Bool (requeueOne! ctx units id)) e.units))
+            (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op requeue :units " (st/qList e.units) " :requeued " (st/qList done) " :at " (n (nowMs)) ")")))]
+        ""))
+    ((= e.op "resume")
+      (let [(done (filter (fn [(id String)] -> Bool (healResume! ctx units id)) e.units))
+            (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op resume :units " (st/qList e.units) " :resumed " (st/qList done) " :at " (n (nowMs)) ")")))]
+        ""))
+    ((= e.op "reseedHostOut")
+      (let [(why (healReseed! ctx e.arg))
+            (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op reseedHostOut :path " (st/q e.arg) " :result " (st/q (if (stringEmpty? why) "ok" why)) " :at " (n (nowMs)) ")")))]
+        why))
+    ((= e.op "killStage")
+      (let [(hit (filter (fn [(c CUnit)] -> Bool (and (listContains? e.units c.id) (= (stageName c.st) e.arg))) (readCUnits! ctx.dir)))
+            (_ (map (fn [(c CUnit)] -> Unit (killRun! ctx.dir c.id e.arg)) hit))
+            (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op killStage :stage " (st/q e.arg) " :units " (st/qList (map (fn [(c CUnit)] -> String c.id) hit)) " :at " (n (nowMs)) ")")))]
+        (if (listEmpty? hit) (str "killStage: no case unit is in stage " e.arg) "")))
+    ((= e.op "clearStale")
+      (let [(why (staleCheck! ctx.dir e.arg e.arg2))]
+        (if (not (stringEmpty? why)) (str "clearStale refused: " why)
+          (match (pathRemove (resultOr (realPath e.arg) e.arg))
+            ((err m) (str "clearStale " e.arg ": " m))
+            ((ok _) (let [(_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op clearStale :path " (st/q e.arg) " :sha " (st/q e.arg2) " :at " (n (nowMs)) ")")))] ""))))))
+    ((= e.op "fileCode") (healFile! ctx units k e))
+    ((= e.op "healed") (let [(_ (healLog! ctx.dir (str "(:healed :key " (st/q k.key) " :kind " k.kind " :fix " (st/q e.arg) " :units " (st/qList k.units) " :why " (st/q e.arg2) " :tried " (st/q k.tried) " :at " (n (nowMs)) ")")))] ""))
+    ((= e.op "escalate")
+      (let [(row (str "(:escalate :unit " (st/q (optionOr (listHead k.units) k.key)) " :heal " (st/q k.key) " :kind " k.kind " :units " (st/qList k.units) " :seen " (st/q (verdictSig k.sig)) " :tried " (st/q k.tried) ")"))
+            (_ (healLog! ctx.dir (str "(:escalate :key " (st/q k.key) " :units " (st/qList k.units) " :seen " (st/q (verdictSig k.sig)) " :tried " (st/q k.tried) " :at " (n (nowMs)) ")")))]
+        (if (ok? (fileAppend (escalationsPath ctx.dir) (str row "\n"))) "" (str "escalation not written to " (escalationsPath ctx.dir)))))
+    (else (str "unknown heal effect " e.op)))
+
+fn ! healRun! ctx: Ctx cfg: hl/Cfg units: (List st/Task) ks: (List hl/Case) r: (Pair hl/Case (List hl/Effect)) -> (List hl/Case)
+  (if (listEmpty? (pairSecond r)) (hl/putCase ks (pairFirst r))
+    (let [(k0 hl/Case (pairFirst r))
+          (k (with k0 :at (nowMs)))
+          (bad (fold (fn [(why String) (e hl/Effect)] -> String (if (stringEmpty? why) (healEffect! ctx cfg units k e) why)) "" (pairSecond r)))]
+      (if (stringEmpty? bad) (hl/putCase ks k)
+        (let [(r2 (hl/onRunFail k bad))
+              (left (map (fn [(e hl/Effect)] -> String (healEffect! ctx cfg units (pairFirst r2) e)) (pairSecond r2)))
+              (_ (map (fn [(w String)] -> Bool (if (stringEmpty? w) true (ls/emitAt! (dirOf ctx.dir) (nowMs) "conductor" "warn" "healEscalateFailed" k.key k.key w))) left))]
+          (hl/putCase ks (pairFirst r2))))))
+
+; (:m :ref LEON-SELF-HEAL :do "an open case reads its doctor: an answer goes to onDx (and is kept as dx-N.asn), a live doctor past :doctorS is killed, and a doctor that ended or has no run row without an answer is a lost attempt; a code case closes when its HEAL- unit merges and escalates when it blocks or fails")
+fn ! healCheck! ctx: Ctx cfg: hl/Cfg units: (List st/Task) now: Int64 ks: (List hl/Case) k: hl/Case -> (List hl/Case)
+  (cond
+    ((= k.st "open")
+      (let [(dx (hl/dxPath ctx.dir k.key))]
+        (if (fileExists? dx)
+          (let [(text (readOr dx))
+                (_ (killRun! ctx.dir k.key "doctor"))
+                (_ (dropRun! ctx.dir k.key "doctor"))
+                (_ (pathRename dx (str (hl/casePath ctx.dir k.key) "/dx-" (n k.attempts) ".asn")))]
+            (healRun! ctx cfg units ks (match (hl/dxOf text)
+                                         ((ok d) (hl/onDx k d))
+                                         ((err e) (hl/onRunFail k (str "attempt " (n k.attempts) " doctor answer unreadable: " e))))))
+          (match (runRow ctx.dir k.key "doctor")
+            ((none) (healRun! ctx cfg units ks (hl/onLost cfg k "has no run row and no answer")))
+            ((some r)
+              (cond
+                ((not (alive? (pairFirst r))) (let [(_ (dropRun! ctx.dir k.key "doctor"))] (healRun! ctx cfg units ks (hl/onLost cfg k "ended without an answer"))))
+                ((> now (pairSecond r)) (let [(_ (killStage! (pairFirst r))) (_ (dropRun! ctx.dir k.key "doctor"))] (healRun! ctx cfg units ks (hl/onLost cfg k (str "timed out after " (n cfg.doctorS) " s")))))
+                (else ks)))))))
+    ((= k.st "code")
+      (match (cuOf (readCUnits! ctx.dir) k.fix)
+        ((some c) (cond ((= c.st "merged") (healRun! ctx cfg units ks (hl/onFixMerged k)))
+                        ((or (= c.st "blocked") (= c.st "failed")) (healRun! ctx cfg units ks (hl/onFixFailed k c.st)))
+                        (else ks)))
+        ((none) ks)))
+    (else ks))
+
+fn ! healDecide! ctx: Ctx cfg: hl/Cfg units: (List st/Task) ks: (List hl/Case) ev: hl/Event -> (List hl/Case)
+  (let [(d (hl/decide cfg ks ev))]
+    (match (listHead (pairSecond d))
+      ((none) (pairFirst d))
+      ((some e) (match (hl/caseOf (pairFirst d) e.key)
+                  ((some k) (healRun! ctx cfg units (pairFirst d) (pair k (pairSecond d))))
+                  ((none) (pairFirst d))))))
+
+; (:m :ref LEON-SELF-HEAL :do "one heal pass per tick under a valid (:heal ...) row: open and code cases are checked first, then every event is decided; heal.asn is rewritten (tmp and rename) only when its text changed; an unreadable heal.asn stops the pass with a warn row instead of overwriting the cases; returns the cases changed")
+fn ! healSweep! ctx: Ctx units: (List st/Task) -> Int64
+  (let [(cfg (hl/cfgOf (hl/healRowOf (readOr (ladderPath ctx.dir)))))]
+    (if (not cfg.on) 0
+      (let [(before (readOr (hl/casesPath ctx.dir)))]
+        (match (hl/casesOf before)
+          ((err e) (let [(_ (ls/emitAt! (dirOf ctx.dir) (nowMs) "conductor" "warn" "healUnreadable" "heal" "" e))] 0))
+          ((ok ks0)
+            (let [(now (nowMs))
+                  (ks1 (fold (fn [(ks (List hl/Case)) (k hl/Case)] -> (List hl/Case) (healCheck! ctx cfg units now ks k)) ks0 ks0))
+                  (ks2 (fold (fn [(ks (List hl/Case)) (ev hl/Event)] -> (List hl/Case) (healDecide! ctx cfg units ks ev)) ks1 (healEvents! ctx cfg now)))
+                  (after (hl/casesText ks2))
+                  (tmp (str (hl/casesPath ctx.dir) "." (n (procSelf)) ".tmp"))
+                  (_ (if (= after before) (ok ()) (match (fileWrite tmp after) ((ok _) (pathRename tmp (hl/casesPath ctx.dir))) ((err m) (err m)))))]
+              (listLength (filter (fn [(k hl/Case)] -> Bool (not (stringContains? before (hl/renderCase k)))) ks2))))))))
+
+; (:m :ref LEON-SELF-HEAL :do "the doctor's (:dx ...) row in Leon's output, which may sit escaped inside the receipt's :result string: the first balanced form from (:dx after unescaping quotes and newlines")
+fn dxRowIn out: String -> String
+  (let [(t (stringReplace (stringReplace out "\\\"" "\"") "\\n" "\n"))
+        (at (optionOr (stringIndexOf t "(:dx ") -1))]
+    (if (< at 0) "" (optionOr (stringSlice t at (formEnd t at 0 false false)) "")))
+
+; (:m :ref LEON-SELF-HEAL :do "the doctor stage child: Leon runs the brief in heal/KEY/wt (a git dir of its own, owns only dx.asn, no gates) under the :doctorS lease; when Leon printed its answer instead of writing dx.asn the row is written from the output; the whole output is kept as heal/KEY/doctor.out")
+fn ! doctorStage! args: (List String) dir: String key: String -> Int64
+  (let [(rc (realCfg args dir))
+        (cfg (hl/cfgOf (hl/healRowOf (readOr (ladderPath dir)))))
+        (wt (str (hl/casePath dir key) "/wt"))
+        (brief (readOr (hl/briefPath dir key)))]
+    (if (stringEmpty? brief) 2
+      (let [(_ (fr/runOneLimited (fr/job (list "git" "init" "-q" wt) "." (fr/childEnv (list))) (fr/limits 60 0)))
+            (d (fp/runLeonProfileExtra! rc.profile rc.repo wt rc.home brief (list "dx.asn") (list) cfg.doctorS rc.keys ""))
+            (_ (fileWrite (str (hl/casePath dir key) "/doctor.out") d.out))
+            (row (dxRowIn d.out))
+            (_ (if (or (fileExists? (hl/dxPath dir key)) (stringEmpty? row)) (ok ()) (fileWrite (hl/dxPath dir key) (str row "\n"))))]
+        (if (= d.exit 0) 0 1))))
+
 fn ! tick! ctx: Ctx -> (Result Int64 String)
   (let [(_ (tickBeat! ctx.dir))
         (_ (surfaceReads! ctx))]
@@ -1960,6 +2199,7 @@ fn ! tickRepo! ctx: Ctx -> (Result Int64 String)
             (_ (freeWake! ctx))
             (_ (reviewDeferSweep! ctx))
             (_ (stl/sweep! ctx.dir (nowMs) (stallProbes ctx) (stallHooks ctx)))
+            (_ (healSweep! ctx units))
             (before (snapshot ctx.dir))
             (pace ctx.pace)
             (tokensOf pace.tokens)
@@ -3338,10 +3578,11 @@ fn ! ladderProblems dir: String -> (List String)
         (at (attemptsRowOf dir))
         (dw (dwellRowOf dir))
         (rd (rdRowOf dir))
-        (wr (writeRepeatRowOf dir))]
-    (listAppend (if (stringEmpty? ad) (list) (map (fn [(p String)] -> String (str "ladder admission: " p)) (admissionErrors ad))) (listAppend (if (stringEmpty? wr) (list) (map (fn [(p String)] -> String (str "ladder writeRepeat: " p)) (writeRepeatErrors wr))) (listAppend (if (stringEmpty? rd) (list) (map (fn [(p String)] -> String (str "ladder reviewDefer: " p)) (rdErrors rd))) (listAppend (if (stringEmpty? at) (list) (map (fn [(p String)] -> String (str "ladder attempts: " p)) (attemptsErrors at))) (listAppend (if (stringEmpty? dw) (list) (map (fn [(p String)] -> String (str "ladder dwell: " p)) (dwellErrors dw))) (listAppend (if (stringEmpty? fl) (list) (map (fn [(p String)] -> String (str "ladder flow: " p)) (flowErrors fl))) (listAppend (listAppend (if (stringEmpty? bp) (list) (map (fn [(p String)] -> String (str "ladder backpressure: " p)) (bpErrors bp)))
+        (wr (writeRepeatRowOf dir))
+        (he (hl/healRowOf (readOr (ladderPath dir))))]
+    (listAppend (if (stringEmpty? he) (list) (map (fn [(p String)] -> String (str "ladder heal: " p)) (hl/cfgErrors he))) (listAppend (if (stringEmpty? ad) (list) (map (fn [(p String)] -> String (str "ladder admission: " p)) (admissionErrors ad))) (listAppend (if (stringEmpty? wr) (list) (map (fn [(p String)] -> String (str "ladder writeRepeat: " p)) (writeRepeatErrors wr))) (listAppend (if (stringEmpty? rd) (list) (map (fn [(p String)] -> String (str "ladder reviewDefer: " p)) (rdErrors rd))) (listAppend (if (stringEmpty? at) (list) (map (fn [(p String)] -> String (str "ladder attempts: " p)) (attemptsErrors at))) (listAppend (if (stringEmpty? dw) (list) (map (fn [(p String)] -> String (str "ladder dwell: " p)) (dwellErrors dw))) (listAppend (if (stringEmpty? fl) (list) (map (fn [(p String)] -> String (str "ladder flow: " p)) (flowErrors fl))) (listAppend (listAppend (if (stringEmpty? bp) (list) (map (fn [(p String)] -> String (str "ladder backpressure: " p)) (bpErrors bp)))
                             (if (stringEmpty? tr) (list) (map (fn [(p String)] -> String (str "ladder train: " p)) (trainErrors tr))))
-                (if (stringEmpty? mr) (list) (map (fn [(p String)] -> String (str "ladder mergeRed: " p)) (mergeRedErrors mr)))))))))))
+                (if (stringEmpty? mr) (list) (map (fn [(p String)] -> String (str "ladder mergeRed: " p)) (mergeRedErrors mr))))))))))))
 
 
 ; (:m :ref FLOW-DRAIN :do "downstream first: a (:flow :order (merge gate review fix new) :newWhen idle|always) row in the store's ladder.asn steps the units class by class in :order, each class with the slots left after the classes before it (pace tokens minus the units in flight, counted again before each class), so merge, gating and review launches and fix rounds take the slots before a first write; a class is merge (merging), gate (gating), review (awaitReview, reviewing), fix (ready or writing with a branch already written or in a merge-red fix round) or new (queued, ready or writing with no branch yet); blocked, merged and failed units step last with no slot. With :newWhen idle a new unit is admitted only while no class before new has runnable work that lacks a slot: a merging unit not launched (its train turn, a hold), a gating unit not launched, an unparked awaitReview unit, or a fix unit ready whose lane has room and that waits on no provider backoff; :newWhen always only orders. :order is a permutation of the five words (default the one shown), :newWhen defaults to always. No row, or a row flowErrors rejects, steps the units in store order with one capacity as before. (:backpressure :maxMerging N) is the special case that holds every ready unit, fix or new, while more than N units are merging, and it keeps holding in either mode")
@@ -4193,13 +4434,14 @@ fn jobserverPace dir: String allowance: (fn [String] -> Int64) -> Pace
   (Pace :tokens (fn [] -> Int64 (poolSize dir)) :allowance allowance :live laneAlwaysLive)
 
 ; (:m :ref SCHED :do "the light pool: without ~/.asl/conductor/sched.asn it is the jobserver token count and nothing adapts; with one the slots come from the store's slots.asn, sampled at most once a minute from the gateway ledger, free RAM and load; gates and builds keep the jobserver class writer tokens")
+; (:m :ref SCHED-MINMAX-LOUD-WIRE :do "the config is sched cfgEffective!: a refused sched.asn (min above max, max under 1, an unknown key) keeps the last valid one live with one (:schedRefused) journal row, instead of parseCfg clamping the slots to whatever the bad row says")
 ; (:m :ref CONDTEST-SCHED-RED :do "the sample with the machine readings and the disk passed in (CONDUCTORTEST-SCHED-RED: the real disk at 86% was level low and halved :start 7 to 3): conductorTest read node2's real load (37 on 8 cores), which stepped a fresh :start 7 down to 6; tests pass fixed readings, lightSlots! the real ones")
 fn ! lightSlotsAt! dir: String home: String freeMB: Int64 load: Float64 cores: Int64 disk: sc/Disk -> Int64
   (let [(txt (readOr (str home "/.asl/conductor/sched.asn")))]
     (if (stringEmpty? txt)
       (poolSize "")
-      (let [(cfg (sc/parseCfg txt))
-            (now (/ (nowNs) 1000000))]
+      (let [(now (/ (nowNs) 1000000))
+            (cfg (sc/cfgEffective! dir (str home "/.asl/conductor/sched.asn") txt now))]
         (if (sc/slotsDue? dir now 60000)
           (sc/schedTickDisk! dir cfg now (stringLines (readOr (str home "/.asl/run/usage/gatewayCalls.asn"))) freeMB load cores disk)
           (pairFirst (sc/slotsRead! dir))))))
@@ -6898,11 +7140,12 @@ fn ! realCfg args: (List String) dir: String -> RealCfg
 fn ! stageMain! args: (List String) dir: String -> Int64
   (let [(stage (optionOr (listGet args 1) ""))
         (id (optionOr (listGet args 2) ""))]
+    (if (= stage "doctor") (doctorStage! args dir id)
     (match (loadUnit! dir id)
       ((none) 2)
       ((some pr)
         (let [(res (realRes (realCfg args dir) dir stage (pairFirst pr) (pairSecond pr)))]
-          (match (writeRes! dir id stage res) ((ok _) 0) ((err _) 1))))))
+          (match (writeRes! dir id stage res) ((ok _) 0) ((err _) 1)))))))
 
 ; (:m :ref CONDUCTOR :do "the real launch: bin/asl run conductor.asl stage ... with the options the child needs to rebuild its RealCfg")
 fn realLaunch args: (List String) dir: String -> (fn [String st/Task CUnit] -> (List String))
