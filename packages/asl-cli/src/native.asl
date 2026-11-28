@@ -948,6 +948,7 @@ fn ! testRun! ctx: sys/Context args: (List String) dir: String opts: TestOpts ->
       ((listEmpty? args) (bareSweepRefused! "test"))
       ((listContains? args "--all") (if (= args (list "--all")) (sweepTest! ctx) (allWithPaths! "test")))
       ((= (first args) "--native") (if (listEmpty? (rest args)) (cmd/dispatch! ctx "test" args) (suites! ctx (rest args) opts)))
+      ((= (first args) "--leak") (if (listEmpty? (rest args)) (do (sys/say! "(:test :status :failed :error ERR_USAGE :message \"asl test --leak FILE [N]\")") 2) (nativeTest! (cons "leak" (rest args)))))
       (else (match (cmd/testFiles! args (list))
               ((err code) code)
               ((ok paths)

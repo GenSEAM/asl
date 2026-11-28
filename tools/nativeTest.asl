@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [evictVerdict! cpuOutFor reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [evictVerdict! cpuOutFor reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -1665,10 +1665,12 @@ fn ! compileUnitsStep facts: (Option libc/TripleFacts) cDir: String fp: String u
            (rest (optionOr (listTail units) (list)))]
        (compileUnitsStep facts cDir fp rest allUnits ifaceMap prelude px ovlNames entry slot (+ idx 1) acc1 inFlight1 jobs opt))))
 
+; (:m :ref NATIVETEST-LIBKEY :do "the runtime archives a suite binary links are manifest dependencies like its sources, so a rebuilt libaslrt.a or libaslrt-notrace.a relinks the suite instead of running the old runtime")
 fn ! closureDeps units: (List lk/LinkUnit) key: String -> (List String)
   (let [(root (selfRoot))]
-    (filter (fn [(p String)] -> Bool (and (not (stringEmpty? p)) (not (stringEndsWith? p (str key ".asl")))))
-            (map (fn [(u lk/LinkUnit)] -> String (relativeTo root u.path)) units)))
+    (listAppend (filter (fn [(p String)] -> Bool (and (not (stringEmpty? p)) (not (stringEndsWith? p (str key ".asl")))))
+                        (map (fn [(u lk/LinkUnit)] -> String (relativeTo root u.path)) units))
+                (cons "asl/host/out/libaslrt.a" (filter (fn [(p String)] -> Bool (fileExists? (toolPath p))) (list "asl/host/out/libaslrt-notrace.a")))))
 
 fn ! leaveIfOrphaned! -> Unit
   (match (envGet "ASL_NATIVE_SELF_PARENT")
@@ -3142,6 +3144,75 @@ fn ! prepareCommand! path: String fp: String -> Int64
       ((some bin) (do (println bin) 0))
       ((none) (do (eprintln (str "nativeTest: " path " does not build natively: " built.reason)) 1))))
 
+; (:m :ref GCR-LEAK-GATE :do "nativeTest leak FILE [ARGS]: builds FILE as one whole-program module in rc mode notraceStats (untraced RC plus the freed/fresh/reused counters), runs it with ASL_RC_STATS=1 and prints one (:leak ...) row from the runtime's own exit report; live = fresh + reused - freed. A file whose source carries the marker (:leak0) is red when live > 0 or when no report came back (never green on a missing number); an unmarked file only reports. The slot is ephemeral and removed, so a stale binary can never answer")
+fn leakField text: String key: String -> Int64
+  (match (stringIndexOf text (str ":" key " "))
+    ((none) -1)
+    ((some at) (let [(rest (optionOr (stringSlice text (+ at (+ (stringLength key) 2)) (stringLength text)) ""))
+                     (digits (optionOr (listHead (stringSplit rest " ")) ""))]
+                 (optionOr (stringToInt64 (optionOr (listHead (stringSplit digits ")")) digits)) -1))))
+
+fn leakLive stats: String -> Int64
+  (- (+ (leakField stats "fresh") (leakField stats "reused")) (leakField stats "freed"))
+
+fn leakStatsLine stderr: String -> String
+  (optionOr (listLast (filter (fn [(l String)] -> Bool (stringContains? l "(:rcStats ")) (stringLines stderr))) "")
+
+fn leakRow path: String argv: (List String) marked: Bool stats: String -> String
+  (str "(:leak :suite \"" (esc path) "\" :args \"" (esc (stringJoin argv " ")) "\" :live " (stringFromInt64 (leakLive stats))
+       " :fresh " (stringFromInt64 (leakField stats "fresh")) " :freed " (stringFromInt64 (leakField stats "freed"))
+       " :reused " (stringFromInt64 (leakField stats "reused")) " :pinned " (stringFromInt64 (leakField stats "pinned"))
+       " :stuck " (stringFromInt64 (leakField stats "stuck")) " :leak0 " (if marked "true" "false") ")")
+
+(schema LeakRun
+  (:f exit Int64)
+  (:f stats String)
+  (:f err String))
+
+; (:m :ref GCR-LEAK-GATE :do "ASL_NATIVE_KEEP_LL keeps the ephemeral binary on disk (it otherwise removes itself first thing in main), so one build can run at n and at 2n")
+fn ! leakExec! bin: String argv: (List String) -> LeakRun
+  (let [(prelude (str "ASL_PRELUDE=" (absPath "asl/host/out/prelude.asl")))
+        (out (fromFr (fr/runGuarded (listAppend (fr/niceWords) (cons bin argv)) "." (withEnvOverrides! (list "ASL_RC_STATS=1" "ASL_NATIVE_KEEP_LL=1" "ASL_ASSERT_REPORT=1" prelude)) (fr/limits (defaultWallS) 64))))
+        (stats (leakStatsLine out.stderr))]
+    (LeakRun :exit (if (stringEmpty? stats) 3 out.exitCode) :stats stats :err out.stderr))
+
+fn leakDoubled argv: (List String) -> (Option (List String))
+  (match (listHead argv)
+    ((some a) (match (stringToInt64 a) ((some v) (some (cons (stringFromInt64 (* v 2)) (optionOr (listTail argv) (list))))) ((none) (none))))
+    ((none) (none)))
+
+fn ! leakVerdict! path: String bin: String argv: (List String) marked: Bool -> Int64
+  (let [(first (leakExec! bin argv))
+        (doubled (if marked (leakDoubled argv) (none)))
+        (second (match doubled ((some a) (some (leakExec! bin a))) ((none) (none))))
+        (_ (println (leakRow path argv marked first.stats)))
+        (_ (match second ((some r) (println (leakRow path (optionOr doubled (list)) marked r.stats))) ((none) ())))
+        (bad (if (!= first.exit 0) (some first) (match second ((some r) (if (!= r.exit 0) (some r) (none))) ((none) (none)))))]
+    (cond
+      ((some? bad) (do (eprintln (str "nativeTest leak: " path " exited non-zero or printed no (:rcStats ...) report: " (match bad ((some r) (firstLines r.err 3)) ((none) "")))) 1))
+      ((and marked (not (some? second))) (do (eprintln (str "nativeTest leak: " path " is marked (:leak0): give a numeric first argument so live can be compared at n and 2n")) 2))
+      (else (match second
+              ((some r) (if (> (leakLive r.stats) (leakLive first.stats)) 1 0))
+              ((none) 0)))))
+
+fn ! leakRun! path: String argv: (List String) fpOpt: (Option String) -> Int64
+  (match (fileReadString path)
+    ((err e) (do (eprintln (str "nativeTest leak: cannot read " path ": " e)) 2))
+    ((ok src)
+     (let [(cDir (cacheDir!))
+           (fp (fingerprintOr fpOpt))
+           (mode (if (listContains? (exportsOf src) "main") "run" "test"))
+           (slot (ephemeralSlotIn! cDir))
+           (key (slotKey (str "leak:" mode ":" (importPathOf path) ":" slot) (fileDigest path)))]
+       (match (dirCreate slot)
+         ((err e) (do (eprintln (str "nativeTest leak: cannot create " slot ": " e)) 2))
+         ((ok _)
+          (let [(built (dropWrapperIn cDir key (compileWhole! cDir path src slot key mode "notraceStats" "" (mapEmpty))))]
+            (match built.binary
+              ((none) (do (pathRemove slot) (eprintln (str "nativeTest leak: " path " does not build: " built.reason)) 2))
+              ((some bin) (let [(code (leakVerdict! path bin argv (stringContains? src "(:leak0)")))]
+                            (do (pathRemove slot) code))))))))))
+
 fn ! dispatch! args: (List String) fpOpt: (Option String) -> (Result Int64 String)
   (match (listHead args)
     ((some cmd)
@@ -3157,6 +3228,10 @@ fn ! dispatch! args: (List String) fpOpt: (Option String) -> (Result Int64 Strin
         (match (listGet args 1)
           ((none) (do (eprintln "usage: nativeTest prepare FILE") (ok 2)))
           ((some path) (ok (prepareCommand! path (fingerprintOr fpOpt))))))
+       ((= cmd "leak")
+        (match (listGet args 1)
+          ((none) (do (eprintln "usage: nativeTest leak FILE [ARGS...]") (ok 2)))
+          ((some path) (ok (leakRun! path (listDrop args 2) fpOpt)))))
        ((= cmd "eval")
         (let [(expr (stringJoin (optionOr (listSlice args 1 (listLength args)) (list)) " "))]
           (if (stringEmpty? expr) (do (eprintln "usage: nativeTest eval EXPR") (ok 2)) (ok (evalExpression! expr (fingerprintOr fpOpt))))))
