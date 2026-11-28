@@ -6,6 +6,7 @@
  :modules [
    "aslPack/dist"
    "aslPack/ffiLinker"
+   "aslPack/foreignDeps"
    "aslPack/installer"
    "aslPack/intermediatePolicy"
    "aslPack/pack"
@@ -21,4 +22,4 @@
    "aslPack/targets/previewServer"
    "aslPack/targets/swift"
  ]
- :dependencies ["asl-transpile" "asl-proc" "asl-parser"])
+ :dependencies ["asl-transpile" "asl-proc" "asl-parser" "asl-foreign" "asl-json"])
