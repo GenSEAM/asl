@@ -29,6 +29,7 @@ fn helpText -> String
        "  coupling [opts]     Alias to 'intel coupling' (short-range cohesion, inter-package DAG, fictions)\n"
        "  audit <subcmd>      Run workspace audit (gates, consistency, coupling, foreign, steps, naming, closure)\n"
        "  engine [cmd]        Resident ASL engine runtime, supervisor, and process management (start, stop, status, ping)\n"
+       "  run-bounded --wall S [--detach] [--log F] -- CMD  Run CMD in its own process group, kill the whole tree at S seconds or past 64 descendants, print one (:bounded :exit :verdict :wallMs) line and exit with the child code (124 timeout, 125 runaway); --detach survives the caller\n"
        "  version             Display toolchain version\n"
        "  human [cmd ...]     Same as asl cmd; asl human help [cmd] prints this guide or the command usage\n"
        "  help                Display the agent brief\n"
@@ -196,6 +197,14 @@ fn ! engine! ctx: sys/Context args: (List String) -> Int64
     (if (sys/isFile? entry)
       (sys/execv! (cons selfBin (cons "run" (cons entry args))) (list (str "ASL_ENGINE_ENTRY=" entry)))
       (do (sys/sayErr! "Error: the asl-engine package entry was not found") 1)))
+
+; (:m :ref BOUNDED-RUN-CLI :do "asl run-bounded forwards to the asl/tools/fleet/boundedRun.asl entry, which calls fleet/run.asl, so a bounded child starts only through that module")
+fn ! runBounded! ctx: sys/Context args: (List String) -> Int64
+  (let [(entry (str ctx.root "/asl/tools/fleet/boundedRun.asl"))
+        (selfBin (str ctx.root "/bin/asl"))]
+    (if (sys/isFile? entry)
+      (sys/execv! (cons selfBin (cons "run" (cons entry args))) (list))
+      (do (sys/sayErr! "Error: asl/tools/fleet/boundedRun.asl was not found") 1)))
 
 fn ! mesh! ctx: sys/Context args: (List String) -> Int64
   (let [(entry (str ctx.root "/asl/tools/mesh/cmd.asl"))
@@ -659,6 +668,7 @@ fn ! dispatch! ctx: sys/Context cmd: String args: (List String) -> Int64
     ((= cmd "audit") (audit! ctx args))
     ((= cmd "pack") (pack/packCommand! ctx args))
     ((= cmd "engine") (engine! ctx args))
+    ((= cmd "run-bounded") (runBounded! ctx args))
     ((= cmd "note") (note! ctx args))
     ((= cmd "test") (test! ctx args))
     ((or (stringStartsWith? cmd "(") (stringStartsWith? cmd ":")) (forms! ctx (cons cmd args)))

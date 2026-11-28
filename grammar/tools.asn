@@ -283,6 +283,22 @@
       :related (read query)
       :doc "Count files and directories under :path inside the workspace and list the files down to :depth, at most 200 of them (:more counts the rest).")
 
+    (:op :run-bounded
+      :scope toolchain
+      :form "(:run-bounded :wall <int> :argv (\"cmd\" \"arg\" ...) [:detach <bool>] [:log <str>])"
+      :params (
+        (:wall :type int :req true :note "wall seconds; the whole process tree is killed at the deadline")
+        (:argv :type str :req true :note "the command as a list of double-quoted words, without a shell; words hold no double quote")
+        (:detach :type bool :default false :note "return at once; the run lives in its own session and still dies at its deadline")
+        (:log :type str :default "" :note "file for the command output and, with :detach, the verdict line")
+      )
+      :accepts (wall)
+      :examples (
+        "(:run-bounded :wall 30 :argv (\"sleep\" \"100\"))"
+      )
+      :errors (ERR_MISSING_ARG ERR_EXEC_FAILED)
+      :doc "Run a command in its own process group through the fleet runner (asl run-bounded): the tree is killed at the wall, exit 124 on timeout and 125 past the descendant cap, and the receipt carries the (:bounded :exit :verdict :wallMs) line.")
+
     (:op :observe
       :scope toolchain
       :form "(:observe :dim <tokenCost|memory|session|callers|status|coverage> [:scope p] [:limit n] [:symbol s] [:module m] [:path p] [:spec p] [:id r])"

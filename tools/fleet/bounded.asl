@@ -1,5 +1,5 @@
 (module asl/tools/fleet/bounded
-  :x [main parseArgs Parsed receiptLine minSecs]
+  :x [main parseArgs Parsed receiptLine minSecs sentinel! launchMs!]
   :i [(asl-tools/fleet/run :a fr)])
 
 ; (:m :ref WATCHDOG-GROUP-KILL :do "the one-line bounded runner for briefs and reruns: bin/asl run asl/tools/fleet/bounded.asl SECS [--max-desc N] [--receipt FILE] -- CMD ARGV...; the command runs as one fleet/run.asl child, and at SECS its whole process tree and groups are killed (a timeout verdict note is printed, exit 124); otherwise its output is printed whole and its exit code is returned; a perl alarm or a bare timeout kills only the direct child and leaves bin/asl descendants running")

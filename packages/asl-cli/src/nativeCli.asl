@@ -20,7 +20,7 @@ fn verbKind args: (List String) -> String
       ((or (stringStartsWith? verb "(")
            (or (stringStartsWith? verb ":")
                (listContains? (list "rpc" "intel" "coupling" "graph" "complexity" "vitality" "full" "stubs" "trace"
-                                     "crawler" "crawl" "engine" "mesh" "train" "timeout" "version" "-v" "--version"
+                                     "crawler" "crawl" "engine" "mesh" "train" "run-bounded" "timeout" "version" "-v" "--version"
                                      "human" "build" "cache" "audit" "pack" "target" "vcs" "help" "-h" "--help"
                                      "note" "doc" "heal" "lens" "consilium" "browser" "web" "search" "research"
                                      "gateway" "relay" "rla" "mem" "tool" "lint" "perf" "gate" "profile" "-" "-f") verb)))

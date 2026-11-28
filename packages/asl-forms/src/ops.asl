@@ -286,6 +286,26 @@ fn packStep! root: String id: Int64 kw: (Map String String) args: (List String) 
         (let [(tOut (if (not (stringEmpty? target)) target "all"))]
           (done (str (stepHead id "pack") " :status \"ok\" :target \"" (k/escapeAsnVal tOut) "\" :exitCode 0)"))))))
 
+fn quotedItems raw: String -> (List String)
+  (map pairSecond (filter (fn [(ip (Pair Int64 String))] -> Bool (= (mod (pairFirst ip) 2) 1)) (enumerate (stringSplit raw "\""))))
+
+; (:m :ref BOUNDED-RUN-CLI :do "(:run-bounded :wall S :argv (\"cmd\" ...)) is a dispatch entry only: it runs asl run-bounded, whose fleet runner owns the process group, the tree kill and the verdict line, and returns that line with the child exit code")
+fn runBoundedStep! root: String id: Int64 kw: (Map String String) args: (List String) -> StepOutcome
+  (let [(ctx (d/contextFromEnv! root (resultOr (realPath ".") ".")))
+        (wall (k/kwOr kw "wall" (optionOr (listHead args) "")))
+        (argv (quotedItems (k/kwOr kw "argv" "")))
+        (log (k/kwOr kw "log" ""))
+        (a1 (list (k/joinPath ctx.binDir "asl") "run-bounded" "--wall" wall))
+        (a2 (if (boolKw? kw "detach") (listAppend a1 (list "--detach")) a1))
+        (a3 (if (stringEmpty? log) a2 (listAppend a2 (list "--log" log))))
+        (a4 (listAppend a3 (cons "--" argv)))
+        (secs (+ (optionOr (stringToInt64 wall) 0) 60))
+        (sp (if (or (stringEmpty? wall) (listEmpty? argv)) (d/Spawned :code 0 :out "" :errText "" :failure "") (d/spawnRun a4 (some ctx.rootDir) (mapEmpty) secs)))]
+    (cond
+      ((or (stringEmpty? wall) (listEmpty? argv)) (rejected id "run-bounded" "ERR_MISSING_ARG" " :message \"needs :wall S and :argv (\\\"cmd\\\" ...)\""))
+      ((not (stringEmpty? sp.failure)) (rejected id "run-bounded" "ERR_EXEC_FAILED" (msgTail sp.failure)))
+      (else (done (str (stepHead id "run-bounded") " :status \"ok\" :exitCode " (stringFromInt64 sp.code) " :bounded " (if (stringEmpty? (d/pyStrip sp.out)) "none" (d/pyStrip sp.out)) ")")))))
+
 fn targetSource! root: String kw: (Map String String) args: (List String) -> (Result (Pair String String) String)
   (let [(raw (k/kwOr kw "file" (k/kwOr kw "path" (optionOr (listGet args 1) ""))))
         (target (if (stringEmpty? raw) (pair "" "Missing :file") (k/resolveEditTarget! root raw)))]
@@ -522,6 +542,7 @@ fn runStepHeld! root: String id: Int64 op: String kw: (Map String String) args: 
     ((= op "job") (jobStep id kw args))
     ((= op "consult") (consultStep id kw args))
     ((= op "pack") (packStep! root id kw args))
+    ((= op "run-bounded") (runBoundedStep! root id kw args))
     ((and (or (= op "target") (= op "codegen")) (targetWired? kw args)) (targetRun! root id kw args held))
     ((or (= op "target") (= op "codegen")) (targetStep id kw args))
     ((= op "browserSession") (browserSessionStep! id kw args))
