@@ -1,5 +1,5 @@
 (module asl-cli/build
-  :x [buildCommand!]
+  :x [buildCommand! exeStampCheck irDigest! stampPath]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-proc/src/jobPool :a jp) (asl/packages/asl-cli/src/asl1Cache :a cache) (asl/packages/asl-cli/src/verify :a verify) (asl/packages/asl-cli/src/nativeBuild :a nb) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/rcConfig :a rcc) (asl-parser/reader :a rd) (asl-parser/ast :a a) (asl-checker/resolve :a r) (asl-checker/foreign :a fsig)])
 
 fn usage -> String
@@ -43,6 +43,25 @@ fn ! drop! path: String -> Bool
   (if (not (fileExists? path))
     true
     (match (pathRemove path) ((ok _) true) ((err e) (do (sys/sayErr! (str "asl build: cannot remove " path ": " e)) false))))
+
+fn stampPath out: String -> String
+  (str out ".stamp")
+
+; (:m :ref STALE-EXE-SILENT :do "a link killed at its deadline (300 s on a 128 MB IR) left the previous exe at the output and a runner ran it silently; the output and its stamp are removed before any compile, the stamp (IR digest) is written after the atomic rename, and exeStampCheck fails naming both digests when a run would use an exe whose stamp is absent or differs")
+fn ! dropStale! out: String -> Bool
+  (let [(a (drop! out)) (b (drop! (stampPath out)))] (and a b))
+
+fn ! irDigest! ll: String -> (Result String String)
+  (match (fileReadBytes ll)
+    ((err e) (err (str "cannot read " ll ": " e)))
+    ((ok bytes) (ok (bytesSha256 bytes))))
+
+fn ! exeStampCheck out: String expected: String -> (Result String String)
+  (cond
+    ((not (sys/isFile? out)) (err (str "ERR_STALE_EXE: no executable at " out)))
+    ((not (sys/isFile? (stampPath out))) (err (str "ERR_STALE_EXE: " out " has no build stamp; expected digest " expected)))
+    (else (let [(got (stringTrim (resultOr (fileReadString (stampPath out)) "")))]
+            (if (= got expected) (ok out) (err (str "ERR_STALE_EXE: " out " was built from digest " got " but the source digests to " expected))))))
 
 fn defaultOut target: String -> String
   (if (stringEndsWith? target ".asl") (optionOr (stringSlice target 0 (- (stringLength target) 4)) target) (str target ".out"))
@@ -216,8 +235,9 @@ fn ! link! ctx: sys/Context clang: String lib: String target: String out: String
       ((or (!= compiled 0) (not (sys/isFile? ll)))
         (do (drop! ll) (drop! tmp) (if (!= compiled 0) compiled 1)))
       (else
-        (let [(outDir (let [(d (sys/parentOf out))] (if (stringEmpty? d) (if (stringStartsWith? out "/") "/" ".") d)))]
-          (match (dirCreate outDir)
+        (let [(outDir (let [(d (sys/parentOf out))] (if (stringEmpty? d) (if (stringStartsWith? out "/") "/" ".") d)))
+              (digest (irDigest! ll))]
+          (match (if (err? digest) (err (str "ERR_BUILD: " (match digest ((err e) e) ((ok _) "")))) (dirCreate outDir))
             ((err _) (do (drop! ll) (drop! tmp) (fail (str "ERR_BUILD: cannot create " outDir) 1)))
             ((ok _)
               (match (effectiveLibAndFlags! ctx clang lib mode (pairSecond shape))
@@ -239,7 +259,10 @@ fn ! link! ctx: sys/Context clang: String lib: String target: String out: String
                           (else
                             (match (pathRename part out)
                               ((err _) (do (drop! part) (fail (str "ERR_BUILD: cannot write " out) 1)))
-                              ((ok _) (do (if (and (= (pairFirst linked) 1) (= (optionOr (listHead flags) "") "-O2")) true (sys/sayErr! (str "(:build :link (:parts " (stringFromInt64 (pairFirst linked)) " :opt \"" (optionOr (listHead flags) "") "\" :ms " (stringFromInt64 ms)
+                              ((ok _) (do (match (fileWrite (stampPath out) (resultOr digest ""))
+                                            ((err e) (do (drop! out) (fail (str "ERR_BUILD: cannot write the stamp of " out ": " e) 1)))
+                                            ((ok _) 0))
+                                          (if (and (= (pairFirst linked) 1) (= (optionOr (listHead flags) "") "-O2")) true (sys/sayErr! (str "(:build :link (:parts " (stringFromInt64 (pairFirst linked)) " :opt \"" (optionOr (listHead flags) "") "\" :ms " (stringFromInt64 ms)
                                                              (if (stringEmpty? (pairSecond linked)) "" (str " :whole \"" (stringReplace (pairSecond linked) "\"" "'") "\"")) "))")))
                                           (sys/say! (str "built " out)) 0))))))))))))))))
 
@@ -249,6 +272,7 @@ fn ! buildFile! ctx: sys/Context clang: String lib: String target: String o: Opt
         (links (linksFor! ctx.root target))
         (checked (if (ok? links) (verify/nativeCheckPaths! (list target)) 1))]
     (cond
+      ((not (dropStale! out)) (fail (str "ERR_BUILD: cannot remove the previous " out) 1))
       ((err? links) (fail (str "ERR_BUILD: " (match links ((err e) e) ((ok _) ""))) 1))
       ((!= checked 0) checked)
       (else
