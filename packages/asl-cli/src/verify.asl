@@ -1,5 +1,5 @@
 (module asl-cli/verify
-  :x [checkFiles! checkRoots nativeCheckPaths! nativeCheckStaged! checkStaged! Staged normalisePaths formatDiag formatDiags formatDiagsHinted! diagHints! indentFields! balanceReceipt!]
+  :x [checkFiles! checkRoots nativeCheckPaths! nativeCheckStaged! checkStaged! Staged normalisePaths formatDiag formatDiags formatDiagsHinted! diagHints! indentFields! balanceReceipt! checkBatch!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-gates/src/dyck :a dyck) (asl-forms/indent :a ind) (asl-checker/checkCached :a cc) (asl-checker/types :a ty) (asl-checker/hints :a hn)])
 
 fn checkRoots -> (List String)
@@ -162,3 +162,41 @@ fn ! checkFiles! ctx: sys/Context given: (List String) -> Int64
         (otherArgs (filter (fn [(a String)] -> Bool (not (stringEndsWith? a ".asl"))) args))
         (otherRc (checkOther! otherArgs))]
     (if (listEmpty? aslArgs) otherRc (checkAsl! aslArgs otherRc)))
+
+; (:m :ref CHECK-BATCH :do "asl check --files LISTFILE [paths...] checks every file in one process with one shared checker cache and prints one (:checkRow :path :status :errors :diags) per file then one (:checkBatch) summary; an unreadable file is a failing row, never skipped, so the exit is nonzero when any row failed")
+fn ! batchQuote s: String -> String
+  (str "\"" (dyck/esc s) "\"")
+
+fn ! batchRow! path: String status: String errors: Int64 diags: (List String) -> String
+  (str "(:checkRow :path " (batchQuote path) " :status " status " :errors " (stringFromInt64 errors)
+       (if (listEmpty? diags) "" (str " :diags (" (stringJoin (map batchQuote diags) " ") ")")) ")")
+
+fn ! batchOne! path: String cache: cc/Cache -> (Pair (Pair Int64 String) cc/Cache)
+  (let [(bal (dyck/reportFile! path (fn [(p String)] -> String "")))]
+    (cond
+      ((!= (pairFirst bal) 0) (pair (pair 1 (batchRow! path ":failed" 1 (list (pairSecond bal)))) cache))
+      ((not (stringEndsWith? path ".asl")) (pair (pair 0 (batchRow! path ":ok" 0 (list))) cache))
+      (else
+        (let [(r (cc/checkFileCached! path (checkRoots) cache))]
+          (match (pairFirst r)
+            ((err _) (pair (pair 1 (batchRow! path ":failed" 1 (list (str path ":0:0: ERR_IO cannot open file")))) (pairSecond r)))
+            ((ok v) (if (listEmpty? v.diags)
+                      (pair (pair 0 (batchRow! path ":ok" 0 (list))) (pairSecond r))
+                      (pair (pair 1 (batchRow! path ":failed" (listLength v.diags) (map formatDiag v.diags))) (pairSecond r)))))))))
+
+fn ! batchStep! paths: (List String) cache: cc/Cache failed: Int64 total: Int64 -> Int64
+  (match (listHead paths)
+    ((none) (do (sys/say! (str "(:checkBatch :files " (stringFromInt64 total) " :failed " (stringFromInt64 failed) " :status " (if (= failed 0) ":passed" ":failed") ")"))
+                (if (= failed 0) 0 1)))
+    ((some p)
+      (let [(r (batchOne! p cache))
+            (one (pairFirst r))]
+        (do (sys/say! (pairSecond one))
+            (batchStep! (optionOr (listTail paths) (list)) (pairSecond r) (+ failed (pairFirst one)) (+ total 1))))))
+
+fn ! checkBatch! listFile: String extra: (List String) -> Int64
+  (match (fileReadString listFile)
+    ((err _) (do (sys/say! (str "(:checkBatch :status :failed :error ERR_NO_FILE :path " (batchQuote listFile) ")")) 2))
+    ((ok text)
+      (let [(listed (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (map stringTrim (stringLines text))))]
+        (batchStep! (expandDirs! (listAppend listed extra)) (cc/stampedCache!) 0 0))))

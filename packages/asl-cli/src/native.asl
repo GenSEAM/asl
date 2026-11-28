@@ -845,8 +845,25 @@ fn ! bareSweepRefused! verb: String -> Int64
 fn ! allWithPaths! verb: String -> Int64
   (do (sys/say! (str "(:" verb " :status :failed :error ERR_USAGE :message \"asl " verb " --all takes no paths\")")) 2)
 
+; (:m :ref CHECK-BATCH :do "--files LISTFILE names the file holding one path per line; the remaining paths join it, all checked in this one process")
+fn filesFlagValue args: (List String) -> (Option String)
+  (match (listHead args)
+    ((none) (none))
+    ((some a) (if (= a "--files") (listHead (optionOr (listTail args) (list))) (filesFlagValue (optionOr (listTail args) (list))))))
+
+fn filesFlagRest args: (List String) acc: (List String) -> (List String)
+  (match (listHead args)
+    ((none) acc)
+    ((some a) (if (= a "--files")
+                (filesFlagRest (optionOr (listTail (optionOr (listTail args) (list))) (list)) acc)
+                (filesFlagRest (optionOr (listTail args) (list)) (listAppend acc (list a))))))
+
 fn ! check! ctx: sys/Context args: (List String) -> Int64
   (cond
+    ((listContains? args "--files")
+      (match (filesFlagValue args)
+        ((none) (do (sys/say! "(:checkBatch :status :failed :error ERR_USAGE :message \"asl check --files takes a list file\")") 2))
+        ((some lf) (verify/checkBatch! lf (filesFlagRest args (list))))))
     ((listEmpty? args) (bareSweepRefused! "check"))
     ((and (listContains? args "--all") (> (listLength args) 1)) (allWithPaths! "check"))
     ((= args (list "--all")) (match (sw/nativeCheckSweep!) ((ok code) code) ((err e) (do (sys/sayErr! e) 1))))
