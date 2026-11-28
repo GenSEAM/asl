@@ -105,13 +105,13 @@ native_refresh() {
   NATIVE_LOCKED=""
 }
 
-# (:m :ref AGENTEFF-03 :do "a read-class argv never waits for a rebuild: when the head is suspect it is served by the pinned CLI with one stderr line (:cli :pinned KEY :why ... :fresh false) while one detached, niced bin/asl --fresh version rebuilds under the build lock (single flight by CACHE/bgROOT holding the pid, a dead holder is replaced, a failed rebuild is not retried until a source moves again); the CLI's own stale gate (asl-cli/nativeCli readOnly?) is the fine check. check, test, run, audit, every other verb and --fresh wait as before")
-native_read_only() { local a t h re='^[[:space:]]*(\(:(read|query|observe|tree|tools|help|intel :op outline|intel :outline|mem :op (list|get|query))([[:space:]][^()]*)?\)[[:space:]]*)+$'
+# (:m :ref AGENTEFF-03 :do "a read-class or forms-plane (edit write diff flush discard) argv never waits for a rebuild: when the head is suspect it is served by the pinned CLI with one stderr line (:cli :pinned KEY :why ... :fresh false) while one detached, niced bin/asl --fresh version rebuilds under the build lock (single flight by CACHE/bgROOT holding the pid, a dead holder is replaced, a failed rebuild is not retried until a source moves again); the CLI's own stale gate (asl-cli/nativeCli readOnly?) is the fine check. check, test, run, audit, every other verb and --fresh wait as before")
+native_read_only() { local a t h re='^[[:space:]]*(\(:(read|query|observe|tree|tools|help|edit|write|diff|flush|discard|intel :op outline|intel :outline|mem :op (list|get|query))([[:space:]][^()]*)?\)[[:space:]]*)+$'
   case "${1-}" in help|-h|--help|version|-v|--version) [ $# -eq 1 ]; return ;; intel) [ "${2-}" = outline ] || return 1; shift 2; for a; do case "$a" in ""|"("*|:*|-*|*\"*) return 1 ;; esac; done; return 0 ;; "") return 1 ;; esac
   for a; do [[ $a =~ $re ]] || return 1; t=$a
     for h in "(:intel :op outline" "(:mem :op list" "(:mem :op get" "(:mem :op query" "(:help :op" "(:tools :op"; do t=${t//"$h"/}; done
     case "$t" in *:op*) return 1 ;; esac
-    while [[ $t =~ :([A-Za-z0-9_-]+) ]]; do case " read query observe tree tools help intel outline mem file symbol anchor limit start end text in dim scope module path spec id depth topic builtin dir target " in *" ${BASH_REMATCH[1]} "*) ;; *) return 1 ;; esac; t=${t#*"${BASH_REMATCH[0]}"}; done
+    while [[ $t =~ :([A-Za-z0-9_-]+) ]]; do case " read query observe tree tools help edit write diff flush discard old new all autofix force content intel outline mem file symbol anchor limit start end text in dim scope module path spec id depth topic builtin dir target " in *" ${BASH_REMATCH[1]} "*) ;; *) return 1 ;; esac; t=${t#*"${BASH_REMATCH[0]}"}; done
   done; }
 native_knob() { local l; [ -r "$ASL_WRAPPER_ROOT/.asl.config.asn" ] || return 1; while IFS= read -r l || [ -n "$l" ]; do case "$l" in *":$1 true"*) return 0 ;; esac; done < "$ASL_WRAPPER_ROOT/.asl.config.asn"; return 1; }
 native_background() { local f="$NATIVE_CACHE/bg${ASL_WRAPPER_ROOT//\//_}" p s=true i
