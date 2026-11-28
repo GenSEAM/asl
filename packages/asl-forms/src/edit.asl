@@ -450,6 +450,12 @@ fn spliceRaw raw: String lfs: (List Int64) oldLen: Int64 new: String offs: (List
 fn keptTail vs: v/Vfs targets: (List String) -> String
   (if (listAny? (fn [(tp String)] -> Bool (some? (v/stagedContent! vs tp))) targets) (stageKeptTail) "")
 
+; (:m :ref EDIT-STALE-STAGE :do "a flush refusal says the stage is kept only for a code that leaves a stage; ERR_NOT_STAGED says nothing was staged and what to send")
+fn failTail vs: v/Vfs targets: (List String) code: String -> String
+  (if (= code ":ERR_NOT_STAGED")
+    " :hint \"nothing is staged for this path: send (:edit) or (:write) first\""
+    (keptTail vs targets))
+
 fn stageKeptTail -> String
   " :stageKept true :hint \"the staged text is kept and the next edit of this file matches it; (:discard) drops it\""
 
@@ -882,7 +888,7 @@ fn flushStep! vs: v/Vfs held: (List String) id: Int64 kw: (Map String String) ar
               (fails (pairSecond r))]
           (match (listHead fails)
             ((some f)
-              (failStep id "flush" (pairFirst f) (str " :flushedCount " (stringFromInt64 (listLength flushed)) " :failedCount " (stringFromInt64 (listLength fails)) (msgTail (pairSecond f)) (keptTail vs targets))))
+              (failStep id "flush" (pairFirst f) (str " :flushedCount " (stringFromInt64 (listLength flushed)) " :failedCount " (stringFromInt64 (listLength fails)) (msgTail (pairSecond f)) (failTail vs targets (pairFirst f)))))
             ((none)
               (let [(inPlace (map pairFirst (filter pairSecond flushed)))]
                 (okStep id "flush" (str " :flushedCount " (stringFromInt64 (listLength flushed)) " :persisted true :synced false :atomic "

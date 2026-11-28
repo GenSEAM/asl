@@ -48,7 +48,7 @@ fn ! runTests -> Bool
         (assert (= miss.errCount 1) (str "an edit of disk-only text misses the kept stage: " ml))
         (assert (and (stringContains? ml "ERR_NO_MATCH") (stringContains? ml ":searched \"staged\"") (stringContains? ml "staged text")) (str "the miss says it searched the staged text: " ml))
         (assert (= dropped.errCount 0) "discard drops the stage")
-        (assert (and (= nothing.errCount 1) (stringContains? nl "No staged modification") (not (stringContains? nl ":stageKept"))) (str "a flush with nothing staged does not claim a kept stage: " nl))
+        (assert (and (= nothing.errCount 1) (stringContains? nl "No staged modification") (not (stringContains? nl ":stageKept")) (stringContains? nl "nothing is staged for this path: send (:edit)")) (str "a flush with nothing staged does not claim a kept stage: " nl))
         (assert (= again.errCount 0) (str "after the discard the same edit matches the disk text: " al))
         (assert (= cold.errCount 1) "an edit that misses the disk text is still ERR_NO_MATCH")
         (assert (and (stringContains? cl "ERR_NO_MATCH") (not (stringContains? cl ":searched"))) (str "a miss with no stage does not claim a staged search: " cl))
