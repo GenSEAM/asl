@@ -691,10 +691,16 @@ fn readStreakEscalate -> Int64
 
 ; (:m :ref READSTREAK-TUNE :do "the read-streak nudge and stop thresholds are :agentLoop (:readStreakNudge N :readStreakEscalate N) rows of the run root's .asl.config.asn, read like parseDefectEscalate; the literals above are the defaults")
 fn readStreakNudgeIn text: String -> (Option Int64)
-  (configInt text ":readStreakNudge")
+  (streakInRange (configInt text ":readStreakNudge"))
 
 fn readStreakEscalateIn text: String -> (Option Int64)
-  (configInt text ":readStreakEscalate")
+  (streakInRange (configInt text ":readStreakEscalate"))
+
+; (:m :ref READSTREAK-TUNE :do "the schema bounds both rows 1..200; a value outside the range reads as absent so the caller keeps its default, as the workspaceConfig contract says runtime keeps the documented default for a bad value")
+fn streakInRange v: (Option Int64) -> (Option Int64)
+  (match v
+    ((some n) (if (and (>= n 1) (<= n 200)) (some n) none))
+    ((none) none))
 
 fn ! readStreakNudgeFor! root: String -> Int64
   (let [cfg (pathJoin root ".asl.config.asn")]

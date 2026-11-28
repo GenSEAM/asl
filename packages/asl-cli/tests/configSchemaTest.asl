@@ -67,7 +67,9 @@ fn ! testRange -> Bool
         (path (checkOf "(:aslConfig :native (:clang \"\"))"))
         (turns (checkOf "(:aslConfig :agentLoop (:contextKeepTurns many))"))
         (rounds (checkOf "(:aslConfig :agentLoop (:gateVacuousRounds 0))"))
-        (typo (checkOf "(:aslConfig :agentLoop (:contextKeepTurn 3))"))]
+        (typo (checkOf "(:aslConfig :agentLoop (:contextKeepTurn 3))"))
+        (streakHi (checkOf "(:aslConfig :agentLoop (:readStreakEscalate 201))"))
+        (streakEdge (checkOf "(:aslConfig :agentLoop (:readStreakNudge 1 :readStreakEscalate 200))"))]
     (do (assert (= (codesOf hi) (list "outOfRange")) (str "parts 65 is outOfRange: " (stringJoin (codesOf hi) " ")))
         (assert (stringContains? (cs/receipt "f" hi) "1..64") "the message names the range")
         (assert (= (codesOf lo) (list "outOfRange")) "parts 0 is outOfRange")
@@ -86,6 +88,8 @@ fn ! testRange -> Bool
         (assert (= (codesOf turns) (list "badType")) (str ":agentLoop contextKeepTurns many is badType: " (stringJoin (codesOf turns) " ")))
         (assert (= (codesOf rounds) (list "outOfRange")) (str ":agentLoop gateVacuousRounds 0 is outOfRange: " (stringJoin (codesOf rounds) " ")))
         (assert (= (codesOf typo) (list "unknownKey")) (str ":agentLoop is closed: a misspelt key is unknownKey: " (stringJoin (codesOf typo) " ")))
+        (assert (= (codesOf streakHi) (list "outOfRange")) (str ":agentLoop readStreakEscalate 201 is outOfRange: " (stringJoin (codesOf streakHi) " ")))
+        (assert (listEmpty? streakEdge.issues) "the readStreak range ends 1 and 200 are accepted")
         true))
 
 fn ! testShape -> Bool

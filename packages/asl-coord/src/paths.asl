@@ -5,6 +5,8 @@
 fn trimPath path: String -> String
   (cond
     ((stringStartsWith? path "./") (trimPath (optionOr (stringSlice path 2 (stringLength path)) "")))
+    ((stringEndsWith? path "/**")
+      (trimPath (optionOr (stringSlice path 0 (- (stringLength path) 3)) "")))
     ((and (> (stringLength path) 1) (stringEndsWith? path "/"))
       (trimPath (optionOr (stringSlice path 0 (- (stringLength path) 1)) "")))
     (else path))

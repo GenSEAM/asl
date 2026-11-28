@@ -1,5 +1,5 @@
 (module asl/tools/svdImport
-  :x [parseSvd Peripheral Register Field findPeriph regKeys fieldKeysOf]
+  :x [parseSvd Peripheral Register Field findPeriph regKeys fieldKeysOf renderRegisters main]
   :i [])
 
 (schema Peripheral (:f name String) (:f baseAddress Int64) (:f derivedFrom (Option String)) (:f registers (List Register)))
@@ -211,3 +211,33 @@ fn fieldKeysOf regs: (List Register) regName: String -> (List String)
   (match (findReg regs regName)
     ((none) (list))
     ((some r) (map (fn [(f Field)] -> String (str f.name ":" (stringFromInt64 f.bitOffset) ":" (stringFromInt64 f.bitWidth))) r.fields)))
+
+fn toHex v: Int64 -> String
+  (if (< v 16)
+    (optionOr (stringSlice "0123456789abcdef" v (+ v 1)) "0")
+    (str (toHex (/ v 16)) (optionOr (stringSlice "0123456789abcdef" (mod v 16) (+ (mod v 16) 1)) "0")))
+
+fn instName s: String -> String
+  (let [(lower (stringLower s))
+        (n (stringLength s))
+        (lastCh (optionOr (stringSlice s (- n 1) n) ""))]
+    (if (stringContains? "ABCDEFGHIJKLMNOPQRSTUVWXYZ" lastCh)
+      (str (optionOr (stringSlice lower 0 (- n 1)) "") (stringUpper lastCh))
+      lower))
+
+fn fieldRow f: Field -> String
+  (str "(:f " (stringLower f.name) " " (stringFromInt64 f.bitOffset) " " (stringFromInt64 f.bitWidth) ")")
+
+fn registerRow p: Peripheral r: Register -> String
+  (str "(:register :peripheral " (instName p.name) " :name " (stringLower r.name) " :address 0x" (toHex (+ p.baseAddress r.addressOffset)) " :size " (stringFromInt64 r.size) " :fields (" (stringJoin (map fieldRow r.fields) " ") "))\n")
+
+fn renderRegisters ps: (List Peripheral) -> String
+  (fold (fn [(acc String) (p Peripheral)] -> String
+          (str acc (stringJoin (map (fn [(r Register)] -> String (registerRow p r)) (listSortBy (fn [(r Register)] -> Int64 r.addressOffset) p.registers)) "")))
+        ""
+        (listSortBy (fn [(p Peripheral)] -> Int64 p.baseAddress) ps))
+
+fn ! main args: (List String) -> (Result Int64 String)
+  (match (parseSvd (resultOr (fileReadString "asl/tools/tests/fixtures/stm32f4Gpio.svd") ""))
+    ((ok ps) (do (print (renderRegisters ps)) (ok 0)))
+    ((err e) (do (eprintln e) (ok 1))))

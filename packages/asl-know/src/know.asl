@@ -1,5 +1,5 @@
 (module asl-know/know
-  :x [generatedIndex? genReceipt genLineOf genLine! dropStaleIndexes! rendered! cardsDir staleFiles! staleDetail! ratchetRows! ratchetDiff writeCards! know! main]
+  :x [generatedIndex? genReceipt genLineOf genLine! dropStaleIndexes! rendered! cardsDir staleFiles! staleDetail! ratchetRows! ratchetDiff shrinkRatchet! writeCards! know! main]
   :i [(asl-know/render :a r) (asl-know/query :a qy)])
 
 ; (:m :tags (know) :note "asl know: gen writes asl-know/cards from source, check fails on any byte drift, q answers an intent query from the written cards")
@@ -112,10 +112,12 @@ fn ! shrinkRatchet! root: String -> (Result Int64 String)
   (let [(listed (ratchetRows! root))
         (computed (fold (fn [(m (Map String Bool)) (x String)] -> (Map String Bool) (mapSet m x true)) (mapEmpty) (r/missingOf (r/allCards! root))))
         (kept (filter (fn [(x String)] -> Bool (mapHas? computed x)) listed))]
-    (if (= (listLength kept) (listLength listed)) (ok 0)
-      (match (fileWrite (str root "/asl/packages/asl-know/missing.asn") (ratchetText kept))
-        ((err e) (err e))
-        ((ok _) (ok (- (listLength listed) (listLength kept)))))))
+    (if (and (listEmpty? (mapKeys computed)) (not (listEmpty? listed)))
+      (err "refusing to shrink: the cards compute no missing rows while missing.asn lists rows; the packages likely failed to scan")
+      (if (= (listLength kept) (listLength listed)) (ok 0)
+        (match (fileWrite (str root "/asl/packages/asl-know/missing.asn") (ratchetText kept))
+          ((err e) (err e))
+          ((ok _) (ok (- (listLength listed) (listLength kept))))))))
 
 fn ! know! root: String query: String budget: Int64 -> String
   (qy/answer (qy/loadEntries! (cardsDir root)) query budget)
