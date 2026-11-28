@@ -6,7 +6,7 @@ fn scratchDir! tag: String -> String
 fn formsRun! root: String payload: String -> fr/Done
   (let [(repo (resultOr (realPath ".") ""))
         (host (fd/formsBin! repo))
-        (env (list (str "PATH=" (optionOr (envGet "PATH") "")) (str "HOME=" root) (str "ASL_VFS_DIR=" (k/joinPath root ".asl/vfs"))))]
+        (env (listAppend (list (str "PATH=" (optionOr (envGet "PATH") "")) (str "HOME=" root) (str "ASL_VFS_DIR=" (k/joinPath root ".asl/vfs"))) (fr/cacheEnv!)))]
     (fr/runOneLimited (fr/job (list host "--root" root payload) repo env) (fr/limits 60 16)))
 
 fn diskText root: String file: String -> String
