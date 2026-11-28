@@ -6,5 +6,6 @@
  :aslFirst true
  :modules ["asl-target-c"
            "asl-target-c/types"
-           "asl-target-c/emit"]
- :dependencies ["asl-ir"])
+           "asl-target-c/emit"
+           "asl-target-c/rcRuntime"]
+ :dependencies ["asl-ir" "asl-target-llvm"])

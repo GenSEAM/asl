@@ -1,4 +1,4 @@
-(module asl-target-c/emit :x [emitC11Module emitC11Block emitC11Stmt emitC11Expr emitC11StandaloneCase emitC11Source emitC11SourceWith c11SMainWrapper] :i [(asl-ir/types :a irTy) (asl-ir/verify :a vfy) (asl-ir/lower :a low) (asl-ir/link :a lk) (asl-target-c/types :a cTy)])
+(module asl-target-c/emit :x [emitC11Module emitC11Block emitC11Stmt emitC11Expr emitC11StandaloneCase emitC11Source emitC11SourceWith c11SMainWrapper] :i [(asl-ir/types :a irTy) (asl-ir/verify :a vfy) (asl-ir/lower :a low) (asl-ir/link :a lk) (asl-target-c/types :a cTy) (asl-target-c/rcRuntime :a rcRt) (asl-target-llvm/rc :a rc)])
 
 fn c11Preamble -> Str
   (str "#include <stdint.h>\n" "#include <stdbool.h>\n" "#include <stdio.h>\n" "#include <stdlib.h>\n" "#include <string.h>\n\n" "typedef struct { bool is_some; int64_t value; } asl_opt_i64_t;\n" "typedef struct { bool is_some; } asl_opt_unit_t;\n\n" "static inline int64_t asl_floor_div(int64_t a, int64_t b) {\n" "    if (a == INT64_MIN && b == -1) { return INT64_MIN; }\n" "    int64_t q = a / b;\n" "    int64_t r = a % b;\n" "    if ((r != 0) && ((r < 0) ^ (b < 0))) {\n" "        q -= 1;\n" "    }\n" "    return q;\n" "}\n\n" "static inline int64_t asl_floor_mod(int64_t a, int64_t b) {\n" "    if (b == -1) { return 0; }\n" "    int64_t r = a % b;\n" "    if ((r != 0) && ((r < 0) ^ (b < 0))) {\n" "        r += b;\n" "    }\n" "    return r;\n" "}\n\n" "static inline const char* asl_str_from_f64(double v) {\n" "    char* buf = (char*)malloc(32);\n" "    snprintf(buf, 32, \"%.16g\", v);\n" "    return buf;\n" "}\n\n" "static inline const char* asl_str_from_i64(int64_t v) {\n" "    char* buf = (char*)malloc(32);\n" "    snprintf(buf, 32, \"%lld\", (long long)v);\n" "    return buf;\n" "}\n\n" "static inline void asl_release(void* ptr) {\n" "    if (ptr) { free(ptr); }\n" "}\n\n")
@@ -314,7 +314,7 @@ fn c11SInitCall m: irTy/SsaModule -> Str
   (if (listEmpty? m.globals) "" (str "  " (c11SInit m.name) "();\n"))
 
 fn c11SMainWrapper m: irTy/SsaModule f: irTy/SsaFunction -> Str
-  (let [(usesArgs (c11STakesArgs? f))
+  (let [(down "  asl_rc_shutdown();\n") (usesArgs (c11STakesArgs? f))
         (header (if usesArgs "int main(int argc, char** argv) {\n" "int main(void) {\n"))
         (init (str "  asl_rt_init();\n" (c11SInitCall m)))
         (argsLine (if usesArgs "  AslVal args = asl_rt_args(argc, argv);\n" ""))
@@ -322,43 +322,11 @@ fn c11SMainWrapper m: irTy/SsaModule f: irTy/SsaFunction -> Str
     (match f.retTy
       ((irTy/tyVal) (str header init argsLine "  AslVal result = " callExpr ";\n  return asl_rt_exit_code(result);\n}\n"))
       ((irTy/tyRec _) (str header init argsLine "  AslVal result = " callExpr ";\n  return asl_rt_exit_code(result);\n}\n"))
-      ((irTy/tyI64) (str header init argsLine "  int64_t result = " callExpr ";\n  return (int)result;\n}\n"))
-      ((irTy/tyI1)  (str header init argsLine "  bool result = " callExpr ";\n  return result ? 1 : 0;\n}\n"))
-      ((irTy/tyF64) (str header init argsLine "  double result = " callExpr ";\n  return (int)result;\n}\n"))
-      ((irTy/tyI32) (str header init argsLine "  int32_t result = " callExpr ";\n  return (int)result;\n}\n"))
-      ((irTy/tyPtr) (str header init argsLine "  void* result = " callExpr ";\n  return result != NULL ? 0 : 1;\n}\n"))))
-
-fn c11SRuntimePreamble -> Str
-  (str "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n#include <math.h>\n\n"
-       "typedef struct { uint32_t tag; uint32_t aux; union { int64_t i; double f; void* o; } u; } AslVal;\n\n"
-       "extern void asl_rt_init(void);\n"
-       "extern AslVal asl_rt_int(int64_t v);\n"
-       "extern AslVal asl_rt_float(double v);\n"
-       "extern AslVal asl_rt_bool(int v);\n"
-       "extern AslVal asl_rt_unit(void);\n"
-       "extern int64_t asl_rt_unbox_int(AslVal b);\n"
-       "extern double asl_rt_unbox_float(AslVal b);\n"
-       "extern bool asl_rt_unbox_bool(AslVal b);\n"
-       "extern AslVal asl_rt_str(const char* p, int64_t len);\n"
-       "extern AslVal asl_rt_keyword(const char* name);\n"
-       "extern AslVal asl_rt_symbol(const char* name);\n"
-       "extern AslVal asl_rt_builtin(const char* name, int64_t argc, AslVal* argv);\n"
-       "extern AslVal asl_rt_call_closure(AslVal c, int64_t argc, AslVal* argv);\n"
-       "extern AslVal asl_rt_make_closure(void* code, int64_t arity, int64_t ncaps, AslVal* argv);\n"
-       "extern AslVal asl_rt_closure_capture(AslVal env, int64_t i);\n"
-       "extern AslVal asl_rt_construct(const char* typeName, const char* variant, int64_t tag, int64_t n, AslVal* argv);\n"
-       "extern AslVal asl_rt_record(const char* schema, int64_t n, const char* const* keys, AslVal* argv);\n"
-       "extern AslVal asl_rt_field(AslVal base, const char* field);\n"
-       "extern AslVal asl_rt_variant_field(AslVal base, int64_t i);\n"
-       "extern int64_t asl_rt_tag(AslVal base, int64_t n, const char* const* variants);\n"
-       "extern void asl_rt_global_root(AslVal* slot);\n"
-       "extern AslVal asl_rt_list(int64_t n, AslVal* argv);\n"
-       "extern _Noreturn void asl_rt_trap(const char* fn);\n"
-       "extern AslVal asl_rt_args(int32_t argc, char** argv);\n"
-       "extern int32_t asl_rt_exit_code(AslVal result);\n"
-       "extern _Noreturn void asl_rt_int_trap(int32_t kind);\n"
-       (stringJoin (map c11SEntryProto (c11WrapBuiltinEntries)) "")
-       "\n")
+      ((irTy/tyI64) (str header init argsLine "  int64_t result = " callExpr ";\n" down "  return (int)result;\n}\n"))
+      ((irTy/tyI1)  (str header init argsLine "  bool result = " callExpr ";\n" down "  return result ? 1 : 0;\n}\n"))
+      ((irTy/tyF64) (str header init argsLine "  double result = " callExpr ";\n" down "  return (int)result;\n}\n"))
+      ((irTy/tyI32) (str header init argsLine "  int32_t result = " callExpr ";\n" down "  return (int)result;\n}\n"))
+      ((irTy/tyPtr) (str header init argsLine "  void* result = " callExpr ";\n" down "  return result != NULL ? 0 : 1;\n}\n"))))
 
 fn c11SEntryProto b: irTy/SsaBuiltin -> Str
   (str "extern " (c11SType b.result) " asl_rt_b_" b.symbol "(" (stringJoin (map c11SType b.args) ", ") ");\n")
@@ -368,42 +336,92 @@ fn c11SBuildEnv m: irTy/SsaModule -> C11SEnv
     :functions (fold (fn [(acc (Map Str irTy/SsaFunction)) (f irTy/SsaFunction)] -> (Map Str irTy/SsaFunction) (mapSet acc f.name f)) (mapEmpty) m.functions)
     :types (fold (fn [(acc (Map Str (List irTy/SsaVariant))) (d irTy/SsaTypeDecl)] -> (Map Str (List irTy/SsaVariant)) (mapSet acc d.name d.variants)) (mapEmpty) m.types))
 
-fn c11SAssemble m: irTy/SsaModule f: irTy/SsaFunction -> Str
-  (let [(env (c11SBuildEnv m))
-        (targets (c11SClosureTargets m))
-        (tramps (filter (fn [(fn2 irTy/SsaFunction)] -> Bool (listContains? targets fn2.name)) m.functions))
-        (fnProtos (stringJoin (map c11SProto m.functions) ""))
-        (externProtos (stringJoin (map c11SExternProto m.externs) ""))
-        (trampProtos (stringJoin (map c11STrampolineProto tramps) ""))
-        (globalDecls (stringJoin (map c11SGlobalDecl m.globals) ""))
-        (fnBodies (stringJoin (map (fn [(fn2 irTy/SsaFunction)] -> Str (c11SFunction env m.strings fn2)) m.functions) "\n"))
-        (trampBodies (stringJoin (map c11STrampoline tramps) "\n"))
-        (initFn (c11SInitFn env m))
-        (mainFn (c11SMainWrapper m f))]
-    (str (c11SRuntimePreamble) fnProtos externProtos trampProtos globalDecls "\n" fnBodies "\n" trampBodies (if (stringEmpty? initFn) "" (str initFn "\n")) mainFn))
-
 fn c11SDiagsToMsg diags: (List irTy/IrDiag) -> Str
   (stringJoin (map (fn [(d irTy/IrDiag)] -> Str (str d.code ": " d.message " (" d.locus ")")) diags) "; ")
 
 fn c11SFindEntry m: irTy/SsaModule -> (Option irTy/SsaFunction)
   (listHead (filter (fn [(f irTy/SsaFunction)] -> Bool (= f.name "main")) m.functions))
 
+; (:m :ref D161)
+fn c11RcBuiltinSyms -> (List Str)
+  (list "add" "sub" "mul" "div" "mod" "lt" "le" "gt" "ge" "eq" "ne" "not" "stringConcat" "stringLength" "stringFromInt64" "listEmpty" "cons")
+
+fn c11RcDefinedBuiltin? b: irTy/SsaBuiltin -> Bool
+  (listContains? (c11RcBuiltinSyms) b.symbol)
+
+fn c11RcUndefinedEntryProtos -> Str
+  (stringJoin (map c11SEntryProto (filter (fn [(b irTy/SsaBuiltin)] -> Bool (not (c11RcDefinedBuiltin? b))) (c11WrapBuiltinEntries))) "")
+
+fn c11RcDigits? s: Str -> Bool
+  (and (not (stringEmpty? s)) (listAll? (fn [(i Int64)] -> Bool (let [(c (bytesGet (stringToBytes s) i))] (and (>= c 48) (<= c 57)))) (range 0 (stringLength s))))
+
+fn c11RcFixedNames -> (List Str)
+  (list (rc/dupName) (rc/dropName) (rc/pinName) "aslRcDeferFirst" "aslRcDefer" "aslRcDupKids" "aslRcDupSame" "aslRcDupShared")
+
+; (:m :ref D161)
+fn c11RcExternDef e: irTy/SsaExtern -> (Result Str Str)
+  (let [(name e.name) (cname (c11SFn e.name)) (parts (stringSplit e.name "_"))]
+    (cond
+      ((listContains? (c11RcFixedNames) name) (ok ""))
+      ((and (stringStartsWith? name "aslRcReset_") (and (= (listLength parts) 3) (c11RcDigits? (optionOr (listGet parts 2) ""))))
+        (ok (str "ASL_FN int64_t " cname "(AslVal v) { return asl_rc_reset(v, UINT64_C(" (optionOr (listGet parts 2) "0") ")); }\n")))
+      ((and (stringStartsWith? name "aslRcTake_") (c11RcDigits? (optionOr (stringSlice name 10 (stringLength name)) "")))
+        (ok (str "ASL_FN int64_t " cname "(AslVal c, AslVal p) { return asl_rc_take(c, p, " (optionOr (stringSlice name 10 (stringLength name)) "") "); }\n")))
+      ((and (stringStartsWith? name "aslRcCallOwned") (c11RcDigits? (optionOr (stringSlice name 14 (stringLength name)) "")))
+        (let [(cnt (str (- e.arity 1)))]
+          (ok (str "ASL_FN AslVal " cname "(AslVal f" (stringJoin (map (fn [(i Int64)] -> Str (str ", AslVal a" i)) (range 0 (- e.arity 1))) "") ") { AslVal r; AslVal args[" cnt "] = {"
+                   (stringJoin (map (fn [(i Int64)] -> Str (str "a" i)) (range 0 (- e.arity 1))) ", ") "}; r = asl_rt_call_closure(f, " cnt ", args);"
+                   (stringJoin (map (fn [(i Int64)] -> Str (str " fn_aslRcDrop(a" i ");")) (range 0 (- e.arity 1))) "") " return r; }\n"))))
+      (else (err (str "extern '" name "' is an rc extern outside the C counted runtime")))))
+
+fn c11RcExternDefs externs: (List irTy/SsaExtern) -> (Result Str Str)
+  (fold (fn [(acc (Result Str Str)) (e irTy/SsaExtern)] -> (Result Str Str)
+          (match acc
+            ((err m) (err m))
+            ((ok text) (match (c11RcExternDef e) ((err m) (err m)) ((ok d) (ok (str text d)))))))
+        (ok "") (filter (fn [(e irTy/SsaExtern)] -> Bool (stringStartsWith? e.name "aslRc")) externs))
+
+fn c11SAssembleRc m: irTy/SsaModule f: irTy/SsaFunction -> (Result Str Str)
+  (match (c11RcExternDefs m.externs)
+    ((err msg) (err msg))
+    ((ok rcDefs)
+      (let [(env (c11SBuildEnv m))
+            (targets (c11SClosureTargets m))
+            (tramps (filter (fn [(fn2 irTy/SsaFunction)] -> Bool (listContains? targets fn2.name)) m.functions))
+            (fnProtos (stringJoin (map c11SProto m.functions) ""))
+            (externProtos (stringJoin (map c11SExternProto (filter (fn [(e irTy/SsaExtern)] -> Bool (not (stringStartsWith? e.name "aslRc"))) m.externs)) ""))
+            (trampProtos (stringJoin (map c11STrampolineProto tramps) ""))
+            (globalDecls (stringJoin (map c11SGlobalDecl m.globals) ""))
+            (fnBodies (stringJoin (map (fn [(fn2 irTy/SsaFunction)] -> Str (c11SFunction env m.strings fn2)) m.functions) "\n"))
+            (trampBodies (stringJoin (map c11STrampoline tramps) "\n"))
+            (initFn (c11SInitFn env m))
+            (mainFn (c11SMainWrapper m f))]
+        (ok (str (rcRt/c11RcRuntimeText) "\n" (c11RcUndefinedEntryProtos) rcDefs fnProtos externProtos trampProtos globalDecls "\n" fnBodies "\n" trampBodies (if (stringEmpty? initFn) "" (str initFn "\n")) mainFn)))))
+
+fn c11SRcUser m: irTy/SsaModule -> (Map Str Bool)
+  (fold (fn [(acc (Map Str Bool)) (f irTy/SsaFunction)] -> (Map Str Bool) (mapSet acc f.name true)) (mapEmpty) m.functions)
+
+; (:m :ref D161 :gate rcCTest)
 fn emitC11Source src: Str path: Str -> (Result Str Str)
-  (c11SFromLowered (low/lowerSource src) path)
+  (c11SRcFromLowered (low/lowerSource src) path)
 
 fn emitC11SourceWith src: Str preludeSrc: Str path: Str -> (Result Str Str)
-  (c11SFromLowered (lk/lowerSourceWith src preludeSrc) path)
+  (c11SRcFromLowered (lk/lowerSourceWith src preludeSrc) path)
 
-fn c11SFromLowered lowered: (Result irTy/SsaModule (List irTy/IrDiag)) path: Str -> (Result Str Str)
+fn c11SRcFromLowered lowered: (Result irTy/SsaModule (List irTy/IrDiag)) path: Str -> (Result Str Str)
   (match lowered
     ((err diags) (err (str "lowering " path ": " (c11SDiagsToMsg diags))))
-    ((ok m)
-      (match (vfy/verifySsa m)
+    ((ok m0)
+      (match (vfy/verifySsa m0)
         ((err diags) (err (str "verifying " path ": " (c11SDiagsToMsg diags))))
         ((ok _)
-          (match (c11SFindEntry m)
-            ((none) (err (str "entry function 'main' is not defined in " path)))
-            ((some f)
-              (match (c11SValidEntry f)
-                ((some msg) (err msg))
-                ((none) (ok (c11SAssemble m f))))))))))
+          (let [(m (rc/rcModule m0 (c11SRcUser m0)))]
+            (match (vfy/verifySsa m)
+              ((err diags) (err (str "verifying the counted module of " path ": " (c11SDiagsToMsg diags))))
+              ((ok _)
+                (match (c11SFindEntry m)
+                  ((none) (err (str "entry function 'main' is not defined in " path)))
+                  ((some f)
+                    (match (c11SValidEntry f)
+                      ((some msg) (err msg))
+                      ((none) (c11SAssembleRc m f))))))))))))
