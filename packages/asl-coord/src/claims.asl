@@ -1,5 +1,5 @@
 (module asl-coord/claims
-  :x [Lease leaseContent parseLease parseOwns pathsOverlap? pathWithin? claims! claim! release! pathAllowed!]
+  :x [Lease leaseContent parseLease parseOwns pathsOverlap? pathWithin? claims! claim! release! pathAllowed! heldLeases! heldLeasesAt! claimAt!]
   :i [(asl-store/types :a ty) (asl-coord/lease :a ls) (asl-coord/paths :a pa) (asl-coord/core :a co) (asl-coord/locate :a loc)])
 
 ; (:m :ref VS-COORD :do "the public API of the old file leases, unchanged: claims are now rows of the machine's vault keyed by repository scope and the rules live in asl-coord/core over a Ctx; this module only turns a workspace into a Ctx through asl-coord/locate and an unavailable vault on a read into the same answers as no claims")
@@ -38,6 +38,38 @@ fn claim! workspace: String unit: String owns: (List String) -> (Result String S
   (if (or (not (validUnit? unit)) (not (listAll? validOwnsPath? owns)))
     (err (co/receipt unit "" ""))
     (match (loc/context! workspace true)
+      ((err e) (err e))
+      ((ok found)
+        (match found
+          ((some ctx) (co/claimLease ctx (loc/identity! workspace unit owns)))
+          ((none) (err "claims vault unavailable"))))))
+
+; (:m :ref FLEET-SHARED-CLAIMS :do "the live claims of the machine vault for one workspace as rows, for a reader that decides on them (the conductor's admission): stale ones are swept as claims! does, an absent vault is an empty list, and heldLeasesAt!/claimAt! take the home dir so a test keeps its own vault")
+fn ofHeld h: co/Held -> Lease
+  (Lease :unit h.lease.unit :owns h.lease.owns :branch h.lease.branch :worktree h.lease.worktree :agent h.lease.agent :host h.lease.host :pid h.lease.pid :at h.lease.at :ttl h.lease.ttl)
+
+fn heldIn found: (Option co/Ctx) -> (Result (List Lease) String)
+  (match found
+    ((none) (ok (list)))
+    ((some ctx)
+      (match (co/sweepAll ctx)
+        ((err e) (err e))
+        ((ok held) (ok (map ofHeld held))))))
+
+fn heldLeases! workspace: String -> (Result (List Lease) String)
+  (match (loc/context! workspace false)
+    ((err e) (err e))
+    ((ok found) (heldIn found)))
+
+fn heldLeasesAt! workspace: String home: String -> (Result (List Lease) String)
+  (match (loc/contextAt! workspace home false)
+    ((err e) (err e))
+    ((ok found) (heldIn found)))
+
+fn claimAt! workspace: String home: String unit: String owns: (List String) -> (Result String String)
+  (if (or (not (validUnit? unit)) (not (listAll? validOwnsPath? owns)))
+    (err (co/receipt unit "" ""))
+    (match (loc/contextAt! workspace home true)
       ((err e) (err e))
       ((ok found)
         (match found
