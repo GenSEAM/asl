@@ -1,5 +1,5 @@
 (module asl-gates/metaAudit
-  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! loadCtxMem! fileLang scanText! scanFile! auditPaths! auditPathsAt! tally receipt baselineText parseBaseline parseViolationBaseline applyViolationBaseline seedViolationBaseline syncViolationBaseline violationCounts seedCaseReceipts main]
+  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! loadCtxMem! loadCtxStore! storeLedgerFiles! withoutKind fileLang scanText! scanFile! auditPaths! auditPathsAt! tally receipt baselineText parseBaseline parseViolationBaseline applyViolationBaseline seedViolationBaseline syncViolationBaseline violationCounts seedCaseReceipts main]
   :i [(asl-parser/reader :a rd) (asl-parser/lexer :a lx) (asl-parser/ast :a ast)])
 
 (schema MetaSpec
@@ -172,7 +172,21 @@ fn rowIdMapOf! root: String files: (List String) -> (Map String Bool)
 fn loadCtx! root: String spec: MetaSpec tracked: (List String) -> Ctx
   (loadCtxMem! root spec tracked tracked)
 
+fn withoutKind a: Audit kind: String -> Audit
+  (Audit :files a.files :violations (filter (fn [(v Violation)] -> Bool (not (= v.kind kind))) a.violations) :plain a.plain :baselinePlain a.baselinePlain :lowerable a.lowerable)
+
+fn storeLedgerFiles! storeDir: String -> (List String)
+  (filter (fn [(p String)] -> Bool (stringEndsWith? p ".asn")) (walkDir! storeDir 0 (list)))
+
+fn storeIdMap! files: (List String) base: (Map String Bool) -> (Map String Bool)
+  (fold (fn [(acc (Map String Bool)) (p String)] -> (Map String Bool)
+          (fold (fn [(m (Map String Bool)) (id String)] -> (Map String Bool) (mapSet m id true)) acc (ledgerIds (readOr! p ""))))
+        base files)
+
 fn loadCtxMem! root: String spec: MetaSpec tracked: (List String) memFiles: (List String) -> Ctx
+  (loadCtxStore! root spec tracked memFiles (list))
+
+fn loadCtxStore! root: String spec: MetaSpec tracked: (List String) memFiles: (List String) storeFiles: (List String) -> Ctx
   (Ctx :root root :spec spec
        :rules (str (readOr! (joinPath root "asl/grammar/rules.asn") "")
                   "\n"
@@ -182,7 +196,7 @@ fn loadCtxMem! root: String spec: MetaSpec tracked: (List String) memFiles: (Lis
        :decisionFiles (match (dirList (joinPath root ".asl/mem/decisions")) ((ok ns) ns) ((err _) (list)))
        :tests (walkDir! (joinPath root "tests") 0 (packageTests! root))
        :tracked tracked
-       :rowIds (rowIdMapOf! root memFiles))
+       :rowIds (storeIdMap! storeFiles (rowIdMapOf! root memFiles)))
 
 fn isDigitCode c: Int64 -> Bool
   (and (>= c 48) (<= c 57))

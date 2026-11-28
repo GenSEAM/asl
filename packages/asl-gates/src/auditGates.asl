@@ -379,43 +379,84 @@ fn isMetaArgs? args: (List String) -> Bool
           ((some b) (= b "meta")))
         false)))
 
-fn ! metaTreePaths! root: String -> (List String)
-  (match (p/exec! (gitCmd! root (list "ls-files" "--" "asl/packages" "asl/tools" "tools")))
-    ((ok o) (filter (fn [(f String)] -> Bool (stringEndsWith? f ".asl")) (stringLines o.stdout)))
-    ((err _) (list)))
+fn ! metaLsFiles! root: String pathspec: (List String) -> (Result (List String) String)
+  (match (git! root (listAppend (list "ls-files" "--") pathspec))
+    ((err e) (err e))
+    ((ok out) (ok (stringLines out))))
 
-fn ! metaMemPaths! root: String -> (List String)
-  (match (p/exec! (gitCmd! root (list "ls-files" "--" ".asl/mem")))
-    ((ok o) (stringLines o.stdout))
-    ((err _) (list)))
+fn ! metaTreePaths! root: String -> (Result (List String) String)
+  (match (metaLsFiles! root (list "asl/packages" "asl/tools" "tools"))
+    ((err e) (err e))
+    ((ok fs) (ok (filter (fn [(f String)] -> Bool (stringEndsWith? f ".asl")) fs))))
+
+fn ! metaMemPaths! root: String -> (Result (List String) String)
+  (metaLsFiles! root (list ".asl/mem"))
+
+fn hasIgnoredLedger! base: String dir: String tracked: (List String) -> Bool
+  (listAny? (fn [(p String)] -> Bool (not (listContains? tracked (stringReplace p (str base "/") "")))) (ma/storeLedgerFiles! dir))
+
+fn ! ledgerStoreDir! root: String tracked: (List String) -> (Option String)
+  (let [(own (str root "/.asl/mem/work"))
+        (main (match (git! root (list "rev-parse" "--path-format=absolute" "--git-common-dir"))
+                ((err _) "")
+                ((ok c) (let [(parts (stringSplit c "/"))] (stringJoin (listTake parts (- (listLength parts) 1)) "/")))))
+        (shared (str main "/.asl/mem/work"))]
+    (cond
+      ((hasIgnoredLedger! root own tracked) (some own))
+      ((and (not (stringEmpty? main)) (hasIgnoredLedger! main shared tracked)) (some shared))
+      (else (none))))
 
 fn metaCheck! root: String paths: (List String) -> Check
   (match (fileReadString (str root "/asl/grammar/meta.asn"))
-    ((err _) (failCheck "meta" "ERR_META_SPEC" "cannot read asl/grammar/meta.asn" (none) (none)))
+    ((err _) (if (fileExists? (str root "/asl/grammar/meta.asn"))
+               (failCheck "meta" "ERR_META_SPEC" "cannot read asl/grammar/meta.asn" (none) (none))
+               (skippedCheck "meta" (str "(:meta :skipped :reason \"no meta spec at " root "/asl/grammar/meta.asn\")"))))
     ((ok metaText)
       (match (ma/loadSpec metaText)
         ((err e) (failCheck "meta" "ERR_META_SPEC" (esc e 400) (none) (none)))
-        ((ok spec)
-          (let [(ctx (ma/loadCtxMem! root spec (list) (metaMemPaths! root)))
-                (rows (match (fileReadString (str root "/scripts/audit/metaBaseline.asn"))
-                        ((ok t) (resultOr (ma/parseBaseline t) (list)))
-                        ((err _) (list))))
-                (vpath (str root "/scripts/audit/metaViolationBaseline.asn"))
-                (vrows (match (fileReadString vpath)
-                         ((ok t) (resultOr (ma/parseViolationBaseline t) (mapEmpty)))
-                         ((err _) (mapEmpty))))
-                (flags (list "--sync" "--seed"))
-                (explicit (filter (fn [(a String)] -> Bool (not (listContains? flags a))) paths))
-                (scoped (listEmpty? explicit))
-                (scan (if scoped (ma/auditPathsAt! ctx rows root (metaTreePaths! root)) (ma/auditPaths! ctx rows explicit)))
-                (audit (if scoped (ma/applyViolationBaseline scan vrows) scan))
-                (wanted (cond ((not scoped) "") ((listContains? paths "--seed") (ma/seedViolationBaseline scan)) ((listContains? paths "--sync") (ma/syncViolationBaseline scan vrows)) (else "")))
-                (synced (if (stringEmpty? wanted) true (match (fileWrite vpath wanted) ((ok _) true) ((err _) false))))
-                (n (listLength audit.violations))]
-            (cond
-              ((not synced) (failCheck "meta" "ERR_META_SYNC" (str "cannot write " vpath) (none) (none)))
-              ((= n 0) (passCheck "meta" (some 0) (none)))
-              (else (failCheck "meta" "ERR_META_VIOLATION" (esc (ma/receipt audit) 400) (some n) (none)))))))))
+        ((ok spec) (metaCheckSpec! root paths spec)))))
+
+fn ! metaCheckSpec! root: String paths: (List String) spec: ma/MetaSpec -> Check
+  (let [(bpath (str root "/scripts/audit/metaBaseline.asn"))
+        (vpath (str root "/scripts/audit/metaViolationBaseline.asn"))
+        (rowsR (match (fileReadString bpath) ((ok t) (ma/parseBaseline t)) ((err _) (ok (list)))))
+        (vrowsR (match (fileReadString vpath) ((ok t) (ma/parseViolationBaseline t)) ((err _) (ok (mapEmpty)))))
+        (flags (list "--sync" "--seed"))
+        (explicit (filter (fn [(a String)] -> Bool (not (listContains? flags a))) paths))
+        (scoped (listEmpty? explicit))
+        (memR (metaMemPaths! root))
+        (treeR (if scoped (metaTreePaths! root) (ok (list))))]
+    (match rowsR
+      ((err e) (failCheck "meta" "ERR_META_BASELINE" (esc e 400) (none) (none)))
+      ((ok rows)
+        (match vrowsR
+          ((err e) (failCheck "meta" "ERR_META_BASELINE" (esc e 400) (none) (none)))
+          ((ok vrows)
+            (match memR
+              ((err e) (failCheck "meta" "ERR_META_GIT" (esc e 400) (none) (none)))
+              ((ok mem)
+                (match treeR
+                  ((err e) (failCheck "meta" "ERR_META_GIT" (esc e 400) (none) (none)))
+                  ((ok tree) (metaRun! root paths spec rows vrows mem tree scoped explicit vpath))))))))))
+
+fn ! metaRun! root: String paths: (List String) spec: ma/MetaSpec rows: (List (Pair String Int64)) vrows: (Map String Int64) mem: (List String) tree: (List String) scoped: Bool explicit: (List String) vpath: String -> Check
+  (let [(store (ledgerStoreDir! root mem))
+        (storeFiles (match store ((some d) (ma/storeLedgerFiles! d)) ((none) (list))))
+        (ctx (ma/loadCtxStore! root spec (list) mem storeFiles))
+        (raw (if scoped (ma/auditPathsAt! ctx rows root tree) (ma/auditPaths! ctx rows explicit)))
+        (skipped (match store ((some _) false) ((none) true)))
+        (scan (if skipped (ma/withoutKind raw "refUnresolved") raw))
+        (note (if skipped (str "(:meta :refs :skipped :reason \"ledger store absent at " root "/.asl/mem/work\")") ""))
+        (audit (if scoped (ma/applyViolationBaseline scan vrows) scan))
+        (wanted (cond ((not scoped) "") (skipped "") ((listContains? paths "--seed") (ma/seedViolationBaseline scan)) ((listContains? paths "--sync") (ma/syncViolationBaseline scan vrows)) (else "")))
+        (synced (if (stringEmpty? wanted) true (match (fileWrite vpath wanted) ((ok _) true) ((err _) false))))
+        (n (listLength audit.violations))]
+    (cond
+      ((and skipped (listContains? paths "--seed")) (failCheck "meta" "ERR_META_SYNC" (str "refusing --seed: " note) (none) (none)))
+      ((and skipped (listContains? paths "--sync")) (failCheck "meta" "ERR_META_SYNC" (str "refusing --sync: " note) (none) (none)))
+      ((not synced) (failCheck "meta" "ERR_META_SYNC" (str "cannot write " vpath) (none) (none)))
+      ((= n 0) (Check :id "meta" :status ":passed" :err "" :ev note :n (some 0) :trust (none)))
+      (else (failCheck "meta" "ERR_META_VIOLATION" (esc (str note (ma/receipt audit)) 400) (some n) (none)))))
 
 fn cmdMeta! root: String argv: (List String) -> AuditRun
   (let [(check (metaCheck! root argv))]

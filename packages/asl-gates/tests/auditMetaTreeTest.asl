@@ -29,6 +29,20 @@ fn ! testBaselinePure -> Bool
         (assert (not (stringContains? synced "b.asl")) "sync drops a cleared group")
         true))
 
+fn ! gitFailureIsLoud -> Bool
+  (let [(made (sh! "mktemp -d"))
+        (dir (stringTrim (optionOr (listHead (stringLines (stringTrim made.out))) "")))
+        (setup (sh! (str "mkdir -p '" dir "/asl/grammar' '" dir "/scripts/audit'")))]
+    (do (assert (= setup.exit 0) "the non-git fixture is made")
+        (assert (ok? (fileWrite (str dir "/asl/grammar/meta.asn") (resultOr (fileReadString "asl/grammar/meta.asn") ""))) "meta.asn copied")
+        (let [(c (ag/coreCheck! dir "core" (list "audit" "meta")))]
+          (do (assert (= c.err "ERR_META_GIT") (str "ls-files failure is an error, not an empty scan: " c.err))
+              (assert (ok? (fileWrite (str dir "/scripts/audit/metaBaseline.asn") "(((")) "corrupt baseline written")
+              (let [(b (ag/coreCheck! dir "core" (list "audit" "meta")))]
+                (do (assert (= b.err "ERR_META_BASELINE") (str "a corrupt baseline fails: " b.err))
+                    (assert (= (sh! (str "rm -rf '" dir "'")).exit 0) "removed")
+                    true))))))
+
 fn ! runTests -> Bool
   (let [(made (sh! "mktemp -d"))
         (dir (stringTrim made.out))
@@ -44,10 +58,13 @@ fn ! runTests -> Bool
       (assert (ok? (fileWrite (str dir "/scripts/audit/metaBaseline.asn") "(:metaBaseline)\n")) "plain baseline written")
       (assert (= (gb/stageNamed! dir (list "tools/bad.asl")).exit 0) "fixture tracked through the vcs layer")
       (let [(c0 (ag/coreCheck! dir "core" (list "audit" "meta")))
-            (staged (gb/stageNamed! dir (list ".asl/mem/rows.asn")))
+            (seedRefused (ag/coreCheck! dir "core" (list "audit" "meta" "--seed")))
+            (storeMade (sh! (str "mkdir -p '" dir "/.asl/mem/work/SH' && mv '" dir "/.asl/mem/rows.asn' '" dir "/.asl/mem/work/SH/rows.asn'")))
             (c1 (ag/coreCheck! dir "core" (list "audit" "meta")))]
-        (do (assert (= (nOf c0) 3) "a ledger row that is not tracked does not resolve a ref")
-            (assert (= staged.exit 0) "the ledger is tracked")
+        (do (assert (= (nOf c0) 1) (str "store absent: refs skipped, only the bad key remains: " (stringFromInt64 (nOf c0))))
+            (assert (stringContains? c0.ev ":refs :skipped :reason") "the skip is stated loudly")
+            (assert (= storeMade.exit 0) "the ignored ledger store is made")
+            (assert (= seedRefused.err "ERR_META_SYNC") "seed with the store absent is refused")
             (assert (= (nOf c1) 2) (str "the tree scope flags a bad comment and an unknown row id, a known row id is clean: " (stringFromInt64 (nOf c1))))
             (assert (ok? (fileWrite vpath "(:metaViolationBaseline (:v :path \"tools/bad.asl\" :kind keyUnknown :n 1) (:v :path \"tools/bad.asl\" :kind refUnresolved :n 1))\n")) "baseline written")
             (let [(c2 (ag/coreCheck! dir "core" (list "audit" "meta")))]
@@ -63,4 +80,5 @@ fn ! runTests -> Bool
                               (assert (stringContains? (resultOr (fileReadString vpath) "") "tools/worse.asl") "the seed records the new file")
                               (assert (= (nOf (ag/coreCheck! dir "core" (list "audit" "meta"))) 0) "after the seed the tree is green")
                               (assert (= (sh! (str "rm -rf '" dir "'")).exit 0) "the fixture directory is removed")
+                              (assert (gitFailureIsLoud) "a git ls-files failure and a corrupt baseline fail the audit")
                               true))))))))))
