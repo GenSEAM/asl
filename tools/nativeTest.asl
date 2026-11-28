@@ -2268,7 +2268,7 @@ fn ! compileBuild! cap: Int64 cDir: String path: String actualPath: String src: 
 
 fn ! compileMemoized! cap: Int64 cDir: String path: String actualPath: String src: String slot: String key: String fp: String mode: String only: String ovr: (Map String String) -> Built
   (match (if (linkMemoEligible? mode only ovr path) (ccache/toolchainId!) (none))
-    ((none) (do (telemetry (str "NATIVE-LINK-MEMO :off eligible=" (if (linkMemoEligible? mode only ovr path) "y" "n") " tool=" (optionOr (optionMap (fn [(t String)] -> String t) (ccache/toolchainId!)) "none"))) (compileBuild! cap cDir path actualPath src slot key fp mode only ovr)))
+    ((none) (do (telemetryTrace (str "NATIVE-LINK-MEMO :off eligible=" (if (linkMemoEligible? mode only ovr path) "y" "n") " tool=" (optionOr (optionMap (fn [(t String)] -> String t) (ccache/toolchainId!)) "none"))) (compileBuild! cap cDir path actualPath src slot key fp mode only ovr)))
     ((some tool) (match (linkMemoTry! cDir tool actualPath slot fp mode)
       ((some b) b)
       ((none) (let [(built (compileBuild! cap cDir path actualPath src slot key fp mode only ovr))
@@ -3186,6 +3186,12 @@ fn ! telemetryQuiet? -> Bool
   (and (!= (optionOr (envGet "ASL_NATIVE_TRACE") "") "1")
        (or (= (optionOr (envGet "ASL_NATIVE_QUIET_PID") "") (stringFromInt64 (procSelf)))
            (= (optionOr (envGet "ASL_NATIVE_WORKER") "") "quiet")))
+
+; (:m :ref RUN-COMPILE-CACHE :do "a state of the cache that is not user output (the link memo is off or not eligible) prints only on ASL_NATIVE_TRACE=1, the same switch the other phase lines use; a memo that is on and fails still prints through telemetry")
+fn ! telemetryTrace line: String -> Unit
+  (if (= (optionOr (envGet "ASL_NATIVE_TRACE") "") "1")
+    (do (eprintln line) ())
+    ())
 
 fn ! telemetry line: String -> Unit
   (if (telemetryQuiet?)
