@@ -19,23 +19,41 @@ fn wellKnownAt names: (List String) name: String i: Int64 -> (Option Int64)
 fn wellKnownId name: String -> (Option Int64)
   (wellKnownAt (wellKnownNames) name 0)
 
+; (:m :ref EMIT-ALLOC-LIMIT :do "a loop over one name table and one offset table, not one block and one constant per name: every emitted module carries the seed, and the unrolled form cost the jsonTest corpus emit 7.2 MB of allocation")
 fn seedFunction -> (List String)
-  (let [(names (wellKnownNames))
-        (n (listLength names))]
-    (listAppend
-      (listAppend (list "define internal void @valrt.seed() {" "entry:" "  br label %s0")
-                  (listFlatMap (fn [(i Int64)] -> (List String)
-                                 (let [(name (optionOr (listGet names i) ""))]
-                                   (list (str "s" i ":")
-                                         (str "  %id" i " = call i32 @valrt.find(ptr @.valrt.wk." i ", i64 " (stringLength name) ")")
-                                         (str "  %at" i " = icmp eq i32 %id" i ", " i)
-                                         (str "  br i1 %at" i ", label %s" (+ i 1) ", label %bad"))))
-                               (range 0 n)))
-      (list (str "s" n ":") "  ret void" "bad:" "  call void @exit(i32 70)" "  unreachable" "}")))
+  (let [(n (listLength (wellKnownNames)))
+        (at (fn [(k String)] -> String (str "  %" k "p = getelementptr inbounds [" (+ n 1) " x i64], ptr @.valrt.wkAt, i64 0, i64 %" (if (= k "from") "i" "next"))))]
+    (list "define internal void @valrt.seed() {"
+          "entry:"
+          "  br label %loop"
+          "loop:"
+          "  %i = phi i64 [ 0, %entry ], [ %next, %step ]"
+          (str "  %more = icmp ult i64 %i, " n)
+          "  br i1 %more, label %step, label %done"
+          "step:"
+          "  %next = add i64 %i, 1"
+          (at "from")
+          "  %from = load i64, ptr %fromp"
+          (at "to")
+          "  %to = load i64, ptr %top"
+          "  %text = getelementptr inbounds i8, ptr @.valrt.wkText, i64 %from"
+          "  %length = sub i64 %to, %from"
+          "  %id = call i32 @valrt.find(ptr %text, i64 %length)"
+          "  %id64 = zext i32 %id to i64"
+          "  %at = icmp eq i64 %id64, %i"
+          "  br i1 %at, label %loop, label %bad"
+          "done:"
+          "  ret void"
+          "bad:"
+          "  call void @exit(i32 70)"
+          "  unreachable"
+          "}"))
 
 fn wellKnownConstants -> (List String)
-  (let [(names (wellKnownNames))]
-    (map (fn [(i Int64)] -> String (valText (str "@.valrt.wk." i) (optionOr (listGet names i) ""))) (range 0 (listLength names))))
+  (let [(names (wellKnownNames))
+        (ends (listReverse (fold (fn [(acc (List Int64)) (s String)] -> (List Int64) (cons (+ (optionOr (listHead acc) 0) (stringLength s)) acc)) (list 0) names)))]
+    (list (valText "@.valrt.wkText" (stringJoin names ""))
+          (str "@.valrt.wkAt = private unnamed_addr constant [" (listLength ends) " x i64] [" (stringJoin (map (fn [(e Int64)] -> String (str "i64 " e)) ends) ", ") "]")))
 
 fn kwSymbols -> (List String)
   (list "@KW_SOME" "@KW_NONE" "@KW_OK" "@KW_ERR" "@KW_PARTIAL")

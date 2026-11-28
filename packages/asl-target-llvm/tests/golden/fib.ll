@@ -1352,22 +1352,8 @@ done:
 @valrt.handler = weak global ptr null
 @valrt.errorMsg = weak global [4096 x i8] zeroinitializer
 @.valrt.unknown = private unnamed_addr constant [2 x i8] c"?\00"
-@.valrt.wk.0 = private unnamed_addr constant [5 x i8] c"some\00"
-@.valrt.wk.1 = private unnamed_addr constant [5 x i8] c"none\00"
-@.valrt.wk.2 = private unnamed_addr constant [3 x i8] c"ok\00"
-@.valrt.wk.3 = private unnamed_addr constant [4 x i8] c"err\00"
-@.valrt.wk.4 = private unnamed_addr constant [8 x i8] c"partial\00"
-@.valrt.wk.5 = private unnamed_addr constant [5 x i8] c"pair\00"
-@.valrt.wk.6 = private unnamed_addr constant [9 x i8] c"notFound\00"
-@.valrt.wk.7 = private unnamed_addr constant [17 x i8] c"permissionDenied\00"
-@.valrt.wk.8 = private unnamed_addr constant [14 x i8] c"alreadyExists\00"
-@.valrt.wk.9 = private unnamed_addr constant [12 x i8] c"invalidPath\00"
-@.valrt.wk.10 = private unnamed_addr constant [12 x i8] c"interrupted\00"
-@.valrt.wk.11 = private unnamed_addr constant [6 x i8] c"other\00"
-@.valrt.wk.12 = private unnamed_addr constant [13 x i8] c"preludeMapOf\00"
-@.valrt.wk.13 = private unnamed_addr constant [12 x i8] c"preludeLeaf\00"
-@.valrt.wk.14 = private unnamed_addr constant [12 x i8] c"preludeNode\00"
-@.valrt.wk.15 = private unnamed_addr constant [14 x i8] c"preludeHashOf\00"
+@.valrt.wkText = private unnamed_addr constant [136 x i8] c"somenoneokerrpartialpairnotFoundpermissionDeniedalreadyExistsinvalidPathinterruptedotherpreludeMapOfpreludeLeafpreludeNodepreludeHashOf\00"
+@.valrt.wkAt = private unnamed_addr constant [17 x i64] [i64 0, i64 4, i64 8, i64 10, i64 13, i64 20, i64 24, i64 32, i64 48, i64 61, i64 72, i64 83, i64 88, i64 100, i64 111, i64 122, i64 135]
 
 define internal i64 @valrt.hash(ptr %text, i64 %length) {
 entry:
@@ -1550,72 +1536,24 @@ add:
 
 define internal void @valrt.seed() {
 entry:
-  br label %s0
-s0:
-  %id0 = call i32 @valrt.find(ptr @.valrt.wk.0, i64 4)
-  %at0 = icmp eq i32 %id0, 0
-  br i1 %at0, label %s1, label %bad
-s1:
-  %id1 = call i32 @valrt.find(ptr @.valrt.wk.1, i64 4)
-  %at1 = icmp eq i32 %id1, 1
-  br i1 %at1, label %s2, label %bad
-s2:
-  %id2 = call i32 @valrt.find(ptr @.valrt.wk.2, i64 2)
-  %at2 = icmp eq i32 %id2, 2
-  br i1 %at2, label %s3, label %bad
-s3:
-  %id3 = call i32 @valrt.find(ptr @.valrt.wk.3, i64 3)
-  %at3 = icmp eq i32 %id3, 3
-  br i1 %at3, label %s4, label %bad
-s4:
-  %id4 = call i32 @valrt.find(ptr @.valrt.wk.4, i64 7)
-  %at4 = icmp eq i32 %id4, 4
-  br i1 %at4, label %s5, label %bad
-s5:
-  %id5 = call i32 @valrt.find(ptr @.valrt.wk.5, i64 4)
-  %at5 = icmp eq i32 %id5, 5
-  br i1 %at5, label %s6, label %bad
-s6:
-  %id6 = call i32 @valrt.find(ptr @.valrt.wk.6, i64 8)
-  %at6 = icmp eq i32 %id6, 6
-  br i1 %at6, label %s7, label %bad
-s7:
-  %id7 = call i32 @valrt.find(ptr @.valrt.wk.7, i64 16)
-  %at7 = icmp eq i32 %id7, 7
-  br i1 %at7, label %s8, label %bad
-s8:
-  %id8 = call i32 @valrt.find(ptr @.valrt.wk.8, i64 13)
-  %at8 = icmp eq i32 %id8, 8
-  br i1 %at8, label %s9, label %bad
-s9:
-  %id9 = call i32 @valrt.find(ptr @.valrt.wk.9, i64 11)
-  %at9 = icmp eq i32 %id9, 9
-  br i1 %at9, label %s10, label %bad
-s10:
-  %id10 = call i32 @valrt.find(ptr @.valrt.wk.10, i64 11)
-  %at10 = icmp eq i32 %id10, 10
-  br i1 %at10, label %s11, label %bad
-s11:
-  %id11 = call i32 @valrt.find(ptr @.valrt.wk.11, i64 5)
-  %at11 = icmp eq i32 %id11, 11
-  br i1 %at11, label %s12, label %bad
-s12:
-  %id12 = call i32 @valrt.find(ptr @.valrt.wk.12, i64 12)
-  %at12 = icmp eq i32 %id12, 12
-  br i1 %at12, label %s13, label %bad
-s13:
-  %id13 = call i32 @valrt.find(ptr @.valrt.wk.13, i64 11)
-  %at13 = icmp eq i32 %id13, 13
-  br i1 %at13, label %s14, label %bad
-s14:
-  %id14 = call i32 @valrt.find(ptr @.valrt.wk.14, i64 11)
-  %at14 = icmp eq i32 %id14, 14
-  br i1 %at14, label %s15, label %bad
-s15:
-  %id15 = call i32 @valrt.find(ptr @.valrt.wk.15, i64 13)
-  %at15 = icmp eq i32 %id15, 15
-  br i1 %at15, label %s16, label %bad
-s16:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %step ]
+  %more = icmp ult i64 %i, 16
+  br i1 %more, label %step, label %done
+step:
+  %next = add i64 %i, 1
+  %fromp = getelementptr inbounds [17 x i64], ptr @.valrt.wkAt, i64 0, i64 %i
+  %from = load i64, ptr %fromp
+  %top = getelementptr inbounds [17 x i64], ptr @.valrt.wkAt, i64 0, i64 %next
+  %to = load i64, ptr %top
+  %text = getelementptr inbounds i8, ptr @.valrt.wkText, i64 %from
+  %length = sub i64 %to, %from
+  %id = call i32 @valrt.find(ptr %text, i64 %length)
+  %id64 = zext i32 %id to i64
+  %at = icmp eq i64 %id64, %i
+  br i1 %at, label %loop, label %bad
+done:
   ret void
 bad:
   call void @exit(i32 70)
