@@ -3836,7 +3836,7 @@ fn ! admitSweep! dir: String -> Int64
         (_ (map (fn [(id String)] -> Bool
                   (let [(p (str base "/" id))
                         (_ (if (stringEmpty? dev) () (let [(_ (vcs/worktreeRemove! dev p))] ())))
-                        (_ (fr/runOneLimited (fr/job (list "rm" "-rf" p) dir (fr/childEnv (list))) (fr/limits 120 4)))]
+                        (_ (fr/runOneLimited (fr/job (list "rm" "-rf" p) dir (fr/childEnv (list))) (fr/limits 120 0)))]
                     (ok? (fileAppend (journalPath dir) (str "(:admitSweep :unit " (st/q id) " :at " (n (nowMs)) ")\n")))))
                 gone))]
     (listLength gone))
@@ -4430,7 +4430,7 @@ fn ! mainRedAfter! rc: RealCfg store: String out: String leftS: Int64 -> Int64
 
 fn ! keepTrain! rc: RealCfg store: String id: String branch: String d: fr/Done sig: String -> String
   (let [(dir (trainsDir store id))
-        (_ (fr/runOne (fr/job (list "mkdir" "-p" dir) "." (fr/childEnv (list)))))
+        (_ (fr/runOneLimited (fr/job (list "mkdir" "-p" dir) "." (fr/childEnv (list))) (fr/limits 1800 0)))
         (old (attemptFiles (resultOr (dirList dir) (list))))
         (next (+ 1 (optionOr (stringToInt64 (stringReplace (optionOr (listLast old) "000000.out") ".out" "")) 0)))
         (path (str dir "/" (sixDigits next) ".out"))
@@ -4459,7 +4459,7 @@ fn ! taskText dir: String u: st/Task -> String
 
 ; (:m :ref CONDHARDEN :do "line count of the owned file at the unit's base and now; -1 when it did not exist there or is gone now")
 fn ! baseLinesOf wt: String base: String path: String -> Int64
-  (let [(d (fr/runOne (fr/job (list "git" "-C" wt "show" (str base ":" path)) wt (fr/childEnv (list)))))]
+  (let [(d (fr/runOneLimited (fr/job (list "git" "-C" wt "show" (str base ":" path)) wt (fr/childEnv (list))) (fr/limits 1800 0)))]
     (if (= d.exit 0) (listLength (stringLines d.out)) -1))
 
 fn ! nowLinesOf wt: String path: String -> Int64
@@ -4475,7 +4475,7 @@ fn ! importerFiles! wt: String owned: (List String) -> (List String)
   (let [(mods (map (fn [(p String)] -> String (gg/moduleName (resultOr (fileReadString (str wt "/" p)) ""))) owned))
         (found (fn [(m String)] -> (List String)
                  (filter (fn [(l String)] -> Bool (not (stringEmpty? l)))
-                   (map stringTrim (stringLines (fr/runOne (fr/job (list "git" "-C" wt "grep" "-l" "-F" "-e" m "--" "*.asl") wt (fr/childEnv (list)))).out)))))
+                   (map stringTrim (stringLines (fr/runOneLimited (fr/job (list "git" "-C" wt "grep" "-l" "-F" "-e" m "--" "*.asl") wt (fr/childEnv (list))) (fr/limits 1800 0)).out)))))
         (paths (fold (fn [(acc (List String)) (m String)] -> (List String) (if (stringEmpty? m) acc (listAppend acc (found m)))) (list) mods))
         (files (map (fn [(p String)] -> (Pair String String) (pair p (resultOr (fileReadString (str wt "/" p)) ""))) paths))]
     (gg/importers files mods owned))
@@ -5751,7 +5751,7 @@ fn ! writeResWith run: (fn ! [RealCfg String String String String String (List S
                :sig (cond ((not (stringEmpty? (pairFirst sat))) (pairFirst sat)) (vacuous (vacuousSig u.gate)) (modelEsc (modelEscalatedSig d.out)) ((and (!= d.exit 0) (not softOk)) (writeFailSig d.out)) (noEdit "noEdit") (else "")) :ms d.ms :exit (if softOk 0 d.exit) :asserts 0 :verdict ""))))))))))))))
 
 fn ! currentBranch dir: String -> String
-  (let [(d (fr/runOne (fr/job (list "git" "-C" dir "rev-parse" "--abbrev-ref" "HEAD") dir (fr/childEnv (list)))))]
+  (let [(d (fr/runOneLimited (fr/job (list "git" "-C" dir "rev-parse" "--abbrev-ref" "HEAD") dir (fr/childEnv (list))) (fr/limits 1800 0)))]
     (stringTrim d.out))
 
 ; (:m :ref CONDUCTOR :do "merge = asl train onto the dev branch checked out in devRepo, never main; the guard reads the branch in devRepo first; the worktree is collected afterwards")
@@ -6270,8 +6270,13 @@ fn ledgerPathOf p: String -> String
 fn baseRef u: st/Task -> String
   (if (or (stringEmpty? u.base) (= u.base "HEAD")) "main" u.base)
 
+; (:m :ref CONDUCTOR-GITOUT-FAST :do "a read-only git subcommand never forks, so it takes limits maxDesc 0 and the spawn fast path (no ps snapshot, 12 ms against 130 ms a call); every other subcommand (merge, fetch, worktree, checkout, reset, branch, update-ref) keeps the default limits and their descendant guard")
+fn gitReadOnly? argv: (List String) -> Bool
+  (listContains? (list "rev-parse" "log" "show" "diff" "cat-file" "merge-base" "ls-files" "ls-tree" "rev-list" "cherry" "grep" "status") (optionOr (listHead argv) ""))
+
 fn ! gitOut dir: String argv: (List String) -> fr/Done
-  (fr/runOne (fr/job (listAppend (list "git" "-C" dir) argv) dir (fr/childEnv (list))))
+  (let [(j (fr/job (listAppend (list "git" "-C" dir) argv) dir (fr/childEnv (list))))]
+    (if (gitReadOnly? argv) (fr/runOneLimited j (fr/limits 1800 0)) (fr/runOne j)))
 
 ; (:m :ref REDBEFORE-SHARE :do "the red-before result depends only on the merge-base commit and the gate text, so a genuine red (exit 1..123) and a green base (exit 0, COND-GATE-PRECHECK: the repeated refusal of a gate green on the base does not run it again) are remembered in <store>/runs/UNIT-redbase.asn under that sha and gate and a later gate stage of the same unit (a fix round) reuses it instead of checking the base out and running the gate again; a timeout, a kill, a base run that did not start or a different sha or gate runs it afresh")
 fn redBaseRow sha: String gate: String r: (Pair Int64 Int64) -> String
