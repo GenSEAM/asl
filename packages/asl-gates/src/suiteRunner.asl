@@ -1,5 +1,5 @@
 (module asl-gates/suiteRunner
-  :x [SuiteResult SnapRun Fault Job Done discover frozenCount isFrozenPath! selectDirectorySuites! getExcludedForm snapRun gainedPaths workerCount envInt! gate main makeSuiteResult esc trustForm gateCounts computeDigest normpath dirname relpath makeSnapshot! runJobs! runJobsBy! doneMs runOne! gitOut! gitRun! gitRoot! absPath slowSuiteTimeoutS suiteJob! makeTempDir! sweepStaleTemps! isFile! nonHermeticReason driverCorpus pyStrip pyLines isSuiteName isExcludedSegment helpers! buildHost! nativeCliReady? aslResult! countConstant! skipAllowedPaths skipDecision! suiteJobFor! toResult! countedAsserts countedRefutes countedDeclared]
+  :x [pathHasExe! SuiteResult SnapRun Fault Job Done discover frozenCount isFrozenPath! selectDirectorySuites! getExcludedForm snapRun gainedPaths workerCount envInt! gate main makeSuiteResult esc trustForm gateCounts computeDigest normpath dirname relpath makeSnapshot! runJobs! runJobsBy! doneMs runOne! gitOut! gitRun! gitRoot! absPath slowSuiteTimeoutS suiteJob! makeTempDir! sweepStaleTemps! isFile! nonHermeticReason driverCorpus pyStrip pyLines isSuiteName isExcludedSegment helpers! buildHost! nativeCliReady? aslResult! countConstant! skipAllowedPaths skipDecision! suiteJobFor! toResult! countedAsserts countedRefutes countedDeclared]
   :i [(asl-gates/suiteTimes :a st) (asl-proc/runnerBin :a rb)])
 
 (schema SuiteResult
@@ -327,12 +327,22 @@ fn skipAllowedPaths text: String -> (List String)
 fn ! expandHome! p: String -> String
   (if (stringStartsWith? p "~/") (str (resultOr (getHomeDir) "") (optionOr (stringSlice p 1 (stringLength p)) "")) p)
 
+; (:m :ref N2-LINUXLAYOUT-DOCKER :do "a (:toolOnPath NAME) precondition holds when an executable NAME (a file with an exec bit, symlinks followed) sits in a PATH directory: a suite that needs a host tool the machine lacks is SKIPPED with the reason, never red, never a pass; the search is pure file stats, no child is started")
+fn ! pathHasExe! pathVar: String name: String -> Bool
+  (listAny? (fn [(d String)] -> Bool
+              (and (not (stringEmpty? d))
+                   (match (fileStat (str d "/" name))
+                     ((ok st) (and st.isFile (!= (& st.mode 73) 0)))
+                     ((err _) false))))
+            (stringSplit pathVar ":")) 
+
 fn ! preconditionHolds! parts: (List String) -> Bool
   (let [(kind (optionOr (listGet parts 2) ""))
         (a (optionOr (listGet parts 3) ""))
         (b (optionOr (listGet parts 5) ""))]
     (cond
       ((stringContains? kind ":env") (= (envGet a) (some b)))
+      ((stringContains? kind ":toolOnPath") (pathHasExe! (optionOr (envGet "PATH") "") a))
       ((stringContains? kind ":fileHas") (match (fileReadString (expandHome! a)) ((ok t) (stringContains? t b)) ((err _) false)))
       (else true)))
 

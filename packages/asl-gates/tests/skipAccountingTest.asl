@@ -67,6 +67,28 @@ fn ! testRunner! dir: String -> Bool
         (assert (= const.cause "ERR_CONSTANT_ASSERT") (str "a suite of one constant assert is flagged: " const.cause))
         true))
 
+; (:m :ref N2-LINUXLAYOUT-DOCKER :do "toolOnPath: a PATH without the tool (the node2 case, no docker) is false, a PATH holding an executable is true, an empty PATH is false; the row decides skip for a missing tool and run for a present one")
+fn ! testToolOnPath! dir: String -> Bool
+  (let [(root (str dir "/toolFx"))
+        (bin (str root "/bin"))
+        (_ (dirCreate root))
+        (_ (dirCreate bin))
+        (_ (fileWrite (str bin "/fakeDocker") "#!/bin/sh\n"))
+        (_ (fileChmod (str bin "/fakeDocker") 493))
+        (_ (fileWrite (str bin "/plainFile") "data\n"))
+        (_ (dirCreate (str root "/.asl")))
+        (_ (dirCreate (str root "/.asl/mem")))
+        (_ (fileWrite (str root "/.asl/mem/skipAllowed.asn") (str "(:skip :suite \"noToolTest.asl\" :unless (:toolOnPath \"zzNoSuchTool9\") :why \"tool absent\")\n(:skip :suite \"hasToolTest.asl\" :unless (:toolOnPath \"sh\") :why \"tool present\")\n")))
+        (noDec (sr/skipDecision! root "noToolTest.asl"))
+        (hasDec (sr/skipDecision! root "hasToolTest.asl"))]
+    (do (assert (not (sr/pathHasExe! "/nonexistent/zz:" "fakeDocker")) "a PATH lacking the tool is false")
+        (assert (sr/pathHasExe! (str "/nonexistent:" bin) "fakeDocker") "a PATH holding the executable is true")
+        (assert (not (sr/pathHasExe! bin "plainFile")) "a file without an exec bit is not an executable")
+        (assert (not (sr/pathHasExe! "" "sh")) "an empty PATH holds nothing")
+        (assert (some? noDec) "a missing tool says skip")
+        (assert (none? hasDec) "a present tool says run")
+        true))
+
 ; (:m :ref SKIP-DECIDED-ONCE :do "through snapRun on a temp git repo: a suite that fails and then rewrites its own precondition file stays a failed run, a suite whose precondition is false is not executed and is SKIPPED")
 fn ! testSnap! dir: String -> Bool
   (let [(repo (str dir "/snaprepo"))
@@ -144,11 +166,11 @@ fn ! testRecord! dir: String -> Bool
         (assert (stringContains? text ":suites 2 :skipped 1 ") (str "a fullGreen record with a skipped suite says :skipped 1: " text))
         true))
 
-; (:m :ref SKIP-ALLOWLIST-PIN :do "the tracked allowlist is exactly the two e2e suites, growth means editing this test in plain view")
+; (:m :ref SKIP-ALLOWLIST-PIN :do "the tracked allowlist is exactly the two e2e suites and linuxLayoutGateTest (N2-LINUXLAYOUT-DOCKER, needs docker), growth means editing this test in plain view")
 fn ! testPin! -> Bool
   (let [(text (resultOr (fileReadString ".asl/mem/skipAllowed.asn") "MISSING"))
         (paths (listSort (sr/skipAllowedPaths text)))]
-    (do (assert (= paths (list "asl/tools/coord/tests/e2eSmokeTest.asl" "tools/remote/tests/vpsE2eTest.asl")) (str "skipAllowed.asn lists exactly e2eSmokeTest and vpsE2eTest: " (stringJoin paths " ")))
+    (do (assert (= paths (list "asl/packages/asl-target-llvm/tests/linuxLayoutGateTest.asl" "asl/tools/coord/tests/e2eSmokeTest.asl" "tools/remote/tests/vpsE2eTest.asl")) (str "skipAllowed.asn lists exactly linuxLayoutGateTest, e2eSmokeTest and vpsE2eTest: " (stringJoin paths " ")))
         true))
 
 fn ! runTests -> Bool
@@ -161,6 +183,7 @@ fn ! runTests -> Bool
             (d (testRecord! dir))
             (h (testSnap! dir))
             (e (testPin!))
+            (t (testToolOnPath! dir))
             (_ (pathRemove dir))]
         (do (assert a "runner results")
             (assert b "ledger accounting")
@@ -168,4 +191,5 @@ fn ! runTests -> Bool
             (assert d "fullGreen record")
             (assert h "decided once through snapRun")
             (assert e "allowlist pinned")
+            (assert t "toolOnPath precondition")
             true))))
