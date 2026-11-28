@@ -1,5 +1,5 @@
 (module aslAgent/jail
-  :x [Jail envKey secretName? passName? scrubEnv cacheNames jailHome jailCacheEnv! cacheSources! seedCaches! seedCachesWith! upstreamText seedHow linkFree! CliSource resyncNeeded? pickSource resyncCli! cloneKind! cliHeadName cliCopyArgv currentHeads seedReportText childEnv! childEnvIn! jailOf! jailPlan! jailMode lexicalOptIn! jailTool! jailWrap! jailTmp envSignals! refusedArgv lexicalJail seatbeltProfile bwrapArgs denialText? sandboxNote absentNote]
+  :x [withHostDeps! hostDepsOf! Jail envKey secretName? passName? scrubEnv cacheNames jailHome jailCacheEnv! cacheSources! seedCaches! seedCachesWith! upstreamText seedHow linkFree! CliSource resyncNeeded? pickSource resyncCli! cloneKind! cliHeadName cliCopyArgv currentHeads seedReportText childEnv! childEnvIn! jailOf! jailPlan! jailMode lexicalOptIn! jailTool! jailWrap! jailTmp envSignals! refusedArgv lexicalJail seatbeltProfile bwrapArgs denialText? sandboxNote absentNote]
   :i [(aslAgent/agentConfig :a ac)])
 
 ; (:m :ref LEON-RUN-HOME-JAIL :do "B-02: the lexical guard and the HOME swap are not a boundary. A unit child (run, manage, gate) now gets an allowlisted environment and runs under an OS sandbox: sandbox-exec on macOS, bwrap on Linux, writes only under :root, the jail home and the rebuildable caches, the root's own .git and the real HOME unreadable and unwritable, no network beyond loopback unless the unit declares :net true. Where no sandbox tool applies (none installed, or already inside a sandbox, which cannot nest) the child runs under the lexical guard only and the receipt says :sandbox lexical")
@@ -601,10 +601,26 @@ fn ! jailPlan! tool: String lexicalOnly: Bool root: String home: String envRows:
             lists (if (and (under? rroot realHome) (!= rroot realHome)) (cons realHome (ancestorsIn rroot realHome (list))) (list))]
         (Jail :mode "os" :tool tool :root rroot :writes writes :reads reads :lists lists :realHome realHome :net net :signalEnv (signalEnvFor! tool)))))
 
+; (:m :ref JAIL-HOST-DEPS :do "a suite that needs a host tool under the real HOME (the python user site holding pyarrow) is hidden by the tmpfs over HOME; the machine's owner declares those directories in <real HOME>/.asl/config.asn, :agentLoop (:jailHostDeps \"dir:dir\"), and the jail binds them back read-only. A declared directory that does not exist is an infra verdict (exit 125, ERR_JAIL_HOST_DEP), never a red of the code under test")
+fn ! hostDepsOf! realHome: String -> (List String)
+  (if (stringEmpty? realHome)
+    (list)
+    (filter (fn [d] (not (stringEmpty? d)))
+      (stringSplit (optionOr (ac/agentLoopValue (resultOr (fileReadString (str realHome "/.asl/config.asn")) "") ":jailHostDeps") "") ":")))
+
+fn ! withHostDeps! j: Jail deps: (List String) -> Jail
+  (let [missing (filter (fn [d] (not (dir? d))) deps)]
+    (cond
+      ((or (!= j.mode "os") (listEmpty? deps)) j)
+      ((not (listEmpty? missing)) (with j :mode "refused" :why (str "ERR_JAIL_HOST_DEP: declared host dependency missing: " (stringJoin missing " "))))
+      (else (with j :reads (dedupe (listAppend j.reads (map realOr! deps)) (list))))))
+
 fn ! jailOf! root: String home: String envRows: (List String) extraReads: (List String) extraWrites: (List String) net: Bool -> Jail
   (let [realHome (optionOr (envGet "HOME") "")]
-    (jailPlan! (jailTool!) (lexicalOptIn! realHome) root home envRows extraReads extraWrites net realHome
-      (map pairSecond (cacheSources! (envList) realHome))))
+    (withHostDeps!
+      (jailPlan! (jailTool!) (lexicalOptIn! realHome) root home envRows extraReads extraWrites net realHome
+        (map pairSecond (cacheSources! (envList) realHome)))
+      (hostDepsOf! realHome)))
 
 fn sbQuote p: String -> String
   (str "\"" (stringReplace (stringReplace p "\\" "\\\\") "\"" "\\\"") "\"")
@@ -664,7 +680,9 @@ fn absentNote j: Jail -> String
   (str "ERR_RUN_SANDBOX_ABSENT: not run, " j.why "; a unit process runs only inside an OS sandbox")
 
 fn refusedArgv j: Jail -> (List String)
-  (list "/bin/sh" "-c" "printf '%s\\n' \"$1\" >&2; exit 126" "sh" (absentNote j))
+  (if (stringStartsWith? j.why "ERR_JAIL_HOST_DEP")
+    (list "/bin/sh" "-c" "printf '%s\\n' \"$1\" >&2; exit 125" "sh" j.why)
+    (list "/bin/sh" "-c" "printf '%s\\n' \"$1\" >&2; exit 126" "sh" (absentNote j)))
 
 ; (:m :ref AGENT-LINUX-REDS-2 :do "bwrap is the process the harness signals and it dies of SIGTERM at once, taking a child that ignores TERM down with it by its death signal, so a kill never reached its KILL step; bwrap now ignores TERM (env --ignore-signal) and the child gets the default again (env --default-signal), so TERM reaches the child alone and a child that survives it meets KILL as under sandbox-exec")
 ; (:m :ref AGENT-LINUX-REDS-2 :do "the TERM wrapper needs an env that knows --ignore-signal and --default-signal (coreutils 8.31); probed by running it, and a bwrap jail on an env without them keeps the plain argv and says so once on stderr")
