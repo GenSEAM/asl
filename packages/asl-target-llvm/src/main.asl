@@ -106,7 +106,7 @@ fn ! emitLlvmProgramNativeIn! m: irTy/SsaModule entry: String mode: String targe
                       (cond
                         ((or (= mode "") (= mode "0")) (ssa/emitLlvmProgram (opt/hoistConstants r) entry))
                         ((or (= mode "1") (or (= mode "asan") (or (= mode "notrace") (or (= mode "asanNotrace") (= mode "notraceStats")))))
-                          (match (ssa/emitLlvmProgram (dsp/dropSpec (rc/rcModule (opt/hoistConstants r) user)) entry)
+                          (match (ssa/emitLlvmProgramOpts (dsp/dropSpec (rc/rcModule (opt/hoistConstants r) user)) entry (ssa/EmitOpts :rc true :untraced (or (= mode "notrace") (or (= mode "asanNotrace") (= mode "notraceStats")))))
                             ((err ds) (err ds))
                             ((ok text) (match (dsp/finishText (rc/rcFinishTextCounted text (or (= mode "asan") (= mode "asanNotrace")) (or (= mode "notrace") (or (= mode "asanNotrace") (= mode "notraceStats"))) (!= mode "notrace")))
                                          ((err why) (err (list (irTy/makeIrDiag "ERR_LLVM_DROPSPEC" why "asl-target-llvm"))))
