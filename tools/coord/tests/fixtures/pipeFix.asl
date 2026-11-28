@@ -15,7 +15,7 @@ fn hubSock root: String -> String
 
 fn ! cleanup dir: String -> Unit
   (let [(_ (pathRemove (hubSock dir)))
-        (_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)))] ())
+        (_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] ())
 
 fn ! sh c: String -> String
   (resultOr (fr/shellOut c 60000) "")

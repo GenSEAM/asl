@@ -56,11 +56,8 @@ fn racyNs -> Int64
   2000000000
 
 fn ! toolchainId! -> (Option String)
-  (match (procExePath)
-    ((err _) (none))
-    ((ok exe) (let [(parts (stringSplit exe "/"))
-                    (name (optionOr (listGet parts (- (listLength parts) 2)) ""))]
-      (if (and (stringStartsWith? name "cli-") (= (stringLength name) 68)) (some name) (none)))))
+  (let [(name (optionOr (listLast (stringSplit (optionOr (envGet "ASL_NATIVE_CLI_DIR") "") "/")) ""))]
+    (if (and (stringStartsWith? name "cli-") (= (stringLength name) 68)) (some name) (none)))
 
 fn ! cfgLine! path: String -> (Option String)
   (if (not (fileExists? path)) (some "")
@@ -120,7 +117,10 @@ fn ! tokenDir! dir: String depth: Int64 acc: TokAcc -> (Option TokAcc)
       ((ok names) (tokenEntries! dir (listSort names) depth acc))))
 
 fn ! allUnder? root: String paths: (List String) -> Bool
-  (listAll? (fn [(p String)] -> Bool (stringStartsWith? p (str root "/"))) paths)
+  (listAll? (fn [(p String)] -> Bool
+              (and (stringStartsWith? p (str root "/"))
+                   (not (listAny? (fn [(s String)] -> Bool (stringStartsWith? s ".")) (stringSplit (optionOr (stringSlice p (+ (stringLength root) 1) (stringLength p)) "") "/")))))
+            paths)
 
 fn ! tokenFor! root: String paths: (List String) -> (Option (Pair String Int64))
   (if (or (stringEmpty? root) (not (allUnder? root paths))) (none)
@@ -249,13 +249,20 @@ fn ! sessionWrite! dir: String file: String digest: String paths: (List String) 
               ((err _) (dropTmp! tmp))
               ((ok _) (match (pathRename tmp file) ((ok _) ()) ((err _) (dropTmp! tmp))))))))))
 
+fn ! closureMemoSession! dir: String tool: String real: String file: String -> ClosureMemo
+  (let [(m (closureMemoCore! dir tool real))]
+    (do (match m.paths ((some ps) (if (= m.state "off") () (sessionWrite! dir file m.digest ps))) ((none) ()))
+        m))
+
 fn ! closureMemoWith! dir: String tool: String real: String -> ClosureMemo
   (let [(file (sessionFile! dir real tool))]
     (match (sessionRead! file)
-      ((some s) (ClosureMemo :state "hit" :paths (some (pairSecond s)) :digest (pairFirst s)))
-      ((none) (let [(m (closureMemoCore! dir tool real))]
-        (do (match m.paths ((some ps) (if (= m.state "off") () (sessionWrite! dir file m.digest ps))) ((none) ()))
-            m)))))
+      ((none) (closureMemoSession! dir tool real file))
+      ((some s) (match (memoShas! (pairSecond s))
+        ((none) (closureMemoSession! dir tool real file))
+        ((some shas) (if (= (digestOf (pairSecond s) shas) (pairFirst s))
+                       (ClosureMemo :state "hit" :paths (some (pairSecond s)) :digest (pairFirst s))
+                       (closureMemoSession! dir tool real file)))))))
 
 fn ! closureMemoIn! dir: String real: String -> ClosureMemo
   (match (toolchainId!)

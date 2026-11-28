@@ -7,7 +7,7 @@ fn ! scratch -> String
   (str (resultOr (realPath ".") ".") "/.asl/cache/stubHostJailTest-" (stringFromInt64 (procSelf)))
 
 fn ! cleanup dir: String -> Bool
-  (= (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)).exit 0)
+  (= (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)).exit 0)
 
 fn under? p: String base: String -> Bool
   (or (= p base) (stringStartsWith? p (str base "/")))

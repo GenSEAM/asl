@@ -1,6 +1,6 @@
 (module asl-tools/coord/tests/mergeBatchTest
   :x [runTests]
-  :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf) (asl-tools/vcs/vcs :a v)])
+  :i [(asl-tools/coord/conductor :a cd) (asl-tools/vcs/git :a g) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
 
 ; (:m :ref TRAIN-BATCH-BRANCHES :do "batch merge: a (:train :batch K) ladder row lets one train carry up to K merging units whose branches change disjoint files; a green train merges every member that is in dev afterwards, a red one branch carries alone is that unit's red and a retry for the others, a red of a combination makes every member run alone; the passengers' results reach the conductor through the leader's pass file and each passenger gets its own transition")
 
@@ -442,10 +442,17 @@ fn ! dirsOf wt: String path: String -> Bool
         (_ (map (fn [(k Int64)] -> Bool (ok? (dirCreate (str wt "/" (stringJoin (listTake parts k) "/"))))) (range 1 (listLength parts))))]
     true)
 
+fn ! plainCommit! dir: String paths: (List String) msg: String -> Int64
+  (let [(tx (g/prepare! dir paths))]
+    (if (not tx.ok) 1
+      (let [(o (g/finish! dir tx msg paths))
+            (_ (g/discard! tx))]
+        (if (or (= o.exit 0) (= o.exit 2)) 0 o.exit))))
+
 fn ! unitCommit! wt: String rows: (List (Pair String String)) -> Bool
   (let [(_ (map (fn [(r (Pair String String))] -> Bool (let [(_ (dirsOf wt (pairFirst r)))] (ok? (fileWrite (str wt "/" (pairFirst r)) (pairSecond r))))) rows))
-        (c (v/commit! wt wt (map (fn [(r (Pair String String))] -> String (pairFirst r)) rows) "(:c :a t :do \"unit\" :g none :ev (MG))" "warn"))]
-    (= c.code 0))
+        (c (plainCommit! wt (map (fn [(r (Pair String String))] -> String (pairFirst r)) rows) "(:c :a t :do \"unit\" :g none :ev (MG))"))]
+    (= c 0))
 
 fn ! testPlanClasses root: String -> Bool
   (let [(repo (pf/repoIn root))
@@ -457,7 +464,7 @@ fn ! testPlanClasses root: String -> Bool
         (_ (fileWrite (str repo "/asl/packages/bare/src/x.txt") "x"))
         (_ (dirsOf repo "asl/packages/bare2/manifest.asn"))
         (_ (fileWrite (str repo "/asl/packages/bare2/manifest.asn") "(:package aliasX\n)\n"))
-        (pre (v/commit! repo repo (list "asl/packages/oldpkg/src/o.asl" "asl/packages/oldpkg/manifest.asn" "asl/packages/bare/src/x.txt" "asl/packages/bare2/manifest.asn") "(:c :a t :do \"base\" :g none :ev (MG))" "warn"))
+        (pre (plainCommit! repo (list "asl/packages/oldpkg/src/o.asl" "asl/packages/oldpkg/manifest.asn" "asl/packages/bare/src/x.txt" "asl/packages/bare2/manifest.asn") "(:c :a t :do \"base\" :g none :ev (MG))"))
         (ids (list "A1" "A2" "A3" "D1" "D2" "D3" "P1" "P2" "S1" "S2" "S3" "S4" "D4"))
         (wts (map (fn [(id String)] -> String (pf/seedUnit! root (pf/unitIn id "true") "merging" "")) ids))
         (wt (fn [(id String)] -> String (str root "/wts/asex-" id)))
@@ -488,7 +495,7 @@ fn ! testPlanClasses root: String -> Bool
         (_ (fileWrite (str store "/ladder.asn") "(:train :batch 1)\n"))
         (off (plan "A1"))
         (clean (fn [(l (List String))] -> Bool (listAll? (fn [(i String)] -> Bool (or (stringStartsWith? i "D") (stringStartsWith? i "S"))) l)))]
-    (do (assert (and (= pre.code 0) (listAll? (fn [(w String)] -> Bool (not (stringEmpty? w))) wts) (listAll? (fn [(x Bool)] -> Bool x) done)) (str "fixture: repo with oldpkg and thirteen unit branches: " (stringJoin (map (fn [(x Bool)] -> String (if x "1" "0")) done) "")))
+    (do (assert (and (= pre 0) (listAll? (fn [(w String)] -> Bool (not (stringEmpty? w))) wts) (listAll? (fn [(x Bool)] -> Bool x) done)) (str "fixture: repo with oldpkg and thirteen unit branches: " (stringJoin (map (fn [(x Bool)] -> String (if x "1" "0")) done) "")))
         (assert (= a1 (list "A2" "A3" "P1")) (str "an additive leader packs only additive units, one per package, none shadowing main: " (stringJoin a1 ",")))
         (assert (clean s1) (str "a shared leader takes no additive unit: " (stringJoin s1 ",")))
         (assert (clean d1) (str "a unit whose package name is a directory of main is shared: " (stringJoin d1 ",")))

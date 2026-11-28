@@ -24,7 +24,7 @@ fn ! sweepDeadRoots! cacheDir: String -> Int64
         (listLength dead))))
 
 fn ! cleanup dir: String -> Unit
-  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)))] ())
+  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] ())
 
 fn ! fixtureBinary! -> String
   (let [(d (fr/runOneLimited (fr/job (list (fr/nativeCli!) "run" "asl/tools/nativeTest.asl" "prepare" "asl/tools/coord/tests/conductorStage.asl") "." (fr/childEnv (list)))

@@ -8,7 +8,7 @@ fn ! scratch -> String
   (str (resultOr (realPath ".") ".") "/.asl/cache/leaseRaceTest-" (stringFromInt64 (procSelf)))
 
 fn ! cleanup dir: String -> Unit
-  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)))] ())
+  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] ())
 
 fn ! sleeper! -> Int64
   (match (fr/spawnSep (list "sh" "-c" "exec sleep 60") "." (fr/childEnv (list)))

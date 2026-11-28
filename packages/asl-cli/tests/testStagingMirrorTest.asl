@@ -31,7 +31,7 @@ fn ! testDeletedModuleLeavesStaging! -> Bool
         (wD (fileWrite (str root "/data/keep.txt") "k\n"))
         (wIgn (fileWrite (str root "/.gitignore") "data/\n"))
         (wTest (fileWrite (str root "/theTest.asl") (testSource)))
-        (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 8)))
+        (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 0)))
         (stage (str (repoRoot!) "/.asl/cache/nativeTest/outsidePkg/" (bytesSha256 (stringToBytes (resultOr (realPath root) root)))))
         (run1 (runAslTest! (str root "/theTest.asl")))
         (b1 (ok? (fileReadString (str stage "/b.asl"))))

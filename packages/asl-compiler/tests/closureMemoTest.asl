@@ -94,13 +94,30 @@ fn ! testSession work: String -> Bool
         (a (cc/closureMemoWith! memo "tool1" entry))
         (b (cc/closureMemoWith! memo "tool1" entry))
         (w4 (put! dep (depSrc "42")))
-        (slept (sleepMs 3300))
-        (c (cc/closureMemoWith! memo "tool1" entry))]
+        (c (cc/closureMemoWith! memo "tool1" entry))
+        (d (cc/closureMemoWith! memo "tool1" entry))]
     (do (assert (and (ok? made) (and w1 (and w2 (and w3 w4)))) "session fixture written")
         (assert (= a.state "miss") "the first call of a run computes")
         (assert (and (= b.state "hit") (and (= b.digest a.digest) (= (pathsOf b) (pathsOf a)))) "the second call of the same run reuses it with the same digest")
-        (assert (= c.state "miss") "after the session window an edit is seen again")
+        (assert (= c.state "miss") "an edit inside the session window is seen: the session re-hashes the closure")
         (assert (not (= c.digest a.digest)) "and its digest differs")
+        (assert (and (= d.state "hit") (= d.digest c.digest)) "and the unchanged recomputed closure then hits again")
+        true))
+
+fn ! testDotDir work: String -> Bool
+  (let [(tree (str work "/treeD"))
+        (memo (str work "/memoD"))
+        (hid (str tree "/.hid"))
+        (entry (str hid "/main.asl"))
+        (made (dirCreate hid))
+        (w1 (put! (str tree "/.asl.config.asn") "(:aslConfig :workspace \"md\")\n"))
+        (w2 (put! (str tree "/dep.asl") (depSrc "41")))
+        (w3 (put! entry (mainSrc)))
+        (a (cc/closureMemoCore! memo "tool1" entry))
+        (b (cc/closureMemoCore! memo "tool1" entry))]
+    (do (assert (and (ok? made) (and w1 (and w2 w3))) "dot-dir fixture written")
+        (assert (some? a.paths) "the entry under a dot dir still has a closure")
+        (assert (and (= a.state "miss") (= b.state "miss")) "a closure under a dot dir the index never walks is never memoized")
         true))
 
 fn ! runTests -> Bool
@@ -109,5 +126,6 @@ fn ! runTests -> Bool
     (do (assert (and (ok? made) (not (stringEmpty? work))) "mktemp -d makes a work directory")
         (assert (testMemo work) "testMemo")
         (assert (testSession work) "testSession")
+        (assert (testDotDir work) "testDotDir")
         (assert (ok? (fr/shellOut (str "rm -rf '" work "'") 10000)) "work directory removed")
         true))

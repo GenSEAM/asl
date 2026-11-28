@@ -7,7 +7,7 @@ fn ! scratch name: String -> String
   (str (resultOr (realPath ".") ".") "/.asl/cache/queueFeedTest-" (stringFromInt64 (procSelf)) "-" name)
 
 fn ! cleanup dir: String -> Unit
-  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)))] ())
+  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] ())
 
 fn ! ctxOf dir: String -> cd/Ctx
   (cd/Ctx :dir dir :holder "queueFeedTest" :ttlMs 600000 :maxWait 400 :maxSame 3 :stageSec 30 :maxDesc 8

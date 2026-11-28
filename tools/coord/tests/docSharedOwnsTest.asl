@@ -8,7 +8,7 @@ fn ! root name: String -> String
   (str (optionOr (envGet "TMPDIR") "/tmp") "/docSharedOwnsTest-" (stringFromInt64 (procSelf)) "-" name)
 
 fn ! rm! dir: String -> Bool
-  (= (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)).exit 0)
+  (= (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)).exit 0)
 
 fn srcOf name: String -> String
   (str "asl/packages/pk/src/" name ".asl")
@@ -50,7 +50,7 @@ fn ! refusal store: String id: String -> String
 fn ! repo! dir: String -> Bool
   (let [(repo (str dir "/repo"))
         (_ (dirCreate (str repo "/asl/packages/pk/src")))
-        (inited (= (fr/runOneLimited (fr/job (list "git" "init" "-q" "-b" "main" repo) dir (fr/childEnv (list))) (fr/limits 60 4)).exit 0))
+        (inited (= (fr/runOneLimited (fr/job (list "git" "init" "-q" "-b" "main" repo) dir (fr/childEnv (list))) (fr/limits 60 0)).exit 0))
         (doc (ok? (fileWrite (str repo "/" (docFile)) "(:doc :symbol \"asl/packages/pk/src/a.asl#old\" :text \"returns one\")\n")))
         (srcs (map (fn [(n String)] -> Bool (ok? (fileWrite (str repo "/" (srcOf n)) "x\n"))) (list "a" "b" "d" "e")))]
     (and inited (and doc (listAll? (fn [(b Bool)] -> Bool b) srcs))))

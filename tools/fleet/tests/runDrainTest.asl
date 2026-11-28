@@ -8,7 +8,7 @@ fn ! scratch -> String
   (str (resultOr (realPath ".") ".") "/.asl/cache/runDrainTest-" (stringFromInt64 (procSelf)))
 
 fn ! cleanup dir: String -> Unit
-  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)))] ())
+  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] ())
 
 fn scriptFor marker: String life: String -> String
   (str "i=1; while [ $i -le 200 ]; do echo line$i; echo err$i >&2; i=$((i+1)); done; touch " marker "; exec sleep " life)

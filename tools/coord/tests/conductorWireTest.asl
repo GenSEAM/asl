@@ -8,7 +8,7 @@ fn ! scratch name: String -> String
   (str (resultOr (realPath ".") ".") "/.asl/cache/conductorWireTest-" (stringFromInt64 (procSelf)) "-" name)
 
 fn ! cleanup dir: String -> Unit
-  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)))] ())
+  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] ())
 
 fn gatewayText -> String
   (str "(:gateway :v 2 :models ("

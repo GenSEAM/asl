@@ -50,7 +50,7 @@ fn ! testStagingAcrossRuns! -> Bool
         (wD (fileWrite (str root "/data/rows.bin") (stringRepeat "r" 65536)))
         (wIgn (fileWrite (str root "/.gitignore") "data/\n"))
         (wTest (fileWrite (str root "/theTest.asl") (testSource)))
-        (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 8)))
+        (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 0)))
         (stage (str (repoRoot!) "/.asl/cache/nativeTest/outsidePkg/" (bytesSha256 (stringToBytes (resultOr (realPath root) root)))))
         (testPath (str root "/theTest.asl"))
         (run1 (runStaged! testPath))
@@ -66,7 +66,7 @@ fn ! testStagingAcrossRuns! -> Bool
         (a3text (resultOr (fileReadString (str stage "/a.asl")) ""))
         (both (fr/runPoolLimited (list (aslTest! testPath) (aslTest! testPath)) 2 (fr/limits 900 64)))
         (left (leftovers! stage))
-        (removed (fr/runOneLimited (fr/job (list "rm" "-rf" "--" root) "/" (fr/childEnv (list))) (fr/limits 60 4)))]
+        (removed (fr/runOneLimited (fr/job (list "rm" "-rf" "--" root) "/" (fr/childEnv (list))) (fr/limits 60 0)))]
     (do
       (assert (and (ok? made) (and (ok? wCfg) (and (ok? wA) (and (ok? wD) (and (ok? wTest) (= gitInit.exit 0)))))) "fixture written")
       (assert (= run1.exit 0) (str "first run passes: " run1.out))

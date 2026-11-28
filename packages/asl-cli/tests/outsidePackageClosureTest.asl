@@ -62,7 +62,7 @@ fn ! buildFixture! root: String -> (Result String String)
               (ignDir (dirCreate (str root "/data/ignored")))
               (wIgn (writeFile! (str root "/data/ignored/big.txt") "9\n"))
               (wGitIgnore (writeFile! (str root "/.gitignore") "data/ignored/\n"))
-              (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 8)))
+              (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 0)))
               (wTest (writeFile! testPath (testSource)))]
           (match wCfg
             ((err e) (err (str "cannot write .asl.config.asn: " e)))

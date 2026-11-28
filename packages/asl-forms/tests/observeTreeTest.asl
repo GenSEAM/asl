@@ -44,7 +44,7 @@ fn ! mutate! root: String -> Bool
     (match (fileReadString p) ((err _) false) ((ok text) (ok? (fileWrite p (mutantSource text))))))
 
 fn ! gitInit! root: String -> Bool
-  (let [(d (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 8)))] (= d.exit 0))
+  (let [(d (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 0)))] (= d.exit 0))
 
 fn ! fixture! ws: String root: String -> Bool
   (and (and (ok? (dirCreate (str root "/asl"))) (ok? (dirCreate (str root "/.asl/mem"))))

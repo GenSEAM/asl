@@ -72,7 +72,7 @@ fn ! testAtomicStage! -> Bool
         (left (partsLeft! outside digest))
         (pool (fr/runPoolLimited (list (aslTest! (str root "/loose.asl")) (aslTest! (str root "/loose.asl"))) 2 (fr/limits 900 64)))
         (left2 (partsLeft! outside digest))
-        (removed (fr/runOneLimited (fr/job (list "rm" "-rf" "--" root) "/" (fr/childEnv (list))) (fr/limits 60 4)))]
+        (removed (fr/runOneLimited (fr/job (list "rm" "-rf" "--" root) "/" (fr/childEnv (list))) (fr/limits 60 0)))]
     (do
       (assert (and (ok? made) (and (ok? wSrc) (ok? wScript))) "fixture written")
       (assert (= started.exit 0) (str "poller started: " started.out))
@@ -110,7 +110,7 @@ fn ! testPruneKeepsFresh! -> Bool
 ; (:m :ref ASLCLI-PREEXISTING-REDS :do "the keep and prune sides of the fresh guard through a real package stage: after one asl test of a fixture package, fresh files no copy wrote are planted in its mirror; a second run keeps those whose source lives (the toolchain root under asl/ and under tools/, the package root past the workspace segment, here an ignored file) and prunes those whose source is gone, and a flat copy is matched by its whole rel, not by its tail")
 fn ! plant! path: String -> Bool
   (let [(parts (stringSplit path "/"))
-        (_ (fr/runOneLimited (fr/job (list "mkdir" "-p" (stringJoin (listTake parts (- (listLength parts) 1)) "/")) "/" (fr/childEnv (list))) (fr/limits 30 4)))]
+        (_ (fr/runOneLimited (fr/job (list "mkdir" "-p" (stringJoin (listTake parts (- (listLength parts) 1)) "/")) "/" (fr/childEnv (list))) (fr/limits 30 0)))]
     (ok? (fileWrite path "planted\n")))
 
 fn ! testLiveSourceSides! -> Bool
@@ -123,7 +123,7 @@ fn ! testLiveSourceSides! -> Bool
         (dLive (dirCreate (str root "/live")))
         (wLive (fileWrite (str root "/live/kept.txt") "k\n"))
         (wSolo (fileWrite (str root "/solo.txt") "s\n"))
-        (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 8)))
+        (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 0)))
         (stage (str (repoRoot!) "/.asl/cache/nativeTest/outsidePkg/" (bytesSha256 (stringToBytes (resultOr (realPath root) root)))))
         (pkg (str stage "/stageracelive"))
         (run1 (runStaged! (str root "/theTest.asl")))
@@ -136,7 +136,7 @@ fn ! testLiveSourceSides! -> Bool
         (run2 (runStaged! (str root "/theTest.asl")))
         (results (map fileExists? (list toolAsl toolOther pkgTail gone flat)))
         (_ (map (fn [(f String)] -> Bool (ok? (pathRemove f))) (list toolAsl toolOther pkgTail gone flat)))
-        (removed (fr/runOneLimited (fr/job (list "rm" "-rf" "--" root) "/" (fr/childEnv (list))) (fr/limits 60 4)))
+        (removed (fr/runOneLimited (fr/job (list "rm" "-rf" "--" root) "/" (fr/childEnv (list))) (fr/limits 60 0)))
         (at (fn [(i Int64)] -> Bool (optionOr (listGet results i) false)))]
     (do (assert (and (ok? made) (and (ok? wCfg) (and (ok? wA) (and (ok? wT) (and (ok? wIgn) (and (ok? wLive) (and (ok? wSolo) (= gitInit.exit 0)))))))) "live fixture written")
         (assert (= run1.exit 0) (str "first run passes: " run1.out))

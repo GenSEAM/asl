@@ -11,7 +11,7 @@ fn ! sh! cmd: String -> String
   (resultOr (fr/shellOut cmd 120000) "")
 
 fn ! cleanup root: String -> String
-  (let [(d (fr/runOneLimited (fr/job (list "rm" "-rf" root) "." (fr/childEnv (list))) (fr/limits 60 4)))]
+  (let [(d (fr/runOneLimited (fr/job (list "rm" "-rf" root) "." (fr/childEnv (list))) (fr/limits 60 0)))]
     (if (and (= d.exit 0) (not (fileExists? root))) "" (str "exit " (stringFromInt64 d.exit) " " d.verdict " " d.out)))
 
 fn ! git dir: String argv: (List String) -> String

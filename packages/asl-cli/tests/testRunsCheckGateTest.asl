@@ -32,7 +32,7 @@ fn ! testCheckRejectionFailsTest! -> Bool
         (made (dirCreate root))
         (wCfg (fileWrite (str root "/.asl.config.asn") "(:asl-config :workspace \"testcheckfixture\")\n"))
         (wTest (fileWrite (str root "/reproTest.asl") (testSource)))
-        (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 8)))
+        (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 0)))
         (wLibBad (fileWrite (str root "/reproLib.asl") (libSource false)))
         (bad (runAslTest! (str root "/reproTest.asl")))
         (wLibGood (fileWrite (str root "/reproLib.asl") (libSource true)))

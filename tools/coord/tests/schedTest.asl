@@ -7,7 +7,7 @@ fn ! scratch name: String -> String
   (str (resultOr (realPath ".") ".") "/.asl/cache/schedTest-" (stringFromInt64 (procSelf)) "-" name)
 
 fn ! cleanup dir: String -> Unit
-  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)))] ())
+  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] ())
 
 fn st goodput: Float64 prev: Float64 rate: Float64 freeMB: Int64 load: Float64 -> sc/Stats
   (sc/Stats :goodput goodput :prev prev :rateShare rate :freeMB freeMB :load load :cores 8 :flat 0)

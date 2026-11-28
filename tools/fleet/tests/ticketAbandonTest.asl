@@ -39,4 +39,4 @@ fn ! runTests -> Bool
       true)
 
 fn ! rmDir dir: String -> Bool
-  (let [(d (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 16)))] (= d.exit 0))
+  (let [(d (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] (= d.exit 0))

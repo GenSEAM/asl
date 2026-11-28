@@ -36,7 +36,7 @@ fn ! buildFixture! root: String entry: String -> (Result String String)
             (wCfg (fileWrite (str root "/.asl.config.asn") (configSource entry)))
             (testPath (str root "/theTest.asl"))
             (wTest (fileWrite testPath (testSource)))
-            (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 8)))]
+            (gitInit (fr/runOneLimited (fr/job (list "git" "init" "-q") root (fr/childEnv (list))) (fr/limits 60 0)))]
         (if (and (and (ok? w1) (ok? w2)) (and (and (ok? wIgn) (ok? wCfg)) (and (ok? wTest) (= gitInit.exit 0))))
           (ok testPath)
           (err "fixture files not written")))))

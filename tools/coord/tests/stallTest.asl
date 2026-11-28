@@ -10,13 +10,13 @@ fn ! scratch name: String -> String
   (str (resultOr (realPath ".") ".") "/.asl/cache/stallTest-" (stringFromInt64 (procSelf)) "-" name)
 
 fn ! cleanup dir: String -> Unit
-  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 4)))] ())
+  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] ())
 
 fn ! put path: String text: String -> Bool
-  (let [(_ (fr/runOneLimited (fr/job (list "mkdir" "-p" (optionOr (listHead (stringSplit (stringReverse path) "/")) "")) "." (fr/childEnv (list))) (fr/limits 30 4)))] true)
+  (let [(_ (fr/runOneLimited (fr/job (list "mkdir" "-p" (optionOr (listHead (stringSplit (stringReverse path) "/")) "")) "." (fr/childEnv (list))) (fr/limits 30 0)))] true)
 
 fn ! mk dir: String -> Bool
-  (let [(d (fr/runOneLimited (fr/job (list "mkdir" "-p" dir) "." (fr/childEnv (list))) (fr/limits 30 4)))] (= d.exit 0))
+  (let [(d (fr/runOneLimited (fr/job (list "mkdir" "-p" dir) "." (fr/childEnv (list))) (fr/limits 30 0)))] (= d.exit 0))
 
 fn turn n: Int64 reply: String -> String
   (str "(:served :turn " (stringFromInt64 n) " :model \"m\")\n(:turn " (stringFromInt64 n) " :reply \"" reply "\")\n")

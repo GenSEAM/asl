@@ -44,7 +44,7 @@ fn ! closedRunWith! tag: String task: String gate: (fn [String] -> String) repli
         journalDir (str root "/.asl/run/agentLoop")
         journalName (optionOr (listHead (filter (fn [n] (stringEndsWith? n ".journal")) (resultOr (dirList journalDir) (list)))) "")
         journal (resultOr (fileReadString (str journalDir "/" journalName)) "")
-        logged (fr/runOneLimited (fr/job (list "git" "log" "-1" "--format=%s" (str "--output=" root ".subject")) root (fr/childEnv (list))) (fr/limits 10 8))
+        logged (fr/runOneLimited (fr/job (list "git" "log" "-1" "--format=%s" (str "--output=" root ".subject")) root (fr/childEnv (list))) (fr/limits 10 0))
         message (resultOr (fileReadString (str root ".subject")) "")
         subject (resultOr (fileReadString (str root "/subject.txt")) "")
         cleaned (and (ok? (pathRemove root)) (and (ok? (pathRemove (str root ".subject"))) (or (ok? (pathRemove (str root ".seen"))) true)))]

@@ -56,7 +56,7 @@ fn ! journalOf root: String out: String -> String
   (readOr (str root "/.asl/run/agentLoop/" (fieldAfter out ":session \"") ".journal"))
 
 fn ! removeTree root: String -> Bool
-  (= (fr/runOneLimited (fr/job (list "rm" "-rf" root) "/" (fr/childEnv (list))) (fr/limits 30 4)).exit 0)
+  (= (fr/runOneLimited (fr/job (list "rm" "-rf" root) "/" (fr/childEnv (list))) (fr/limits 30 0)).exit 0)
 
 fn ! runTests -> Bool
   (match (host)

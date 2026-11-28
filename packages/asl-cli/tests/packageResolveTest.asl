@@ -67,7 +67,7 @@ fn ! duplicateFiles! dir: String -> (List (Pair String String))
 fn ! testOutsideDuplicateModuleNotAmbiguous! -> Bool
   (let [(dir (str "/tmp/aslPkgResolveOutside_" (stamp!)))
         (wrote (writeAll! (duplicateFiles! dir)))
-        (git (fr/runOneLimited (fr/job (list "git" "init" "-q") dir (fr/childEnv (list))) (fr/limits 60 8)))]
+        (git (fr/runOneLimited (fr/job (list "git" "init" "-q") dir (fr/childEnv (list))) (fr/limits 60 0)))]
     (match wrote
       ((err e) (assert false (str "fixture setup failed: " e)))
       ((ok _)
