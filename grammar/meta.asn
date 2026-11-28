@@ -9,7 +9,9 @@
          (:key tags :value list :check "every word is in :tags below")
          (:key effect :value atom :check "one of :effects below")
          (:key adopted :value atom :check "an :id in .asl/mem/principles.asn")
-         (:key why :value string :check "at most :whyWords words; the only prose allowed"))
+         (:key do :value string :check "a nonempty string, the one-line what and why; no word ceiling")
+         (:key note :value string :check "a nonempty string, a one-line note; no word ceiling")
+         (:key why :value string :check "at most :whyWords words; python and shell comments only: in .asl the reader rejects :why (ERR_READ_COMMENT, aslGrammar.asn rule whyKey) and the live .asl keys are ref do tags effect adopted gate note"))
   :tags (agy audit budget cache claims codex core gateway harness hostSubject journal leon owns prompt signals transport window)
   :effects (pure io net proc)
   :whyWords 8

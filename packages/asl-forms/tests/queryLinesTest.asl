@@ -27,11 +27,11 @@ fn ! runTests -> Bool
         (gone (and (ok? (pathRemove (str src "/a.asl"))) (ok? (pathRemove (str src "/b.asl"))) (ok? (pathRemove src)) (ok? (pathRemove dir))))]
     (do
       (assert (and mk w) "fixture: a workspace under the test's own TMPDIR dir")
-      (assert (stringContains? out "(:at \"src/a.asl:4\" :after \"outer\" :text \"") (str "a hit names path:line and the nearest definition above it: " out))
+      (assert (stringContains? out "(:at \"src/a.asl:4\" :in \"src/a.asl#outer\" :text \"") (str "a hit names path:line and the enclosing file#symbol for (:read :file F :symbol S): " out))
       (assert (stringContains? out " allResultsTotal2 pad ") (str "the excerpt holds the whole token around a partial query: " out))
       (assert (not (stringContains? out ":text \"a")) (str "the excerpt starts on a delimiter, not inside the run of a before the match: " out))
       (assert (not (stringContains? out "b\")")) (str "the excerpt ends on a delimiter, not inside the run of b after the match: " out))
-      (assert (stringContains? out2 "(:at \"src/a.asl:4\" :after \"outer\"") "a case-insensitive query keeps the line number")
+      (assert (stringContains? out2 "(:at \"src/a.asl:4\" :in \"src/a.asl#outer\"") "a case-insensitive query keeps the line number")
       (assert (stringContains? out3 "(:at \"src/b.asl:2\"") (str "the long-token hit names its line: " (optionOr (stringSlice out3 0 (min 300 (stringLength out3))) "")))
       (assert (< (stringLength out3) 900) (str "one hit on a 4 KB token stays bounded: " (stringFromInt64 (stringLength out3))))
       (assert (stringContains? (textOf out3) "needle") "the bounded excerpt still holds the match")

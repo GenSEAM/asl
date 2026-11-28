@@ -1,5 +1,5 @@
 (module asl-gates/metaAudit
-  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! fileLang scanText! scanFile! auditPaths! tally receipt baselineText parseBaseline seedCaseReceipts main]
+  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! loadCtxMem! fileLang scanText! scanFile! auditPaths! auditPathsAt! tally receipt baselineText parseBaseline parseViolationBaseline applyViolationBaseline seedViolationBaseline syncViolationBaseline violationCounts seedCaseReceipts main]
   :i [(asl-parser/reader :a rd) (asl-parser/lexer :a lx) (asl-parser/ast :a ast)])
 
 (schema MetaSpec
@@ -17,7 +17,8 @@
   (:f decisions String)
   (:f decisionFiles (List String))
   (:f tests (List String))
-  (:f tracked (List String)))
+  (:f tracked (List String))
+  (:f rowIds (Map String Bool) :default (mapEmpty)))
 
 (schema Violation
   (:f file String)
@@ -151,7 +152,27 @@ fn packageTests! root: String -> (List String)
 fn listLines text: String -> (List String)
   (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (map (fn [(l String)] -> String (stringTrim l)) (splitLines (stringToBytes text) text)))
 
+fn idTokenOf part: String -> String
+  (let [(a (optionOr (listHead (stringSplit part "\n")) "")) (b (optionOr (listHead (stringSplit a ")")) "")) (c (optionOr (listHead (stringSplit b " ")) ""))]
+    (stringReplace c "\"" ""))
+
+fn ledgerIds text: String -> (List String)
+  (filter (fn [(t String)] -> Bool (not (stringEmpty? t))) (map idTokenOf (optionOr (listTail (stringSplit text ":id ")) (list))))
+
+fn memLedger? p: String -> Bool
+  (and (stringStartsWith? p ".asl/mem/") (stringEndsWith? p ".asn"))
+
+fn rowIdMapOf! root: String files: (List String) -> (Map String Bool)
+  (fold (fn [(acc (Map String Bool)) (p String)] -> (Map String Bool)
+          (if (memLedger? p)
+            (fold (fn [(m (Map String Bool)) (id String)] -> (Map String Bool) (mapSet m id true)) acc (ledgerIds (readOr! (joinPath root p) "")))
+            acc))
+        (mapEmpty) files)
+
 fn loadCtx! root: String spec: MetaSpec tracked: (List String) -> Ctx
+  (loadCtxMem! root spec tracked tracked)
+
+fn loadCtxMem! root: String spec: MetaSpec tracked: (List String) memFiles: (List String) -> Ctx
   (Ctx :root root :spec spec
        :rules (str (readOr! (joinPath root "asl/grammar/rules.asn") "")
                   "\n"
@@ -160,7 +181,8 @@ fn loadCtx! root: String spec: MetaSpec tracked: (List String) -> Ctx
        :decisions (readOr! (joinPath root ".asl/mem/decisions/decisions.asn") "")
        :decisionFiles (match (dirList (joinPath root ".asl/mem/decisions")) ((ok ns) ns) ((err _) (list)))
        :tests (walkDir! (joinPath root "tests") 0 (packageTests! root))
-       :tracked tracked)
+       :tracked tracked
+       :rowIds (rowIdMapOf! root memFiles))
 
 fn isDigitCode c: Int64 -> Bool
   (and (>= c 48) (<= c 57))
@@ -187,7 +209,7 @@ fn refResolves! ctx: Ctx v: String -> Bool
       (if (listEmpty? ctx.tracked)
         (fileExists? (joinPath ctx.root v))
         (listContains? ctx.tracked v)))
-    (else (stringContains? ctx.rules (str "(:rule :id " v " "))))
+    (else (or (stringContains? ctx.rules (str "(:rule :id " v " ")) (mapHas? ctx.rowIds v))))
 
 fn lastSegment path: String -> String
   (optionOr (listLast (stringSplit path "/")) path)
@@ -252,6 +274,11 @@ fn checkValue! ctx: Ctx path: String line: Int64 key: String val: rd/SExpr -> (L
           ((or (isSeq val) (not (stringStartsWith? text "\""))) (list (violation path line "whyNotString" (rd/renderSexpr val))))
           ((= (countWords (unquote text)) 0) (list (violation path line "whyEmpty" text)))
           ((> (countWords (unquote text)) spec.whyWords) (list (violation path line "whyTooLong" text)))
+          (else (list))))
+      ((or (= key "do") (= key "note"))
+        (cond
+          ((or (isSeq val) (not (stringStartsWith? text "\""))) (list (violation path line "doNotString" (rd/renderSexpr val))))
+          ((= (countWords (unquote text)) 0) (list (violation path line "doEmpty" text)))
           (else (list))))
       (else (list (violation path line "keyUnchecked" key)))))
 
@@ -342,7 +369,7 @@ fn definedSymbol lang: String text: String -> String
           ((stringStartsWith? (stringTrim rest) "()") name)
           (else ""))))
     ((= lang "asl")
-      (match (firstPrefix text (list "fn ! " "fn " "(fn " "(schema " "(enum " "(module " "(def "))
+      (match (firstPrefix text (list "fn ! " "fn " "(fn " "(schema " "(enum " "(module " "(def " "schema " "enum " "(:f " "(:c "))
         ((some p) (leadingIdent (afterPrefix text p)))
         ((none) "")))
     (else ""))
@@ -424,7 +451,7 @@ fn scanComment! ctx: Ctx path: String lang: String lineNo: Int64 st: Scan text: 
               (st1 (withViolations st (pairFirst r)))
               (counted (Scan :plain st1.plain :metas (+ st1.metas 1) :violations st1.violations
                              :pending st1.pending :quote st1.quote :docstring st1.docstring))]
-          (setPending counted (some (Pending :line lineNo :gate (pairSecond r))))))
+          (setPending counted (some (Pending :line lineNo :gate (if (stringEmpty? (pairSecond r)) (match st.pending ((some p) p.gate) ((none) "")) (pairSecond r)))))))
       ((isPragma ctx.spec body) st)
       (else (addPlain st))))
 
@@ -442,7 +469,7 @@ fn scanLine! ctx: Ctx path: String lang: String lineNo: Int64 st: Scan raw: Stri
       ((stringStartsWith? text (marker lang))
         (let [(st0 (match st.pending
                      ((none) st)
-                     ((some p) (withViolations (setPending st (none)) (list (violation path p.line "definitionMissing" text))))))]
+                     ((some p) (if (isMetaBody (stripMarker text (marker lang))) st (withViolations (setPending st (none)) (list (violation path p.line "definitionMissing" text)))))))]
           (scanComment! ctx path lang lineNo st0 text)))
       ((and (= lang "python") (or (stringStartsWith? text "\"\"\"") (stringStartsWith? text "'''")))
         (let [(st1 (addPlain (resolvePending! ctx path lang st text)))
@@ -483,12 +510,16 @@ fn firstLineOf text: String -> String
   (optionOr (stringSlice text 0 (optionOr (stringIndexOf (optionOr (stringSlice text 0 (min 256 (stringLength text))) "") "\n") (min 256 (stringLength text)))) "")
 
 fn scanFile! ctx: Ctx path: String -> (Option (Result FileScan String))
-  (let [(extLang (fileLang path ""))]
+  (scanFileAt! ctx "" path)
+
+fn scanFileAt! ctx: Ctx base: String path: String -> (Option (Result FileScan String))
+  (let [(extLang (fileLang path ""))
+        (disk (if (stringEmpty? base) path (joinPath base path)))]
     (if (and (stringEmpty? extLang)
              (or (stringContains? (lastSegment path) ".")
-                 (match (fileStat path) ((ok st) (not st.isFile)) ((err _) true))))
+                 (match (fileStat disk) ((ok st) (not st.isFile)) ((err _) true))))
       (none)
-      (match (fileReadString path)
+      (match (fileReadString disk)
         ((err _) (some (err path)))
         ((ok text)
           (let [(lang (if (stringEmpty? extLang) (fileLang path (firstLineOf text)) extLang))]
@@ -522,8 +553,11 @@ fn ratchet row: (Option Int64) fs: FileScan -> (List Violation)
       ((some b) (if (> n b) (list (violation fs.path 0 "plainGrowth" (str (stringFromInt64 n) " over " (stringFromInt64 b)))) (list)))))
 
 fn auditPaths! ctx: Ctx rows: (List (Pair String Int64)) paths: (List String) -> Audit
+  (auditPathsAt! ctx rows "" paths)
+
+fn auditPathsAt! ctx: Ctx rows: (List (Pair String Int64)) base: String paths: (List String) -> Audit
   (let [(results (fold (fn [(acc (List (Result FileScan String))) (p String)] -> (List (Result FileScan String))
-                         (match (scanFile! ctx p) ((none) acc) ((some r) (cons r acc))))
+                         (match (scanFileAt! ctx base p) ((none) acc) ((some r) (cons r acc))))
                        (list) paths))
         (scans (fold (fn [(acc (List FileScan)) (r (Result FileScan String))] -> (List FileScan)
                        (match r ((ok s) (cons s acc)) ((err _) acc))) (list) results))
@@ -542,6 +576,65 @@ fn tally rows: (List (Pair String Int64)) scans: (List FileScan) unreadable: (Li
            :plain (fold (fn [(acc Int64) (s FileScan)] -> Int64 (+ acc s.plain)) 0 scans)
            :baselinePlain baseSum
            :lowerable lower))
+
+fn vKey path: String kind: String -> String
+  (str path "|" kind)
+
+fn vPathOf key: String -> String
+  (let [(parts (stringSplit key "|"))]
+    (stringJoin (listTake parts (- (listLength parts) 1)) "|"))
+
+fn vKindOf key: String -> String
+  (optionOr (listLast (stringSplit key "|")) "")
+
+fn ratchetKind? kind: String -> Bool
+  (or (= kind "plainGrowth") (= kind "unreadable"))
+
+fn parseViolationBaseline text: String -> (Result (Map String Int64) String)
+  (match (parseForms text)
+    ((err e) (err (str "violation baseline does not read: " e)))
+    ((ok forms)
+      (match (listHead forms)
+        ((none) (ok (mapEmpty)))
+        ((some top)
+          (ok (fold (fn [(acc (Map String Int64)) (f rd/SExpr)] -> (Map String Int64)
+                      (let [(items (itemsOf f))]
+                        (if (= (atomText (optionOr (listHead items) (rd/makeAtom ""))) ":v")
+                          (mapSet acc (vKey (unquote (atomText (optionOr (kvGet items ":path") (rd/makeAtom ""))))
+                                            (stripColon (atomText (optionOr (kvGet items ":kind") (rd/makeAtom "")))))
+                                  (optionOr (stringToInt64 (atomText (optionOr (kvGet items ":n") (rd/makeAtom "")))) 0))
+                          acc)))
+                    (mapEmpty) (itemsOf top)))))))
+
+fn violationCounts vs: (List Violation) -> (Map String Int64)
+  (fold (fn [(acc (Map String Int64)) (v Violation)] -> (Map String Int64)
+          (if (ratchetKind? v.kind) acc
+            (mapSet acc (vKey v.file v.kind) (+ 1 (mapGetOr acc (vKey v.file v.kind) 0)))))
+        (mapEmpty) vs)
+
+fn applyViolationBaseline a: Audit vrows: (Map String Int64) -> Audit
+  (let [(counts (violationCounts a.violations))]
+    (with a :violations (filter (fn [(v Violation)] -> Bool
+                                  (or (ratchetKind? v.kind)
+                                      (> (mapGetOr counts (vKey v.file v.kind) 0) (mapGetOr vrows (vKey v.file v.kind) 0))))
+                                a.violations)))
+
+fn violationBaselineRows rows: (Map String Int64) -> String
+  (stringJoin (map (fn [(k String)] -> String (str "\n  (:v :path \"" (esc (vPathOf k)) "\" :kind " (vKindOf k) " :n " (stringFromInt64 (mapGetOr rows k 0)) ")"))
+                   (listSort (filter (fn [(k String)] -> Bool (> (mapGetOr rows k 0) 0)) (mapKeys rows)))) "")
+
+fn violationBaselineText rows: (Map String Int64) -> String
+  (str "(:metaViolationBaseline :v 1\n  :doc \"meta comment violations per file and kind, read by asl/packages/asl-gates/src/metaAudit.asl; a file and kind above its count or without a row fails; counts may only be lowered by audit meta --sync\""
+       (violationBaselineRows rows) ")\n")
+
+fn seedViolationBaseline a: Audit -> String
+  (violationBaselineText (violationCounts a.violations))
+
+fn syncViolationBaseline a: Audit vrows: (Map String Int64) -> String
+  (let [(counts (violationCounts a.violations))]
+    (violationBaselineText (fold (fn [(acc (Map String Int64)) (k String)] -> (Map String Int64)
+                                   (mapSet acc k (min (mapGetOr vrows k 0) (mapGetOr counts k 0))))
+                                 (mapEmpty) (mapKeys vrows))))
 
 fn violationText v: Violation -> String
   (str "(:violation :file \"" (esc v.file) "\" :line " (stringFromInt64 v.line) " :kind :" v.kind " :ev \"" (esc v.ev) "\")")

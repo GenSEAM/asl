@@ -23,7 +23,8 @@ fn fixtureCtx! -> meta/Ctx
             :decisions "(:decisionsRegistry :entries [(:adr :id \"D7\")])"
             :decisionFiles (list "D140DialectSettlement.asn" "decisions.asn")
             :tests (list (fixture "silentTest.sh.txt") "asl/packages/asl-gates/tests/metaAuditTest.asl")
-            :tracked (list))
+            :tracked (list)
+            :rowIds (mapFromPairs (list (pair "ROW-ONE" true))))
 
 fn scanFixture! name: String lang: String -> meta/FileScan
   (let [(path (fixture name))]
@@ -40,7 +41,7 @@ fn lines fs: meta/FileScan -> (List Int64)
 fn testSpec! -> Bool
   (let [(spec (loadRealSpec!))]
     (do
-      (assert (= spec.keys (list "ref" "gate" "tags" "effect" "adopted" "why")) "closed key set from meta.asn")
+      (assert (= spec.keys (list "ref" "gate" "tags" "effect" "adopted" "do" "note" "why")) "closed key set from meta.asn")
       (assert (= spec.effects (list "pure" "io" "net" "proc")) "effects from meta.asn")
       (assert (= spec.whyWords 8) "why ceiling from meta.asn")
       (assert (listContains? spec.tags "leon") "tag vocabulary has leon")
@@ -96,10 +97,18 @@ fn scanInline! lang: String text: String -> (List String)
 fn testKeys! -> Bool
   (do
     (assert (= (scanInline! "python" "# (:m :owner leon)\ndef f():\n    pass\n") (list "keyUnknown")) "a key outside the closed set")
+    (assert (= (scanInline! "asl" "; (:m :do \"a\")\n; (:m :do \"b\")\nfn f -> Int64\n  1\n") (list)) "stacked meta comments share the definition below")
+    (assert (= (scanInline! "asl" "; (:m :do \"a\")\nschema S\n  (:f a Int64)\n") (list)) "a bare schema header is a definition")
+    (assert (= (scanInline! "asl" "; (:m :do \"a\")\n\nfn f -> Int64\n  1\n") (list "definitionMissing")) "a blank line still detaches the comment")
+    (assert (= (scanInline! "python" "# (:m :ref ROW-ONE)\ndef f():\n    pass\n") (list)) "a ref naming a ledger row id resolves")
+    (assert (= (scanInline! "python" "# (:m :ref ROW-TWO)\ndef f():\n    pass\n") (list "refUnresolved")) "a ref naming no ledger row stays unresolved")
     (assert (= (scanInline! "python" "# (:m :ref gates :ref names)\ndef f():\n    pass\n") (list "keyRepeated")) "one form per key")
     (assert (= (scanInline! "python" "# (:m :effect disk)\ndef f():\n    pass\n") (list "effectUnknown")) "effect outside pure io net proc")
     (assert (= (scanInline! "python" "# (:m :adopted NoSuchPrinciple)\ndef f():\n    pass\n") (list "adoptedUnknown")) "adopted id absent from principles")
     (assert (= (scanInline! "python" "# (:m :why unquoted)\ndef f():\n    pass\n") (list "whyNotString")) "why must be a string")
+    (assert (= (scanInline! "python" "# (:m :gate metaAuditTest :do \"a long one line what and why that exceeds the eight word why ceiling easily\")\ndef f():\n    pass\n") (list)) "a :do string is clean with no word ceiling")
+    (assert (= (scanInline! "python" "# (:m :note \"x\")\ndef f():\n    pass\n") (list)) "a :note string is clean")
+    (assert (= (scanInline! "python" "# (:m :do unquoted)\ndef f():\n    pass\n") (list "doNotString")) "do must be a string")
     (assert (= (scanInline! "python" "# (:m :tags leon)\ndef f():\n    pass\n") (list "tagsNotList")) "tags must be a list")
     (assert (= (scanInline! "python" "# (:m)\ndef f():\n    pass\n") (list "formEmpty")) "an empty form")
     (assert (= (scanInline! "python" "# (:m :ref gates\ndef f():\n    pass\n") (list "formUnreadable")) "an unbalanced form")

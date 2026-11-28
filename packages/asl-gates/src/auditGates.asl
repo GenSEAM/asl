@@ -379,6 +379,16 @@ fn isMetaArgs? args: (List String) -> Bool
           ((some b) (= b "meta")))
         false)))
 
+fn ! metaTreePaths! root: String -> (List String)
+  (match (p/exec! (gitCmd! root (list "ls-files" "--" "asl/packages" "asl/tools" "tools")))
+    ((ok o) (filter (fn [(f String)] -> Bool (stringEndsWith? f ".asl")) (stringLines o.stdout)))
+    ((err _) (list)))
+
+fn ! metaMemPaths! root: String -> (List String)
+  (match (p/exec! (gitCmd! root (list "ls-files" "--" ".asl/mem")))
+    ((ok o) (stringLines o.stdout))
+    ((err _) (list)))
+
 fn metaCheck! root: String paths: (List String) -> Check
   (match (fileReadString (str root "/asl/grammar/meta.asn"))
     ((err _) (failCheck "meta" "ERR_META_SPEC" "cannot read asl/grammar/meta.asn" (none) (none)))
@@ -386,15 +396,26 @@ fn metaCheck! root: String paths: (List String) -> Check
       (match (ma/loadSpec metaText)
         ((err e) (failCheck "meta" "ERR_META_SPEC" (esc e 400) (none) (none)))
         ((ok spec)
-          (let [(ctx (ma/loadCtx! root spec (list)))
+          (let [(ctx (ma/loadCtxMem! root spec (list) (metaMemPaths! root)))
                 (rows (match (fileReadString (str root "/scripts/audit/metaBaseline.asn"))
                         ((ok t) (resultOr (ma/parseBaseline t) (list)))
                         ((err _) (list))))
-                (audit (ma/auditPaths! ctx rows paths))
+                (vpath (str root "/scripts/audit/metaViolationBaseline.asn"))
+                (vrows (match (fileReadString vpath)
+                         ((ok t) (resultOr (ma/parseViolationBaseline t) (mapEmpty)))
+                         ((err _) (mapEmpty))))
+                (flags (list "--sync" "--seed"))
+                (explicit (filter (fn [(a String)] -> Bool (not (listContains? flags a))) paths))
+                (scoped (listEmpty? explicit))
+                (scan (if scoped (ma/auditPathsAt! ctx rows root (metaTreePaths! root)) (ma/auditPaths! ctx rows explicit)))
+                (audit (if scoped (ma/applyViolationBaseline scan vrows) scan))
+                (wanted (cond ((not scoped) "") ((listContains? paths "--seed") (ma/seedViolationBaseline scan)) ((listContains? paths "--sync") (ma/syncViolationBaseline scan vrows)) (else "")))
+                (synced (if (stringEmpty? wanted) true (match (fileWrite vpath wanted) ((ok _) true) ((err _) false))))
                 (n (listLength audit.violations))]
-            (if (= n 0)
-              (passCheck "meta" (some 0) (none))
-              (failCheck "meta" "ERR_META_VIOLATION" (esc (ma/receipt audit) 400) (some n) (none))))))))
+            (cond
+              ((not synced) (failCheck "meta" "ERR_META_SYNC" (str "cannot write " vpath) (none) (none)))
+              ((= n 0) (passCheck "meta" (some 0) (none)))
+              (else (failCheck "meta" "ERR_META_VIOLATION" (esc (ma/receipt audit) 400) (some n) (none)))))))))
 
 fn cmdMeta! root: String argv: (List String) -> AuditRun
   (let [(check (metaCheck! root argv))]
@@ -872,7 +893,7 @@ fn cmdConsistency! root: String argv: (List String) -> AuditRun
         (c3 (emojiCheck! root))
         (c4 (listAppend (conflictMarkerCheck! root) (boundaryCheck! root)))
         (c5 (list (coreCheck! root "coreConsistency" (list "audit" "consistency"))))
-        (c6 (list (agentSurfaceCheck! root) (coverageCheck! root) (vcsDirectCheckIn! root (cacheMode argv))))
+        (c6 (list (agentSurfaceCheck! root) (coverageCheck! root) (vcsDirectCheckIn! root (cacheMode argv)) (metaCheck! root (list))))
         (checks (listAppend c1 (listAppend c2 (listAppend c3 (listAppend c4 (listAppend c5 c6))))))]
     (emit "consistency" checks "" "" false))
 

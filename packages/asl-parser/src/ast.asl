@@ -421,10 +421,39 @@ fn rejectBareLiteralTopExpr forms: (List TopForm) -> (Result (List TopForm) Pars
     ((some pf) (err (perr (str "ERR_READ_BARE_TOPLEVEL a bare literal '" (rd/sexprHead pf.expr) "' is not a top-level form; move it into a declaration or the package's doc.asn") pf)))
     ((none) (ok forms)))
 
+fn lineStartAt bs: Bytes i: Int64 -> Int64
+  (if (or (<= i 0) (= (bytesGet bs (- i 1)) 10)) i (lineStartAt bs (- i 1)))
+
+fn firstNonBlank bs: Bytes i: Int64 at: Int64 -> Int64
+  (if (and (< i at) (or (= (bytesGet bs i) 32) (= (bytesGet bs i) 9))) (firstNonBlank bs (+ i 1) at) i)
+
+fn whyFrom bs: Bytes e: Int64 i: Int64 -> Int64
+  (cond
+    ((> (+ i 4) e) -1)
+    ((and (bytesAt? bs e i ":why") (or (= (+ i 4) e) (not (wordByte? (bytesGet bs (+ i 4)))))) i)
+    (else (whyFrom bs e (+ i 1))))
+
+fn commentCol bs: Bytes n: Int64 at: Int64 -> Int64
+  (let [(e (lineEndAt bs n at)) (ls (lineStartAt bs at)) (lead (commentLeadEnd bs e at)) (w (whyFrom bs e lead))]
+    (cond
+      ((!= (firstNonBlank bs ls at) at) (+ 1 (- at ls)))
+      ((not (bytesAt? bs e lead "(:m")) (+ 1 (- lead ls)))
+      ((>= w 0) (+ 1 (- w ls)))
+      (else (+ 1 (- at ls)))))
+
+fn commentReason bs: Bytes n: Int64 at: Int64 -> String
+  (let [(e (lineEndAt bs n at)) (ls (lineStartAt bs at)) (lead (commentLeadEnd bs e at)) (w (whyFrom bs e lead))
+        (col (commentCol bs n at))]
+    (cond
+      ((!= (firstNonBlank bs ls at) at) (str "ERR_READ_COMMENT col " col ": a ; trailing comment after code; a comment is a whole line"))
+      ((not (bytesAt? bs e lead "(:m")) (str "ERR_READ_COMMENT col " col ": after ; the line must open with (:m but holds other text"))
+      ((>= w 0) (str "ERR_READ_COMMENT col " col ": :why is not allowed in a ; (:m ...) comment (use :do; allowed keys :ref :do :tags :effect :adopted :gate :note)"))
+      (else (str "ERR_READ_COMMENT col " col ": (:m must be followed by a space"))))
+
 fn retiredProse src: String -> (Option ParseError)
   (let [(bs (stringToBytes src)) (n (bytesLength bs))]
     (match (freeCommentAt bs n 0)
-      ((some at) (some (ParseError :msg "ERR_READ_COMMENT this ; line is prose, a :why meta form or a trailing comment, all rejected. The only comment is a whole line that starts with ; and holds one (:m ...) form without :why, for example: ; (:m :do \"what and why\"). A (:m ...) form without the leading ; is not a top-level form, never write it bare. Longer text goes to the package doc.asn (asl doc)" :line (lineOfByte bs at) :col 1)))
+      ((some at) (some (ParseError :msg (str (commentReason bs n at) " this ; line is prose, a :why meta form or a trailing comment, all rejected. The only comment is a whole line that starts with ; and holds one (:m ...) form without :why, for example: ; (:m :do \"what and why\"). A (:m ...) form without the leading ; is not a top-level form, never write it bare. Longer text goes to the package doc.asn (asl doc)") :line (lineOfByte bs at) :col (commentCol bs n at))))
       ((none)
         (if (not (docKeywordAt? bs n 0))
           (none)

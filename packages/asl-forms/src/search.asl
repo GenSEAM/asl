@@ -1081,7 +1081,7 @@ fn enclosingDef idx: (List (Pair Int64 String)) no: Int64 -> String
 fn hitForm! ws: String low: String h: Hit -> String
   (let [(path (k/joinPath ws h.rel))
         (def (match (readText! path) ((some t) (enclosingDef (defLines t (languageOf! path)) h.no)) ((none) "")))]
-    (str "(:at " (quoted (str h.rel ":" (stringFromInt64 h.no))) (if (stringEmpty? def) "" (str " :after " (quoted def))) " :text " (quoted (hitExcerpt h.line low)) ")"))
+    (str "(:at " (quoted (str h.rel ":" (stringFromInt64 h.no))) (if (stringEmpty? def) "" (str " :in " (quoted (str h.rel "#" def)))) " :text " (quoted (hitExcerpt h.line low)) ")"))
 
 fn groupCells! ws: String low: String hits: (List Hit) -> (List String)
   (map (fn [(h Hit)] -> String (hitForm! ws low h)) hits)
