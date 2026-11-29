@@ -26,8 +26,29 @@ fn ! logOf path: String -> String
 fn has? text: String event: String -> Bool
   (stringContains? text (str ":event :" event))
 
+; (:m :ref GRAPH-OLDPATH-DROP :do "the graph selector path of a main: the new asl/ path wins and prints nothing, a main from before the move takes the old path and the fallback row names it, a main with neither has no selector")
+fn ! runGraphPathTests -> Bool
+  (let [(tmp (str (optionOr (envGet "TMPDIR") "/tmp") "/mergeGraphPath" (stringFromInt64 (nowNs))))
+        (newMain (str tmp "/new"))
+        (oldMain (str tmp "/old"))
+        (noneMain (str tmp "/none"))
+        (made (and (ok? (dirCreate (str newMain "/asl/tools/fleet"))) (and (ok? (dirCreate (str oldMain "/tools/fleet"))) (ok? (dirCreate noneMain)))))
+        (_ (write (str newMain "/asl/tools/fleet/graph.asl") "x"))
+        (_ (write (str newMain "/tools/fleet/graph.asl") "x"))
+        (_ (write (str oldMain "/tools/fleet/graph.asl") "x"))
+        (n (mu/graphPathIn newMain))
+        (o (mu/graphPathIn oldMain))
+        (z (mu/graphPathIn noneMain))]
+    (do (assert made "graph path fixtures built")
+        (assert (and (= (pairFirst n) (str newMain "/asl/tools/fleet/graph.asl")) (not (pairSecond n))) "the asl/ path wins and is no fallback")
+        (assert (and (= (pairFirst o) (str oldMain "/tools/fleet/graph.asl")) (pairSecond o)) "a pre-move main takes the old path as a fallback")
+        (assert (= (mu/graphFallbackRow (pairFirst o)) (str "(:fallback :graph \"" oldMain "/tools/fleet/graph.asl\" :why preMoveMain)")) "the fallback prints itself with the old path and why preMoveMain")
+        (assert (not (pairSecond z)) "a main with neither path has no selector and no fallback row")
+        (pathRemove tmp)
+        true))
+
 fn ! runTests -> Bool
-  (and (runCoreTests) (and (runSpeedTests) (and (runLowsTests) (and (runFanoutTests) (runSlimTests)))))
+  (and (runGraphPathTests) (and (runCoreTests) (and (runSpeedTests) (and (runLowsTests) (and (runFanoutTests) (runSlimTests))))))
 
 fn ! runCoreTests -> Bool
   (let [(tmp (str (optionOr (envGet "TMPDIR") "/tmp") "/mergeUnitTest" (stringFromInt64 (nowNs))))
@@ -258,7 +279,7 @@ fn ! runSpeedTests -> Bool
         (suites (and srcDirs (and (commitIn! main "pkg/src/mod.asl" modText)
                              (and (commitIn! main "pkg/tests/fTest.asl" "(module pkg/tests/fTest\n  :x [runTests]\n  :i [(pkg/mod :a m)])\nfn runTests -> Bool\n  (m/f)\n")
                                   (commitIn! main "pkg/tests/gTest.asl" "(module pkg/tests/gTest\n  :x [runTests]\n  :i [(pkg/mod :a m)])\nfn runTests -> Bool\n  (m/g)\n")))))
-        (graphCopy (and (ok? (dirCreate (str main "/tools/fleet"))) (write (str main "/tools/fleet/graph.asl") (resultOr (fileReadString "tools/fleet/graph.asl") ""))))
+        (graphCopy (and (ok? (dirCreate (str main "/asl/tools/fleet"))) (write (str main "/asl/tools/fleet/graph.asl") (resultOr (fileReadString "asl/tools/fleet/graph.asl") ""))))
         (cfg (with (mu/defaultCfg) :main main :worktrees wtRoot :briefDir briefs :lock (str tmp "/mainbuild.lock") :audit "none" :gateSecs 60 :testCmd "test -f" :lockWaitS 60 :graphDir (str tmp "/graphs") :checkCmd "true" :aslBin (str (resultOr (realPath ".") ".") "/bin/asl")))
         (s1 (addEditUnit! main wtRoot briefs "s1" "pkg/src/mod.asl" "(module pkg/mod\n  :x [f g])\nfn f -> Bool\n  true\nfn g -> Bool\n  (not false)\n" "\"test -f base.txt\""))
         (s1c true)
@@ -422,8 +443,8 @@ fn ! runFanoutTests -> Bool
         (tight (mu/capNeighbours (with (with cfg :neighbourBudgetS 100) :log (str tmp "/tight.log")) "tight" (mapEmpty) direct big))
         (parsed (mu/parseArgs (list "--neighbour-budget-secs" "300" "u1")))
         (parsedBad (mu/parseArgs (list "--neighbour-budget-secs" "0" "u1")))
-        (graphDir (ok? (dirCreate (str main "/tools/fleet"))))
-        (graphStub (write (str main "/tools/fleet/graph.asl") "(module fanoutGraph\n  :x [main]\n  :i [])\n\nfn ! main args: (List String) -> (Result Int64 String)\n  (do (fold (fn [(acc Bool) (k Int64)] -> Bool (do (println (str \"pkg/tests/n\" (stringFromInt64 k) \"Test.asl\")) true)) true (range 0 270))\n      (println \"pkg/tests/imp2Test.asl\")\n      (println \"pkg/tests/imp4Test.asl\")\n      (ok 0))\n"))
+        (graphDir (ok? (dirCreate (str main "/asl/tools/fleet"))))
+        (graphStub (write (str main "/asl/tools/fleet/graph.asl") "(module fanoutGraph\n  :x [main]\n  :i [])\n\nfn ! main args: (List String) -> (Result Int64 String)\n  (do (fold (fn [(acc Bool) (k Int64)] -> Bool (do (println (str \"pkg/tests/n\" (stringFromInt64 k) \"Test.asl\")) true)) true (range 0 270))\n      (println \"pkg/tests/imp2Test.asl\")\n      (println \"pkg/tests/imp4Test.asl\")\n      (ok 0))\n"))
         (uf (addUnit! main wtRoot briefs "fz" "fz.txt" "\"test -f fz.txt\""))
         (uo (addEditUnit! main wtRoot briefs "fo" "xmod.asl" "(module xmod\n  :x [f])\n" "\"test -f xmod.asl\""))
         (made (and (listAll? (fn [(u String)] -> Bool (ok? (dirCreate (str wtRoot "/asex-" u "/pkg/tests")))) (list "fz" "fo")) (listAll? (fn [(u String)] -> Bool (and (listAll? (fn [(k Int64)] -> Bool (write (str wtRoot "/asex-" u "/pkg/tests/n" (stringFromInt64 k) "Test.asl") "x\n")) (range 0 270)) (and (write (str wtRoot "/asex-" u "/pkg/tests/imp2Test.asl") "(module pkg/tests/imp2Test\n  :i [(xmod :a m)])\n") (write (str wtRoot "/asex-" u "/pkg/tests/imp4Test.asl") "(module pkg/tests/imp4Test\n  :i [(xmod :a m)])\n")))) (list "fz" "fo"))))
@@ -469,7 +490,7 @@ fn ! runSlimTests -> Bool
         (base (write (str main "/base.txt") "base\n"))
         (cfgFile (write (str main "/.asl.config.asn") "(:aslConfig)\n"))
         (init (gk/initGitRepoWith! main "mergeSlimTest" "merge-slim@example.invalid" (list "base.txt" ".asl.config.asn")))
-        (baseDirs (listAll? (fn [(d String)] -> Bool (ok? (dirCreate (str main "/" d)))) (list "conductor" "pkg/tests" "tools/remote/tests" "bud" ".asl/mem" "tools/fleet")))
+        (baseDirs (listAll? (fn [(d String)] -> Bool (ok? (dirCreate (str main "/" d)))) (list "conductor" "pkg/tests" "tools/remote/tests" "bud" ".asl/mem" "asl/tools/fleet")))
         (baseFiles (and baseDirs
                      (listAll? (fn [(p (Pair String String))] -> Bool (commitIn! main (pairFirst p) (pairSecond p)))
                        (list (pair "conductor/c.asl" "(module cmod\n  :x [f])\nfn f -> Bool\n  true\n")
@@ -482,7 +503,7 @@ fn ! runSlimTests -> Bool
                              (pair "tools/remote/tests/vpsE2eTest.asl" (suiteText "tools/remote/tests/vpsE2eTest" "cmod"))
                              (pair "tools/remote/tests/liveTwoTest.asl" (suiteText "tools/remote/tests/liveTwoTest" "cmod"))
                              (pair ".asl/mem/skipAllowed.asn" "(:skip :suite \"tools/remote/tests/liveTwoTest.asl\" :why \"needs a VPS\")\n")))))
-        (graphStub (write (str main "/tools/fleet/graph.asl") "(module slimGraph\n  :x [main]\n  :i [])\n\nfn ! main args: (List String) -> (Result Int64 String)\n  (do (println \"pkg/tests/farTest.asl\")\n      (println \"pkg/tests/cTest.asl\")\n      (ok 0))\n"))
+        (graphStub (write (str main "/asl/tools/fleet/graph.asl") "(module slimGraph\n  :x [main]\n  :i [])\n\nfn ! main args: (List String) -> (Result Int64 String)\n  (do (println \"pkg/tests/farTest.asl\")\n      (println \"pkg/tests/cTest.asl\")\n      (ok 0))\n"))
         (cfg (with (mu/defaultCfg) :main main :worktrees wtRoot :briefDir briefs :lock (str tmp "/mainbuild.lock") :audit "none" :gateSecs 60 :testCmd "test -f" :lockWaitS 60 :graphDir (str tmp "/graphs") :checkCmd "true" :aslBin (str (resultOr (realPath ".") ".") "/bin/asl")))
         (cEdit "(module cmod\n  :x [f])\nfn f -> Bool\n  (not false)\n")
         (sd (addEditUnit! main wtRoot briefs "sd" "conductor/c.asl" cEdit "\"test -f base.txt\""))

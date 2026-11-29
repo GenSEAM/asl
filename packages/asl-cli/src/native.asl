@@ -613,32 +613,34 @@ fn runLabel path: String opts: TestOpts -> String
 fn reusableRun? rel: String buildRel: String opts: TestOpts -> Bool
   (and (listEmpty? opts.flags) (= rel buildRel))
 
-fn ! verdictKeyOf! ctx: sys/Context fp: String rel: String binPath: String -> String
-  (nt/suiteVerdictKey! (if (stringStartsWith? binPath "/") binPath (str ctx.root "/" binPath)) rel fp)
+; (:m :ref VERDICT-ONE-MODEL :do "asl test records every whole-suite run under the one key (nt/testKeyIn!) and, with --reuse, serves a stored pass or red of that key instead of running; a tree with no key (dirty) says so on stderr and runs, never silently")
+fn ! keyOfOpts! ctx: sys/Context opts: TestOpts rel: String -> (Result String String)
+  (match (listHead opts.keys)
+    ((some k) (ok (nt/keyWith! ctx.root k rel)))
+    ((none) (err (if (stringEmpty? opts.keyWhy) "noKey" opts.keyWhy))))
 
-fn ! cachedPass! ctx: sys/Context fp: String path: String rel: String buildRel: String opts: TestOpts binPath: String -> (Option Int64)
+fn ! cachedPass! ctx: sys/Context path: String rel: String buildRel: String opts: TestOpts -> (Option Int64)
   (if (or opts.fresh (or (not opts.reuse) (not (reusableRun? rel buildRel opts)))) (none)
-    (let [(key (verdictKeyOf! ctx fp rel binPath))]
-      (if (stringEmpty? key) (none)
-        (match (nt/reusedLine! key rel path)
+    (match (keyOfOpts! ctx opts rel)
+      ((err e) (do (eprintln (str "(:verdict :src none :why " e ")")) (none)))
+      ((ok key)
+        (match (nt/reusedVerdict! key path)
           ((none) (none))
-          ((some line) (do (println line) (some 0)))))))
+          ((some r) (do (if (= (pairFirst r) 0) (println (pairSecond r)) (eprintln (pairSecond r))) (some (pairFirst r))))))))
 
-fn ! recordPass! ctx: sys/Context fp: String rel: String buildRel: String opts: TestOpts binPath: String errText: String code: Int64 -> Bool
-  (cond
-    ((not (reusableRun? rel buildRel opts)) false)
-    ((!= code 0) (do (nt/evictVerdict! (verdictKeyOf! ctx fp rel binPath)) false))
-    ((not opts.reuse) false)
-    (else
-    (match (nt/reportCounts errText)
-      ((none) false)
-      ((some c) (let [(n (+ (pairFirst c) (pairSecond c)))
-                      (key (verdictKeyOf! ctx fp rel binPath))]
-                  (if (or (<= n 0) (stringEmpty? key)) false (nt/recordGreen! key (pairFirst c) (pairSecond c))))))))
+fn ! recordPass! ctx: sys/Context rel: String buildRel: String opts: TestOpts errText: String code: Int64 limited: Bool -> Bool
+  (if (not (reusableRun? rel buildRel opts)) false
+    (match (keyOfOpts! ctx opts rel)
+      ((err _) false)
+      ((ok key)
+        (let [(n (match (nt/reportCounts errText) ((some c) (+ (pairFirst c) (pairSecond c))) ((none) 0)))
+              (errs (listTake (filter (fn [(l String)] -> Bool (stringContains? l "ERR_")) (stringLines errText)) 3))
+              (o (nt/recordRun! key rel code n errs limited))]
+          (!= o.kind "unknown")))))
 
 fn ! suiteBuiltFrom! ctx: sys/Context fp: String path: String rel: String buildRel: String opts: TestOpts -> Int64
   (let [(built (if (stringEmpty? opts.only) (nt/prepareTestSource (str ctx.root "/" buildRel) buildRel fp) (nt/prepareTestSelected (str ctx.root "/" buildRel) buildRel fp opts.only)))
-        (hit (match built.binary ((some b) (cachedPass! ctx fp path rel buildRel opts b)) ((none) (none))))]
+        (hit (match built.binary ((some b) (cachedPass! ctx path rel buildRel opts)) ((none) (none))))]
     (match hit
       ((some code) code)
       ((none) (suiteRunBuilt! ctx fp path rel buildRel opts built))))
@@ -663,7 +665,7 @@ fn ! suiteRunBuilt! ctx: sys/Context fp: String path: String rel: String buildRe
               (eprintText v.stderr)
               (if (= v.exit 0) (println v.line) (eprintln v.line))
               (if opts.stats (eprintln (nt/runReceipt (runLabel path opts) w rawErr (pairFirst wall) (pairSecond wall) opts.maxRssMb v.exit)) ())
-              (recordPass! ctx fp rel buildRel opts binPath errText v.exit)
+              (recordPass! ctx rel buildRel opts errText v.exit (some? limit))
               (dropSelectedSlot! rel buildRel bin)
               v.exit)))
       ((none) (cond
@@ -675,7 +677,9 @@ fn ! suites! ctx: sys/Context paths: (List String) opts: TestOpts -> Int64
   (if (not (sys/isFile? (str ctx.root "/asl/host/out/libaslrt.a")))
     (do (eprintln (str "asl test: " ctx.root "/asl/host/out/libaslrt.a not found; run sh asl/host/build.sh")) 2)
     (let [(fp (nt/fingerprint))
-          (codes (map (fn [(p String)] -> Int64 (if (sys/isFile? p) (suite! ctx fp p opts) (do (eprintln (str p ":0:0: ERR_IO cannot open file\nFAIL " p ": 1 load error(s) (after 0 asserts)")) 1))) paths))]
+          (kc (if (listEmpty? opts.flags) (nt/keyCtxIn! ctx.root) (err "flags")))
+          (run (with opts :keys (match kc ((ok k) (list k)) ((err _) (list))) :keyWhy (match kc ((err e) e) ((ok _) ""))))
+          (codes (map (fn [(p String)] -> Int64 (if (sys/isFile? p) (suite! ctx fp p run) (do (eprintln (str p ":0:0: ERR_IO cannot open file\nFAIL " p ": 1 load error(s) (after 0 asserts)")) 1))) paths))]
       (optionOr (listHead (filter (fn [(c Int64)] -> Bool (!= c 0)) codes)) 0)))
 
 fn ! absolute path: String -> String
@@ -900,10 +904,10 @@ fn ! anyOutOfRoot? ctx: sys/Context args: (List String) -> Bool
   (listAny? (fn [(a String)] -> Bool (outOfRoot? ctx a)) (filter (fn [(a String)] -> Bool (not (stringStartsWith? a "--"))) args))
 
 ; (:m :ref TEST-RUNNER-SELECT :do "the options of asl test FILE: --only NAME runs one test function, --keep-going lets failed assertions pass on and lists them all; every other argument stays a file in its order, so a run without options sees exactly the arguments it was given; flags keeps the option words for a re-exec at the root and the FAIL line")
-(schema TestOpts (:f reuse Bool) (:f fresh Bool) (:f only String) (:f keepGoing Bool) (:f wallS Int64) (:f maxRssMb Int64) (:f stats Bool) (:f flags (List String)) (:f files (List String)) (:f error String))
+(schema TestOpts (:f reuse Bool) (:f fresh Bool) (:f only String) (:f keepGoing Bool) (:f wallS Int64) (:f maxRssMb Int64) (:f stats Bool) (:f flags (List String)) (:f files (List String)) (:f keys (List nt/KeyCtx)) (:f keyWhy String) (:f error String))
 
 fn noTestOpts -> TestOpts
-  (TestOpts :reuse false :fresh false :only "" :keepGoing false :wallS 0 :maxRssMb 0 :stats false :flags (list) :files (list) :error "")
+  (TestOpts :reuse false :fresh false :only "" :keepGoing false :wallS 0 :maxRssMb 0 :stats false :flags (list) :files (list) :keys (list) :keyWhy "" :error "")
 
 fn testOptsStep acc: TestOpts args: (List String) -> TestOpts
   (match (listHead args)

@@ -13,7 +13,7 @@ fn projEnum -> String
   (let [(c (a/EnumCase :name "point" :fields (list) :docstring "\"a dot\"")) (e (a/EnumNode :name "Shape" :typeVars (list) :cases (list c)))] (str e.name "|" (match (listHead e.cases) ((some h) h.name) ((none) "no-case")) "|" (match (listHead e.cases) ((some h) h.docstring) ((none) "no-doc"))))
 
 fn projDefun -> String
-  (let [(p (a/Param :name "n" :type "Int64")) (d (a/DefunNode :name "twice" :typeVars (list) :isExported true :effect false :params (list p) :retType "Int64" :docstring "\"d\"" :body (list (rd/sexprAtom "n"))))] (str d.name "|" (if d.isExported "T" "F") "|" (if d.effect "T" "F") "|" (stringFromInt64 (listLength d.params)) "|" d.retType "|" (stringFromInt64 (listLength d.body))))
+  (let [(p (a/Param :name "n" :type "Int64")) (d (a/DefunNode :name "twice" :typeVars (list) :isExported true :effect false :params (list p) :retType "Int64" :docstring "\"d\"" :body (list (rd/sexprAtom "n")) :bodyPos (list)))] (str d.name "|" (if d.isExported "T" "F") "|" (if d.effect "T" "F") "|" (stringFromInt64 (listLength d.params)) "|" d.retType "|" (stringFromInt64 (listLength d.body))))
 
 fn projTopform -> String
-  (let [(p (a/Param :name "x" :type "Float64")) (d (a/DefunNode :name "id" :typeVars (list) :isExported false :effect false :params (list p) :retType "Float64" :docstring "" :body (list (rd/sexprAtom "x")))) (t (a/topDefun d))] (match t ((a/topDefun inner) inner.name) ((a/topModule _) "module") ((a/topSchema _) "schema") ((a/topEnum _) "enum") ((a/topExpr _) "expr")))
+  (let [(p (a/Param :name "x" :type "Float64")) (d (a/DefunNode :name "id" :typeVars (list) :isExported false :effect false :params (list p) :retType "Float64" :docstring "" :body (list (rd/sexprAtom "x")) :bodyPos (list))) (t (a/topDefun d))] (match t ((a/topDefun inner) inner.name) ((a/topModule _) "module") ((a/topSchema _) "schema") ((a/topEnum _) "enum") ((a/topExpr _) "expr")))

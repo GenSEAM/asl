@@ -26,7 +26,7 @@
   :tools ((:tool compare :file "tools/fleet/compare.asl" :status works
            :ops (greenToRed assertLoss newCheckErrors touchedSuites absentSuites errorTextsRemoved newForeign)
            :emits Comparison)
-          (:tool cache :file "tools/fleet/cache.asl" :status works
+          (:tool cache :file "asl/tools/fleet/verdict.asl" :status works
            :ops (closureDigest cacheKey readVerdict writeVerdict)
            :emits Verdict)
           (:tool redBefore :file "tools/fleet/redBefore.asl" :status works

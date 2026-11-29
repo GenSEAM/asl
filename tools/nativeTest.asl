@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [leakMissing profileModeRows! evictVerdict! cpuOutFor reusedLine! recordGreen! suiteVerdictKey! checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [leakMissing profileModeRows! testKeyIn! keyCtxIn! keyWith! KeyCtx treeDirty? reusedIn! reusedVerdict! recordRunIn! recordRun! rowExecuted cpuOutFor checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -12,7 +12,8 @@
       (asl-target-llvm/sysRoute :a route)
       (asl-syntax/asl/paren :a paren)
       (asl-tools/fleet/run :a fr)
-      (tools/fleet/cache :a fc)
+      (asl-tools/fleet/verdict :a fc)
+      (asl-tools/fleet/graph :a gr)
       (asl-cli/nativeCli :a ncli)
       (asl/packages/asl-cli/src/system :a sys)
       (asl/packages/asl-cli/src/asl1Cache :a cache)
@@ -651,7 +652,7 @@ fn objectSeeds -> (List String)
 fn nonObjectImports -> (List String)
   (list "asl-tools/corpusNative" "asl-tools/renderTag" "asl-syntax/asl/paren" "asl-tools/fleet/run" "asl-cli/nativeCli"
         "asl/packages/asl-cli/src/system" "asl/packages/asl-cli/src/asl1Cache" "asl/packages/asl-cli/src/nativeBuild" "asl/packages/asl-cli/src/rcConfig"
-        "asl-cli/verify" "asl-compiler/checkCache" "asl-checker/checkCached" "asl-checker/resolve" "tools/fleet/cache")
+        "asl-cli/verify" "asl-compiler/checkCache" "asl-checker/checkCached" "asl-checker/resolve" "asl-tools/fleet/verdict")
 
 ; (:m :ref NT-FP-NARROW :do "the module header of a source: its lines up to the first column-0 form or comment after the module line (a header may hold blank lines, asl-target-llvm/ssa does); none when it does not open with (module or its parens do not balance outside strings, and then the closure memo is not trusted")
 fn headerPrefix src: String -> (Option String)
@@ -2681,34 +2682,56 @@ fn ! variantLookup keyDir: String mode: String -> (Option Built)
   (fold (fn [(acc (Option Built)) (n String)] -> (Option Built) (match acc ((some _) acc) ((none) (lookup (str keyDir "/" n) mode))))
         (none) (variantNames keyDir))
 
-; (:m :ref TEST-VERDICT-REUSE :do "the verdict-cache key of a built suite: what its binary was compiled from (the manifest digests of the slot beside the binary, with the toolchain fingerprint), what it reads at run time by path (fc/closureDigest of the suite), and the toolchain half of fc/cacheKey; a suite whose compiled files or reached sources can start a process also carries the running CLI binary digest. Empty when the slot manifest is unreadable, so a run is never reused on a guess. A suite reading an input no source names (an environment value, a file named by data) is covered only as far as these digests reach")
-fn ! suiteVerdictKey! bin: String rel: String fp: String -> String
-  (let [(slot (stringJoin (listReverse (optionOr (listTail (listReverse (stringSplit bin "/"))) (list))) "/"))
-        (manifest (resultOr (fileReadString (str slot "/manifest")) ""))]
-    (if (stringEmpty? manifest) ""
-      (let [(files (map (fn [(p String)] -> String (resolveIn (toolRoot) p)) (manifestFiles manifest)))
-            (src (str fp "\n" (closureDigestOf manifest) "\n" (fc/closureDigest (toolRoot) rel)))]
-        (if (fc/reusableFiles? (cons (resolveIn (toolRoot) rel) files)) (fc/testKey src "") ""))))
+; (:m :ref VERDICT-ONE-MODEL :do "asl test keys a suite run by fc/keyIn on the HEAD graph of a clean tree, the same key compare, train and admission compute; a dirty tree has no key because its closure bytes are not the graph's, and err names why there is none, so the run neither records nor reuses")
+fn ! treeDirty? root: String -> Bool
+  (not (stringEmpty? (stringTrim (fr/runOne (fr/job (list "git" "-C" root "status" "--porcelain") root (fr/childEnv (list)))).out)))
 
-; (:m :ref TEST-VERDICT-REUSE :do "the pass line of a reusable pass under key in the fleet verdict cache, as a run prints it plus (cached), touching the entry; none when there is none or it is not green; the asl package layer reaches the cache only through here")
-fn ! reusedLine! key: String rel: String path: String -> (Option String)
-  (match (fc/reuseVerdictIn! (fc/cacheDir) key rel)
-    ((none) (none))
-    ((some v) (let [(r (fc/refutesIn (fc/cacheDir) key))
-                    (a (- v.executed r))]
-                (some (if (> r 0)
-                        (str path ": " a " assertion(s) executed, " r " refutation(s) executed (" v.executed " passed) (cached)")
-                        (str path ": " a " assertion(s) executed (" a " passed) (cached)"))))))
+(schema KeyCtx (:f runner String) (:f cli String) (:f graph gr/Graph))
 
-fn ! evictVerdict! key: String -> Bool
-  (fc/evictVerdictIn! (fc/cacheDir) key)
+; (:m :ref VERDICT-ONE-MODEL :do "the parts of a verdict key that hold for the whole run: the runner digest R (about 4 s) and the HEAD graph with the CLI digest, computed once per asl test run and shared by every suite; a dirty tree has none, and err names why")
+fn ! keyCtxIn! root: String -> (Result KeyCtx String)
+  (if (treeDirty? root)
+    (err "dirtyTree")
+    (match (fc/runnerDigest! root)
+      ((err e) (err e))
+      ((ok runner) (match (gr/graphFor! root root "HEAD")
+                     ((err e) (err e))
+                     ((ok g) (ok (KeyCtx :runner runner :cli (fc/cliDigest g) :graph g)))))))
 
-; (:m :ref TEST-VERDICT-REUSE :do "records a green run of a assertions and r refutations under key and prunes the dir at most once an hour; false when nothing was written")
-fn ! recordGreen! key: String a: Int64 r: Int64 -> Bool
-  (let [(dir (fc/cacheDir))
-        (wrote (fc/writeRefutesIn! dir key (+ a r) r))
-        (_ (fc/pruneBounded! dir (fc/storeCap) (fc/storeFloorNs) (fc/pruneIntervalNs) (nowNs)))]
-    wrote)
+fn ! keyWith! root: String k: KeyCtx rel: String -> String
+  (fc/keyIn k.graph rel (fc/classOf! root k.graph rel) k.runner k.cli)
+
+fn ! testKeyIn! root: String rel: String -> (Result String String)
+  (match (keyCtxIn! root)
+    ((err e) (err e))
+    ((ok k) (ok (keyWith! root k rel))))
+
+fn rowExecuted row: String -> Int64
+  (optionOr (stringToInt64 (optionOr (listHead (stringSplit (optionOr (listGet (stringSplit row " :executed ") 1) "") " ")) "")) 0)
+
+; (:m :ref VERDICT-ONE-MODEL :do "the stored verdict of key as asl test prints it: a pass is the pass line plus (cached) and exit 0, a red is a FAIL line with its why and exit 1, both followed by the (:verdict :src reused) row; none for unknown, infra and flaky keys, which run")
+fn ! reusedIn! base: String key: String path: String -> (Option (Pair Int64 String))
+  (let [(o (fc/lookupIn! base key))
+        (n (rowExecuted (resultOr (fileReadString (str base "/v/" key ".asn")) "")))
+        (tag (str "(:verdict :src reused :key " key " :outcome " o.kind " :why " o.why " :executed " (stringFromInt64 n) ")"))]
+    (cond
+      ((= o.kind "pass") (some (pair 0 (str path ": " (stringFromInt64 n) " assertion(s) executed (" (stringFromInt64 n) " passed) (cached)\n" tag))))
+      ((= o.kind "red") (some (pair 1 (str "FAIL " path ": reused red verdict (" o.why ") (after " (stringFromInt64 n) " asserts)\n" tag))))
+      (else (none))))
+
+fn ! reusedVerdict! key: String path: String -> (Option (Pair Int64 String))
+  (reusedIn! (fc/cacheDir) key path)
+
+; (:m :ref VERDICT-ONE-MODEL :do "records a finished asl test run under key through the one outcome rules; the executed count is assertions plus refutations, the declared count and the base count are unknown (-1), a suite-limit kill is not solo so it is infra, never red; prunes the store at most once an hour")
+fn ! recordRunIn! base: String key: String rel: String exit: Int64 executed: Int64 errors: (List String) limited: Bool -> fc/Outcome
+  (let [(o (fc/recordIn! base key (fc/Facts :suite rel :started true :observed true :exit exit :executed executed :declared -1 :baseExecuted -1
+                                            :errors errors :killedBy (if limited "suiteLimit" "none") :solo false :ms 0 :by "asl test")))
+        (_ (fc/pruneBounded! base (fc/storeCap) (fc/storeFloorNs) (fc/pruneIntervalNs) (nowNs)))]
+    o)
+
+fn ! recordRun! key: String rel: String exit: Int64 executed: Int64 errors: (List String) limited: Bool -> fc/Outcome
+  (recordRunIn! (fc/cacheDir) key rel exit executed errors limited)
+
 
 fn ! closureDigestOf manifest: String -> String
   (bytesSha256 (stringToBytes (stringJoin (map (fn [(e (Option (List String)))] -> String (match e ((some fs) (str (optionOr (listGet fs 0) "") " " (optionOr (listGet fs 3) ""))) ((none) ""))) (manifestEntries manifest)) "\n")))
