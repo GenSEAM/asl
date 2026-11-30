@@ -11,5 +11,6 @@
    "asl-target-js/foreign"
    "asl-target-js/node"
    "asl-target-js/cloudflareWorker"
+   "asl-target-js/browser"
  ]
  :dependencies ["asl-ir" "asl-parser" "asl-checker"])

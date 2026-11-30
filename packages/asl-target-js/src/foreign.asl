@@ -136,10 +136,13 @@ fn relative? spec: String -> Bool
   (or (stringStartsWith? spec "./") (stringStartsWith? spec "../"))
 
 ; (:m :ref VS-JS-EXTERN :do "a relative module names a file of the project, not of the output dir, so it is rewritten to the project's absolute file URL; npm names and node: builtins are left for node to resolve from the output dir, whose node_modules links to the project's")
+; (:m :ref CF-WORKER-TARGET :do "the reserved module asl:cloudflare is the host bridge cfHost.mjs that the worker build writes beside main.mjs")
 fn specifierFor projectDir: String spec: String -> String
-  (if (and (relative? spec) (not (stringEmpty? projectDir)))
-    (str "file://" (if (stringEndsWith? projectDir "/") projectDir (str projectDir "/")) (if (stringStartsWith? spec "./") (optionOr (stringSlice spec 2 (stringLength spec)) spec) spec))
-    spec)
+  (cond
+    ((= spec "asl:cloudflare") "./cfHost.mjs")
+    ((and (relative? spec) (not (stringEmpty? projectDir)))
+      (str "file://" (if (stringEndsWith? projectDir "/") projectDir (str projectDir "/")) (if (stringStartsWith? spec "./") (optionOr (stringSlice spec 2 (stringLength spec)) spec) spec)))
+    (else spec))
 
 fn importsText projectDir: String stubs: (List JsStub) -> String
   (stringJoin (map (fn [(s JsStub)] -> String (str "import { " s.export " as " s.alias " } from " (bl/quoted (specifierFor projectDir s.module)) ";\n")) stubs) "")
