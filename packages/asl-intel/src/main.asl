@@ -126,7 +126,7 @@ fn usage -> String
     "  graph [--summary|--json|--asn] [--filter <hotspots|complex|coupled|stubs|all>] [--limit <n>] [--module <name>] [--symbol <name>]"
     "  complexity [<target>] [--summary|--json|--asn] [--limit <n>]"
     "  impact <symbol>"
-    "  outline <file>"
+    "  outline <file> [--sig]"
     "  query <text>"
     "  deadcode [--summary|--json|--asn] [--package <name>]"
     "  lint [<file>] [--summary|--json|--asn]  (idiom checks, e.g. LINT_QUADRATIC_LISTGET; no file: whole tracked tree)"
@@ -139,7 +139,7 @@ fn runIntel! ctx: h/Ctx args: (List String) -> h/Outcome
     (cond
       ((or (listEmpty? args) (or (= sub "-h") (or (= sub "--help") (= sub "help")))) (h/outcome (usage) "" 0))
       ((= sub "impact") (textOutcome (se/analyzeImpact! ctx (optionOr (listHead rest) "main"))))
-      ((= sub "outline") (textOutcome (se/extractOutline! ctx (optionOr (listHead rest) "asl/packages/asl-intel/src/main.asl"))))
+      ((= sub "outline") (textOutcome (se/extractOutline! ctx (optionOr (listHead (filter (fn [(a String)] -> Bool (!= a "--sig")) rest)) "asl/packages/asl-intel/src/main.asl") (listContains? rest "--sig"))))
       ((= sub "query") (textOutcome (se/querySymbols! ctx (optionOr (listHead rest) ""))))
       ((= sub "coupling") (let [(o (parseOpts sub rest (opts0 "asn")))] (c/runCoupling! ctx o.fmt o.strict)))
       ((= sub "vacuity") (let [(o (parseOpts sub rest (opts0 "asn")))] (va/runVacuity! ctx o.fmt o.strict)))

@@ -647,7 +647,7 @@ fn ! intelStep ctx: DelegateCtx id: Int64 kw: (Map String String) args: (List St
                       (symbols (ex/extractSymbols text lang))
                       (receipt (ex/outlineReceipt (k/relToRoot ctx.wsDir path) lang text symbols))]
                   (okLine (str (stepHead id "intel") " :status \"ok\" :subop \"outline\" :receipt\n" receipt ")"))))))
-          (else (intelFinish id subop (spawnRun (list bin "intel" "outline" path) (some ctx.rootDir) (mapSet (mapEmpty) "ASL_ROOT" ctx.wsDir) 60)))))
+          (else (intelFinish id subop (spawnRun (listAppend (list bin "intel" "outline" path) (if (= (k/lstripColons (k/kwOr kw "sig" "")) "true") (list "--sig") (list))) (some ctx.rootDir) (mapSet (mapEmpty) "ASL_ROOT" ctx.wsDir) 60)))))
       (intelFinish id subop (spawnRun (listAppend (list bin "intel" subop) (intelArgs subop target kw)) (some ctx.rootDir)
                                       (if (= subop "outline") (mapSet (mapEmpty) "ASL_ROOT" ctx.wsDir) (mapEmpty)) 60))))
 

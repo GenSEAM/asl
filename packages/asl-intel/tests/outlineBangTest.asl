@@ -34,9 +34,9 @@ fn testOutlineOfRunAsl! -> Bool
   (let [(ctx (intel/makeCtx!))
         (o (intel/runIntel! ctx (list "outline" "asl/tools/fleet/run.asl")))]
     (do (assert (= o.code 0) (str "outline exits 0: " o.err))
-        (assert (stringContains? o.out ":name \"runShell!\"") "outline of run.asl lists runShell! by real name")
-        (assert (stringContains? o.out ":name \"privateDir?\"") "outline of run.asl lists privateDir? by real name")
-        (assert (not (stringContains? o.out ":name \"! ")) "outline of run.asl has no marker-prefixed names")
+        (assert (stringContains? o.out "\"runShell! ") "outline of run.asl lists runShell! by real name")
+        (assert (stringContains? o.out "\"privateDir? ") "outline of run.asl lists privateDir? by real name")
+        (assert (not (stringContains? o.out "\"! ")) "outline of run.asl has no marker-prefixed names")
         true))
 
 ; (:m :ref INTEL-GLUED-BANG-NAME :do "one fixture with fn !report (glued: the symbol is named !report) and fn ! spaced (lone marker token: the symbol is named spaced): outline, query, stubs, graph, trace and vacuity report the same names, !report and spaced, never report or ! spaced")
@@ -63,9 +63,9 @@ fn ! testOpsAgree -> Bool
         (stubs (agreeOn! "stubs" (list "--asn")))
         (graph (agreeOn! "graph" (list "--json")))
         (vac (agreeOn! "vacuity" (list "--asn")))]
-    (do (assert (stringContains? outline ":name \"!report\"") (str "outline: !report: " outline))
-        (assert (stringContains? outline ":name \"spaced\"") (str "outline: spaced: " outline))
-        (assert (not (stringContains? outline ":name \"report\"")) "outline: the glued marker is part of the name")
+    (do (assert (stringContains? outline "\"!report ") (str "outline: !report: " outline))
+        (assert (stringContains? outline "\"spaced ") (str "outline: spaced: " outline))
+        (assert (not (stringContains? outline "\"report ")) "outline: the glued marker is part of the name")
         (assert (stringContains? query ":symbol \"!report\"") (str "query: !report: " query))
         (assert (stringContains? queryB ":symbol \"spaced\"") (str "query: spaced: " queryB))
                 (assert (not (stringContains? queryB "\"! spaced\"")) "query: no spaced marker in the name")
