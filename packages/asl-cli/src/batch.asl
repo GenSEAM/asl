@@ -117,19 +117,66 @@ fn executeReadStep! stepId: Int64 args: (List BatchArg) staged: (Map Str Str) ->
                 ((err _) (makeStepResultErr stepId "read" ":ERR_READ_FAILED" (str "Failed to read file: " file)))
                 ((ok content) (StepResult :id stepId :op "read" :status "ok" :isErr false :output (str "  (:step :id " (stringFromInt64 stepId) " :op \"read\" :status \"ok\" :file \"" (escapeStr file) "\" :content \"" (escapeStr content) "\")"))))))))))
 
+fn countNewlines s: Str -> Int64
+  (fold (fn [acc ch] (if (= ch "\n") (+ acc 1) acc)) 0 (stringChars s))
+
+fn dyckMissingClosers s: Str -> Str
+  (let [(stack (fold (fn [acc ch]
+                       (cond
+                         ((= ch "(") (cons ")" acc))
+                         ((= ch "[") (cons "]" acc))
+                         ((= ch "{") (cons "}" acc))
+                         ((or (= ch ")") (or (= ch "]") (= ch "}")))
+                          (match (listHead acc)
+                            ((some _) (optionOr (listTail acc) (list)))
+                            ((none) acc)))
+                         (else acc)))
+                     (list) (stringChars s)))]
+    (stringJoin (listReverse stack) ""))
+
+fn repairFromFile content: Str -> (Pair Str Str)
+  (if (isBalancedDyck1 content)
+    (pair content "")
+    (let [(closers (dyckMissingClosers content))]
+      (if (stringEmpty? closers)
+        (pair content "")
+        (let [(repaired (str content closers))
+              (parts (stringSplit content "\n"))
+              (lastLine (optionOr (listLast parts) ""))
+              (lineNo (+ (countNewlines content) 1))
+              (form (str " (:repaired :line " (stringFromInt64 lineNo) " :before \"" (escapeStr lastLine) "\" :after \"" (escapeStr (str lastLine closers)) "\")"))]
+          (pair repaired form)))))
+
 fn executeWriteStep! stepId: Int64 args: (List BatchArg) staged: (Map Str Str) -> (Pair StepResult (Map Str Str))
-  (let [(f1 (getArgVal args "file" 0 "")) (file (if (= f1 "") (getArgVal args "path" 0 "") f1)) (content (getArgVal args "content" 1 ""))]
+  (let [(f1 (getArgVal args "file" 0 ""))
+        (file (if (= f1 "") (getArgVal args "path" 0 "") f1))
+        (contentArg (getArgVal args "content" 1 ""))
+        (fromPath (getArgVal args "from" 2 ""))]
     (if (= file "")
       (pair (makeStepResultErr stepId "write" ":ERR_MISSING_ARG" "Missing file argument") staged)
       (if (not (isSafePath! file))
         (pair (makeStepResultErr stepId "write" ":ERR_BOUNDARY_VIOLATION" (str "Path escapes workspace boundary: " file)) staged)
-        (let [(writeRes (fileWrite file content))]
-          (match writeRes
-            ((err _) (pair (makeStepResultErr stepId "write" ":ERR_WRITE_FAILED" "Write failed") staged))
-            ((ok _)
-              (let [(newStaged (mapRemove staged file))
-                    (res (StepResult :id stepId :op "write" :status "ok" :isErr false :output (str "  (:step :id " (stringFromInt64 stepId) " :op \"write\" :status \"ok\" :file \"" (escapeStr file) "\" :bytes " (stringFromInt64 (stringLength content)) ")")))]
-                (pair res newStaged))))))))
+        (let [(srcRes (if (= fromPath "")
+                        (ok contentArg)
+                        (if (not (isSafePath! fromPath))
+                          (err ":ERR_BOUNDARY_VIOLATION")
+                          (if (fileExists? fromPath)
+                            (fileReadString fromPath)
+                            (err ":ERR_FILE_NOT_FOUND")))))]
+          (match srcRes
+            ((err code)
+              (pair (makeStepResultErr stepId "write" code (str "Cannot read source file: " fromPath)) staged))
+            ((ok rawContent)
+              (let [(rep (if (= fromPath "") (pair rawContent "") (repairFromFile rawContent)))
+                    (content (pairFirst rep))
+                    (repairedForm (pairSecond rep))
+                    (writeRes (fileWrite file content))]
+                (match writeRes
+                  ((err _) (pair (makeStepResultErr stepId "write" ":ERR_WRITE_FAILED" "Write failed") staged))
+                  ((ok _)
+                    (let [(newStaged (mapRemove staged file))
+                          (res (StepResult :id stepId :op "write" :status "ok" :isErr false :output (str "  (:step :id " (stringFromInt64 stepId) " :op \"write\" :status \"ok\" :file \"" (escapeStr file) "\" :bytes " (stringFromInt64 (stringLength content)) repairedForm ")")))]
+                      (pair res newStaged)))))))))))
 
 fn executeChkStep! stepId: Int64 args: (List BatchArg) -> StepResult
   (let [(f1 (getArgVal args "file" 0 "")) (file (if (= f1 "") (getArgVal args "path" 0 "") f1))] (if (= file "") (StepResult :id stepId :op "chk" :status "rejected" :isErr true :output (str "  (:step :id " (stringFromInt64 stepId) " :op \"chk\" :status \"rejected\" :error-code \":ERR_MISSING_ARG\" :message \"Missing file argument\")")) (if (not (fileExists? file)) (StepResult :id stepId :op "chk" :status "rejected" :isErr true :output (str "  (:step :id " (stringFromInt64 stepId) " :op \"chk\" :status \"rejected\" :error-code \":ERR_FILE_NOT_FOUND\" :message \"File not found: " (escapeStr file) "\")")) (StepResult :id stepId :op "chk" :status "ok" :isErr false :output (str "  (:step :id " (stringFromInt64 stepId) " :op \"chk\" :status \"ok\" :file \"" (escapeStr file) "\" :valid true)")))))
@@ -141,28 +188,43 @@ fn executeEditStep! stepId: Int64 args: (List BatchArg) staged: (Map Str Str) ->
   (let [(f1 (getArgVal args "file" 0 ""))
         (file (if (= f1 "") (getArgVal args "path" 0 "") f1))
         (oldStr (getArgVal args "old" 1 ""))
-        (newStr (getArgVal args "new" 2 ""))]
+        (newArg (getArgVal args "new" 2 ""))
+        (newFromPath (getArgVal args "newFrom" 3 ""))]
     (if (= file "")
       (pair (makeStepResultErr stepId "edit" ":ERR_MISSING_ARG" "Missing file argument") staged)
       (if (not (isSafePath! file))
         (pair (makeStepResultErr stepId "edit" ":ERR_BOUNDARY_VIOLATION" (str "Path escapes workspace boundary: " file)) staged)
-        (let [(contentOpt (if (mapHas? staged file)
-                            (some (optionOr (mapGet staged file) ""))
-                            (if (fileExists? file)
-                              (match (fileReadString file) ((ok s) (some s)) ((err _) (none)))
-                              (none))))]
-          (match contentOpt
-            ((none)
-              (if (and (not (mapHas? staged file)) (not (fileExists? file)))
-                (pair (makeStepResultErr stepId "edit" ":ERR_FILE_NOT_FOUND" (str "File not found: " file)) staged)
-                (pair (makeStepResultErr stepId "edit" ":ERR_READ_FAILED" "Failed to read file") staged)))
-            ((some content)
-              (if (not (stringContains? content oldStr))
-                (pair (makeStepResultErr stepId "edit" ":ERR_TARGET_NOT_FOUND" (str "Old target string not found in file: " file)) staged)
-                (let [(replaced (stringReplace content oldStr newStr))
-                      (nextStaged (mapSet staged file replaced))
-                      (res (StepResult :id stepId :op "edit" :status "ok" :isErr false :output (str "  (:step :id " (stringFromInt64 stepId) " :op \"edit\" :status \"ok\" :file \"" (escapeStr file) "\" :staged true :bytes " (stringFromInt64 (stringLength replaced)) ")")))]
-                  (pair res nextStaged)))))))))
+        (let [(newRes (if (= newFromPath "")
+                        (ok newArg)
+                        (if (not (isSafePath! newFromPath))
+                          (err ":ERR_BOUNDARY_VIOLATION")
+                          (if (fileExists? newFromPath)
+                            (fileReadString newFromPath)
+                            (err ":ERR_FILE_NOT_FOUND")))))]
+          (match newRes
+            ((err code)
+              (pair (makeStepResultErr stepId "edit" code (str "Cannot read source file: " newFromPath)) staged))
+            ((ok rawNew)
+              (let [(rep (if (= newFromPath "") (pair rawNew "") (repairFromFile rawNew)))
+                    (newStr (pairFirst rep))
+                    (repairedForm (pairSecond rep))
+                    (contentOpt (if (mapHas? staged file)
+                                  (some (optionOr (mapGet staged file) ""))
+                                  (if (fileExists? file)
+                                    (match (fileReadString file) ((ok s) (some s)) ((err _) (none)))
+                                    (none))))]
+                (match contentOpt
+                  ((none)
+                    (if (and (not (mapHas? staged file)) (not (fileExists? file)))
+                      (pair (makeStepResultErr stepId "edit" ":ERR_FILE_NOT_FOUND" (str "File not found: " file)) staged)
+                      (pair (makeStepResultErr stepId "edit" ":ERR_READ_FAILED" "Failed to read file") staged)))
+                  ((some content)
+                    (if (not (stringContains? content oldStr))
+                      (pair (makeStepResultErr stepId "edit" ":ERR_TARGET_NOT_FOUND" (str "Old target string not found in file: " file)) staged)
+                      (let [(replaced (stringReplace content oldStr newStr))
+                            (nextStaged (mapSet staged file replaced))
+                            (res (StepResult :id stepId :op "edit" :status "ok" :isErr false :output (str "  (:step :id " (stringFromInt64 stepId) " :op \"edit\" :status \"ok\" :file \"" (escapeStr file) "\" :staged true :bytes " (stringFromInt64 (stringLength replaced)) repairedForm ")")))]
+                        (pair res nextStaged))))))))))))
 
 fn renderLineDiff diskLines: (List Str) stagedLines: (List Str) -> Str
   (match (listHead diskLines)

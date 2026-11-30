@@ -194,12 +194,17 @@ fn changedOf! store: String u: st/Task r: PlanRow -> (List String)
     (if (= (resultOr (fileReadString (str store "/tasks/" r.id ".txt")) "") r.doc) (list) (list "task"))
     (listAppend (if (= u.owns r.owns) (list) (list "owns")) (if (= u.gate r.gate) (list) (list "gate"))))
 
+; (:m :ref COND-REBRIEF :do "the hash of a unit definition as the refresh journals it, over task text, owns and gate: the (:refresh :old :new) row shows which side a refresh moved the definition from and to")
+fn rowHash doc: String owns: (List String) gate: String -> Int64
+  (fnv1a64 (str doc "\n" (stringJoin owns " ") "\n" gate))
+
 fn ! refreshOne! store: String u: st/Task r: PlanRow changed: (List String) -> Bool
   (match (st/put! store (with u :owns r.owns :gate r.gate))
     ((err _) false)
     ((ok _)
-      (let [(_ (fileWrite (str store "/tasks/" r.id ".txt") r.doc))
-            (_ (fileAppend (str store "/journal.asn") (str "(:refresh :unit " (st/q r.id) " :changed (" (stringJoin changed " ") ") :at " (stringFromInt64 (/ (nowNs) 1000000)) ")\n")))]
+      (let [(oldDoc (resultOr (fileReadString (str store "/tasks/" r.id ".txt")) ""))
+            (_ (fileWrite (str store "/tasks/" r.id ".txt") r.doc))
+            (_ (fileAppend (str store "/journal.asn") (str "(:refresh :unit " (st/q r.id) " :changed (" (stringJoin changed " ") ") :old " (stringFromInt64 (rowHash oldDoc u.owns u.gate)) " :new " (stringFromInt64 (rowHash r.doc r.owns r.gate)) " :at " (stringFromInt64 (/ (nowNs) 1000000)) ")\n")))]
         true)))
 
 ; (:m :ref COND-OWNS-DOC-SERIALISES :do "the store row holds the :owns the ledger row declares and nothing else: the lease is exclusive over exactly these paths, while the right to write the package doc.asn and the asl-know card is added by the conductor when a stage runs (conductor.asl docOwns), so two units of one package hold their leases at the same time; a row that an earlier import stored with the doc.asn appended differs from its ledger row and is rewritten by the refresh")

@@ -5,7 +5,7 @@
       requestClose! closeDrain! failT! staleStateSweep! closePath depsMerged? depStalled? depBlockWhy armOf writeArm armExtra withToolRoot! vacuousWrite? vacuousSig vacuousSig? requestRebrief! rebriefDrain! rebriefOne! rebriefPath requestRemodel! remodelRefusal remodelAliasKnown? remodelDrain! remodelOne! remodelAliasOf remodelAliasPath remodelCfg inFlightState? ownedChanges! commitWrite! noEdits? blankSlate? vacuousAround! aheadGreen! baseGreen! baseGreenPath baseGreenNoteN gateInOwns? harnessPath? pinDrop! aheadRedPath reviewFailedSinceWriter? onBaseRun! onBaseEnter! onBaseHeal! attachOrAddIn! outsideOwned! writerOf! baseRef moveA! resolved! depBase! repoBase! aheadMarked? commitsPast? checkOne! gateTimeoutSig gateRowOf gateErrors gateCheckS gateTimeoutSig? gateDoneRes move! waitMore! parkedOf gateTimeoutRequeue! wakeRowsOf wakeErrors freeWake! blockSig reuseWt! baseNote! promoteDev! dispatchedModel unknownWriterFor reviewWriterOf! pickWriteProfile pickWriteProfileH pickWriteProfileX writeProfileFor stalledProfilesOf stalledProfilePath schedPace lightSlotsAt! rungCap hopsSince pfDefaultPatterns pfRowOf pfPatterns pfBackoffS pfMaxInRow pfErrors pfCfg providerFailSig? noCommits? providerHit? providerWaiting? pwLast offerBacklog! leadBacklogCap leadFresh? leadTtlMs nextRung! priorNote! tick! wake! status! drain! stopAll! gitOut gatesRes gatesResN docRowsCheck! redBaseRow redBaseHit redCached! redBefore! redBeforeRefusal refuseRes redOverlayPaths testPath? loadUnit! writeRes! realRes realLaunch attachOrAdd parkedRows! needRows! importCycle! ledgerPath offerStrong! lastTiers tiersOfRows offeredRung! offerPath freshBase! leonTokens leonCost dropRemotes! mergeEnv realPace      settled? realCfg sigKey laneSnapshot refreshWake! availWake! availNames starvedAwait? AwaitScan AvailPlan awaitScan availPlan allowanceOf staggered wakeUpTo! availWakeSpent! deadAwait? startupProblemsFor stopPath requestStop! restartPath draining? requestRestart! restartUntil! flyingIds! restart! loopOnce! runLoop! gatesStage
       stallProbes stallHooks stallStays? stallParked stallParkSig stallKept stallResetRow? stallRunOf providerWaitTail? stallInfraWhy stallInfra! aheadRes aheadWriterOf servedAliasIn aheadWriter! reapLeases! leaseDead? holderPid laneDeadRows skipDead rememberDeadLanes! laneDeadPath laneDeadLive laneCause tickBeat! tickBeatPath deployHeld? cuOf launchNow! runPath stopOf modelEscalatedSig modelEscalatedSig? writeFailSig parkModelEscalated! starvedOut? starvedRows starvedCap trimSlashes conductorLeaseSig? conductorStallSig? ladderHopSig? ladderHop! blockedStageIn impossibleWhy! impossibleRecheck! baseHead! impossibleSig? handoffBranches gateFiles retryBlocked! ladderHop! transientWhy! blockedRetryMax retryBackoffS claimFreed? claimHolderGone? retryLast! retriesPath stallRequeue! stallElapsedMs starvedHeld? availPlanAt starvedWakeMin unitOfRow requeuePath requestRequeue! requeueDrain! depWake! wrRowOf wrCfg wrErrors wrMinFreeMb admitWriter? warmWait! writerHeld? slotHolder? freeSlots wrNeedToken? wrIdleMin writerHoldOf warmStill? warmHeldNow? writerWhy! readyWhy! holdNames readyHoldCounts! topHold! readyHoldText! idlePath idleNote! firstCallSeen? warmPath
       attemptsRowOf attemptsErrors attemptsMax writeCounted! fixCredit fixRoundsMax fixCounted! fixBoundSig writeBoundSig writeBound! stageInfraSig? infraCause? infraStreak infraOwnAfter cdFlag! retryWaitMs ownsGone! needsPlanWhy! needsPlanSweep! planWait newStamped reloadArchive! archiveName! archiveFailed! unbranched mergeRedFix! requeueOne! reloadPath requestReload! reloadOne! reloadDrain! unitDigest! countersReset! depWaitSig? depWaiting? depRootsOf waitsOn rootCounts rootsText rootsAll rootsFor rootCountsIn rootsTextIn rootRelease! flowStages flowRowOf flowErrors flowOn? flowOrderOf flowIdle? fixRound? flowClass flowClassOf flowHeldBy ownsHeldIds! fixOwed? flowNarrow? cleaned written flowHeldIn flowHeldPath flowHeldText fixOwed flowNote! flowStep! dwellStates ageS whyOf oldestOf stateRows dwellRowOf dwellErrors dwellBound dwellMarkPath dwellNote! claimWaitWhy! claimWaitIoSig? claimWaitMark! laneWake! readyDwellWhy! laneParkedSig? tierLiveIn? laneLive! laneAlwaysLive writerProfilesOf
-      healEventOf healResume! healReseed! noMergeEvents healEvents! healSweep! healCheck! healEffect! staleCheck! dxRowIn doctorStage!
+      healEventOf healResume! healReseed! noMergeEvents healEvents! healSweep! healCheck! healEffect! staleCheck! dxRowIn doctorStage! ledgersOfRow! rebriefLedger! ledgerDups! stageTokensFree stageNoToken?
       main]
   :i [(asl-tools/coord/greens :a gnz) (asl-tools/coord/deployWindow :a dwn) (asl-tools/coord/leadStream :a ls) (asl-tools/coord/store :a st) (asl-gates/auditLanded :a al) (asl-gates/docLedger :a dl) (asl-tools/coord/grade :a gr) (asl-tools/coord/planImport :a pi) (asl-tools/coord/brief :a bf) (asl-tools/coord/worktree :a w) (asl-tools/coord/sched :a sc) (asl-tools/coord/stall :a stl) (asl-tools/coord/heal :a hl) (asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js) (tools/fleet/freePool :a fp) (tools/fleet/train :a trn) (tools/fleet/leonClient :a lc) (asl-tools/hub/preflight :a hp) (asl-tools/vcs/vcs :a vcs) (asl-tools/vcs/git :a vg)
       (asl-parser/lexer :a lx) (asl-parser/ast :a ast) (asl-tools/coord/reviewStage :a rs) (asl-tools/coord/ladder :a l) (asl-coord/claims :a cl) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/docRows :a dr) (asl-syntax/asl/asn :a asn) (asl-tools/coord/mergeCheck :a mc) (aslGateway/subPace :a sp) (aslGateway/localTime :a lt) (aslGateway/usageLedger :a ul) (aslGateway/subsRefresh :a sr)])
@@ -701,8 +701,20 @@ fn ! launch! ctx: Ctx u: st/Task c: CUnit -> CUnit
 fn ! deployHeld? dir: String c: CUnit -> Bool
   (and (listContains? (list "admitting" "merging") c.st) (dwn/live? dir (nowMs)))
 
+; (:m :ref COND-ADMIT-TOKENS :do "free jobserver tokens for a stage start: the pool minus the larger of the tokens held in the dir and the admit/merge stages already started, so stages started in one tick (their children not yet holding a token) and tokens held by a train or an operator run both count and a start never exceeds the pool")
+fn stageTokensFree pool: Int64 held: Int64 started: Int64 -> Int64
+  (- pool (max held started))
+
+; (:m :ref COND-ADMIT-TOKENS :do "an admit or merge stage starts only when the jobserver named by the (:writers :jobserver DIR) row has a free token (stageTokensFree above 0); otherwise it stays unlaunched in its state and the next tick asks again; no row or no :jobserver key means no token gate")
+fn ! stageNoToken? dir: String c: CUnit -> Bool
+  (if (listContains? (list "admitting" "merging") c.st)
+    (let [(jdir (quotedAfter (wrCfg dir) ":jobserver \""))]
+      (if (stringEmpty? jdir) false
+        (<= (stageTokensFree (js/tokenCount jdir) (js/heldCount jdir) (listLength (filter (fn [(x CUnit)] -> Bool (and (!= x.id c.id) (and (listContains? (list "admitting" "merging") x.st) (!= x.launched 0)))) (readCUnits! dir)))) 0)))
+    false)
+
 fn ! launchNow! ctx: Ctx u: st/Task c: CUnit -> CUnit
-  (if (or (draining? ctx.dir) (or (deployHeld? ctx.dir c) (or (and ctx.hold (listContains? (list "gating" "reviewing" "admitting") c.st)) (or (baseHeld? ctx u c) (or (and (= c.st "admitting") (admitFull? ctx.dir c.id)) (and (= c.st "merging") (or (mergeBusy? ctx.dir c.id) (mergeYield! ctx c)))))))) (let [(c0 (with c :launched 0)) (_ (writeCUnit! ctx.dir c0))] c0)
+  (if (or (draining? ctx.dir) (or (deployHeld? ctx.dir c) (or (and ctx.hold (listContains? (list "gating" "reviewing" "admitting") c.st)) (or (baseHeld? ctx u c) (or (or (stageNoToken? ctx.dir c) (and (= c.st "admitting") (admitFull? ctx.dir c.id))) (and (= c.st "merging") (or (mergeBusy? ctx.dir c.id) (mergeYield! ctx c)))))))) (let [(c0 (with c :launched 0)) (_ (writeCUnit! ctx.dir c0))] c0)
   (let [(stage (stageName c.st))
         (argv (stageArgv! ctx stage u c))
         (_ (dirCreate (runsDir ctx.dir)))
@@ -2668,6 +2680,39 @@ fn ! rebriefClash dir: String u: st/Task owns: (List String) -> String
     ((err _) "")
     ((ok ls) (st/ownsClash (ownsOf u owns) (filter (fn [(l st/Lease)] -> Bool (st/live? l (nowNs))) ls))))
 
+; (:m :ref COND-REBRIEF :do "the ledger files that carry a row of id, each once: the rebrief and the import read the same set (intakeFiles!), so the row a rebrief replaces is the row the import would restore")
+fn ! ledgersOfRow! dir: String id: String -> (List String)
+  (fold (fn [(acc (List String)) (f String)] -> (List String)
+          (if (and (not (listContains? acc f)) (listAny? (fn [(r pi/PlanRow)] -> Bool (= r.id id)) (pi/rowsOfIn (readOr f) "free"))) (listAppend acc (list f)) acc))
+        (list) (intakeFiles! dir))
+
+; (:m :ref COND-REBRIEF :do "row-keyed replace in the ledger a unit was imported from: the first line whose row has this id becomes the rebrief row's line, every other byte stays, the replaced line is kept in <store>/rebrief/ID.ledger-MS.asn, and the file is swapped by rename; false when the ledger cannot be written, so a rebrief that would be undone by the next import fails loud instead")
+fn ! ledgerReplace! dir: String file: String id: String newLine: String -> Bool
+  (let [(text (readOr file))
+        (lines (stringLines text))
+        (hit (fn [(l String)] -> Bool (listAny? (fn [(r pi/PlanRow)] -> Bool (= r.id id)) (pi/rowsOfIn l "free"))))
+        (old (optionOr (listFind hit lines) ""))]
+    (if (stringEmpty? old) false
+      (let [(done (fold (fn [(acc (Pair (List String) Bool)) (l String)] -> (Pair (List String) Bool)
+                          (if (and (not (pairSecond acc)) (hit l)) (pair (listAppend (pairFirst acc) (list newLine)) true) (pair (listAppend (pairFirst acc) (list l)) (pairSecond acc))))
+                        (pair (list) false) lines))
+            (body (str (stringJoin (pairFirst done) "\n") (if (stringEndsWith? text "\n") "\n" "")))
+            (tmp (str file ".rebrief.tmp"))
+            (_ (dirCreate (str dir "/rebrief")))
+            (kept (ok? (fileWrite (str dir "/rebrief/" id ".ledger-" (n (nowMs)) ".asn") (str "(:ledgerOld :file " (st/q file) ")\n" old "\n"))))]
+        (and kept (and (ok? (fileWrite tmp body)) (ok? (pathRename tmp file)))))))
+
+; (:m :ref COND-REBRIEF :do "rebrief writes the new row into the one ledger the unit was imported from in the same step as the store change, so the import never restores the old brief; no ledger carries the row: nothing to write; the row in two ledgers is refused naming both (the import refuses it too)")
+fn ! rebriefLedger! dir: String id: String -> String
+  (let [(files (ledgersOfRow! dir id))
+        (line (optionOr (listFind (fn [(l String)] -> Bool (listAny? (fn [(r pi/PlanRow)] -> Bool (= r.id id)) (pi/rowsOfIn l "free"))) (stringLines (readOr (rebriefRowPath dir id)))) ""))]
+    (cond
+      ((listEmpty? files) "")
+      ((> (listLength files) 1) (str "ledgers " (stringJoin files " ")))
+      ((stringEmpty? line) "noRowLine")
+      ((ledgerReplace! dir (optionOr (listHead files) "") id (stringTrim line)) "")
+      (else (str "ledgerUnwritable " (optionOr (listHead files) "")))))
+
 fn ! rebriefOne! ctx: Ctx units: (List st/Task) id: String -> Bool
   (let [(cus (readCUnits! ctx.dir))
         (cu (cuOf cus id))
@@ -2684,12 +2729,14 @@ fn ! rebriefOne! ctx: Ctx units: (List st/Task) id: String -> Bool
                       (old (unitDigest! ctx.dir u))]
                   (if (not (listEmpty? gone)) (rebriefRefuse! ctx.dir id (str "after unknown " (stringJoin gone " ")))
                   (if (not (stringEmpty? (rebriefClash ctx.dir u r.owns))) (rebriefRefuse! ctx.dir id (str "owns clash" (rebriefClash ctx.dir u r.owns)))
+                  (let [(why (rebriefLedger! ctx.dir id))]
+                  (if (not (stringEmpty? why)) (rebriefRefuse! ctx.dir id why)
                     (let [(_ (rebriefSaveOld! ctx.dir u))
                           (ok (reloadApply! ctx u (optionOr cu (newCUnit u)) r cus "queued"))
                           (_ (pathRemove (remodelAliasPath ctx.dir id)))
                           (fresh (match (listFind (fn [(x st/Task)] -> Bool (= x.id id)) (resultOr (st/readUnits! ctx.dir) (list))) ((some x) x) ((none) u)))
                           (_ (fileAppend (journalPath ctx.dir) (str "(:rebrief :unit " (st/q id) " :old " (st/q old) " :new " (st/q (unitDigest! ctx.dir fresh)) " :at " (n (nowMs)) ")\n")))]
-                      ok)))))))))))
+                      ok)))))))))))))
 
 fn ! rebriefDrain! ctx: Ctx -> Int64
   (let [(p (rebriefPath ctx.dir))
@@ -7161,11 +7208,31 @@ fn ! intakeFiles! dir: String -> (List String)
         (files (listAppend (map (fn [(q (List String))] -> String (optionOr (listGet q 0) "")) (queueRows! dir)) (if (stringEmpty? ledger) (list) (list ledger))))]
     (if (listEmpty? files) (list ".asl/mem/work/SH/plan.asn") files))
 
-fn ! importFrom! ctx: Ctx path: String base: String lane: String -> Int64
+; (:m :ref COND-REBRIEF :do "the ids carried by two or more of the import's files, each with those files: the import refuses them (ledgerDupNote!), because two rows for one id made the refresh rewrite the task every tick, 59 rows in 400 journal lines on node2")
+fn ! ledgerDups! dir: String -> (List (Pair String (List String)))
+  (let [(files (fold (fn [(acc (List String)) (f String)] -> (List String) (if (listContains? acc f) acc (listAppend acc (list f)))) (list) (intakeFiles! dir)))
+        (per (map (fn [(f String)] -> (Pair String (List String)) (pair f (map (fn [(r pi/PlanRow)] -> String r.id) (pi/rowsOfIn (readOr f) "free")))) files))
+        (ids (fold (fn [(acc (List String)) (p (Pair String (List String)))] -> (List String) (listAppend acc (filter (fn [(i String)] -> Bool (not (listContains? acc i))) (pairSecond p)))) (list) per))]
+    (filter (fn [(p (Pair String (List String)))] -> Bool (>= (listLength (pairSecond p)) 2))
+            (map (fn [(i String)] -> (Pair String (List String)) (pair i (map pairFirst (filter (fn [(p (Pair String (List String)))] -> Bool (listContains? (pairSecond p) i)) per)))) ids)))
+
+fn withoutIds text: String ids: (List String) -> String
+  (stringJoin (filter (fn [(l String)] -> Bool (not (listAny? (fn [(r pi/PlanRow)] -> Bool (listContains? ids r.id)) (pi/rowsOfIn l "free")))) (stringLines text)) "\n")
+
+; (:m :ref COND-REBRIEF :do "one (:ledgerDup :id :files) journal row per id and file set, written when the set changes, not every tick: <store>/ledgerDup.sig holds the last set")
+fn ! ledgerDupNote! dir: String dups: (List (Pair String (List String))) -> Unit
+  (let [(sig (stringJoin (map (fn [(p (Pair String (List String)))] -> String (str (pairFirst p) "@" (stringJoin (pairSecond p) ","))) dups) ";"))
+        (sigPath (str dir "/ledgerDup.sig"))]
+    (if (= sig (stringTrim (readOr sigPath))) ()
+      (let [(_ (map (fn [(p (Pair String (List String)))] -> Bool (ok? (fileAppend (journalPath dir) (str "(:ledgerDup :id " (st/q (pairFirst p)) " :files " (st/qList (pairSecond p)) " :at " (n (nowMs)) ")\n")))) dups))
+            (_ (fileWrite sigPath (str sig "\n")))]
+        ())))
+
+fn ! importFrom! ctx: Ctx path: String base: String lane: String skip: (List String) -> Int64
   (match (fileReadString path)
     ((err _) 0)
-    ((ok text)
-      (match (pi/planIn! text ctx.dir base false lane)
+    ((ok text0)
+      (match (pi/planIn! (if (listEmpty? skip) text0 (withoutIds text0 skip)) ctx.dir base false lane)
         ((err _) 0)
         ((ok r) (let [(_ (needRows! ctx.dir))] (listLength r.put))))))
 
@@ -7173,9 +7240,12 @@ fn ! importCycle! ctx: Ctx -> Int64
   (let [(cfg (stringLines (readOr (ledgerPath ctx.dir))))
         (ledger (stringTrim (optionOr (listGet cfg 0) "")))
         (base (let [(b (stringTrim (optionOr (listGet cfg 1) "")))] (if (stringEmpty? b) "HEAD" b)))
-        (fromLedger (if (stringEmpty? ledger) 0 (importFrom! ctx ledger base "free")))]
+        (dups (ledgerDups! ctx.dir))
+        (skip (map pairFirst dups))
+        (_ (ledgerDupNote! ctx.dir dups))
+        (fromLedger (if (stringEmpty? ledger) 0 (importFrom! ctx ledger base "free" skip)))]
     (fold (fn [(acc Int64) (q (List String))] -> Int64
-            (+ acc (importFrom! ctx (optionOr (listGet q 0) "") (optionOr (listGet q 1) "main") (optionOr (listGet q 2) "free"))))
+            (+ acc (importFrom! ctx (optionOr (listGet q 0) "") (optionOr (listGet q 1) "main") (optionOr (listGet q 2) "free") skip)))
           fromLedger (queueRows! ctx.dir)))
 
 ; (:m :ref COND3 :do "no signal handler exists in ASL, so the loop's stop is cooperative: a stop file in the store (written by `conductor stop`, which the service runs as ExecStop) ends the loop after stopAll!; a raw SIGTERM or SIGKILL leaves stage children running and the next start resumes them from the rows")
