@@ -322,10 +322,13 @@ fn ! verdictKeyWith! entry: String alias: String checkerId: String -> (Option St
                     (some (bytesSha256 (stringToBytes text))))))))))
 
 ; (:m :ref CHECK-VERDICT-RELPATH :do "a stored body names the writing tree by placeholder tokens for the entry directory and the working root, and a replay substitutes the asking tree, so a shared verdict never sends the reader to another tree; a path outside both roots stays absolute")
+; (:m :ref CHECK-VERDICT-GIVEN-PATH :do "diagnostics print the entry as given (/var/...), not its real path (/private/var/...), so an absolute given directory that differs from the real one is a root of its own; otherwise the stored body keeps the old mktemp path and a replay prints it")
 fn ! rootPairs! entry: String -> (List (Pair String String))
   (let [(entryDir (match (resultToOption (realPath entry)) ((some r) (stringJoin (dirParts r) "/")) ((none) "")))
+        (givenDir (if (stringStartsWith? entry "/") (stringJoin (dirParts entry) "/") ""))
         (cwd (optionOr (resultToOption (realPath ".")) ""))
-        (all (filter (fn [(q (Pair String String))] -> Bool (not (stringEmpty? (pairFirst q)))) (list (pair entryDir "<root:entry>/") (pair cwd "<root:cwd>/"))))]
+        (given (if (stringEmpty? givenDir) entryDir givenDir))
+        (all (filter (fn [(q (Pair String String))] -> Bool (not (stringEmpty? (pairFirst q)))) (list (pair given "<root:entryGiven>/") (pair entryDir "<root:entry>/") (pair cwd "<root:cwd>/"))))]
     (listSortBy (fn [(q (Pair String String))] -> Int64 (- 0 (stringLength (pairFirst q)))) all))
 
 fn portable v: Verdict roots: (List (Pair String String)) -> Verdict
