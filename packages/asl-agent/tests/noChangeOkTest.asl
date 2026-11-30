@@ -3,7 +3,7 @@
   :i [(aslAgent/core :a c) (aslAgent/main :a m)
       (aslHarness/tests/agentLoopRecorderKit :a rk) (aslAgent/tests/gitInitKit :a gk)])
 
-; (:m :ref LEON-OK-WITHOUT-CHANGE :do "a run whose only edit was rejected ended :status :ok because its declared gate was already green; with an :owns brief and no persisted change the run must end needsReview with :signal :noChange, while the same run with an accepted edit stays ok")
+; (:m :ref LEON-OK-WITHOUT-CHANGE :do "a run whose only edit was rejected ended :status :ok because its declared gate was already green; with an :owns brief and no persisted change the run must end failed (ERR_AGENT_NOOP, LEON-NOOP-NEEDSREVIEW) with :signal :noChange, while the same run with an accepted edit stays ok")
 
 fn gate -> String
   "grep -q -E 'beta|gamma' task.txt && echo '1 assertion(s) executed (1 passed)'"
@@ -34,7 +34,11 @@ fn ! runTests -> Bool
       (assert (stringContains? bad.journal ":status :rejected") "the scripted edit with an absent :old is rejected")
       (assert (not (stringContains? bad.journal "(:result :status :ok")) "a run with no persisted change does not end :status :ok")
       (assert (stringContains? bad.journal ":signal :noChange") "the run journals :signal :noChange")
-      (assert (stringContains? bad.journal "(:result :status :needsReview") "the run ends needsReview")
+      (assert (stringContains? bad.journal "(:verdict :failed :why \"ERR_AGENT_NOOP: the run ended at turn") "the run journals a failed verdict naming ERR_AGENT_NOOP")
+      (assert (stringContains? bad.journal "last model reply: (:turn ") "the named why carries the model last reply")
+      (assert (not (stringContains? bad.journal "(:result :status :needsReview")) "an empty diff on a code task is never needsReview")
+      (assert (= bad.exitCode 1) "the empty-diff run exits 1 (failed)")
+      (assert (= good.exitCode 0) "control: the run with the accepted edit exits 0")
       (assert (stringContains? good.journal "(:result :status :ok") "control: the accepted edit ends :status :ok")
       (assert (not (stringContains? good.journal ":signal :noChange")) "control: no noChange signal")
       true))

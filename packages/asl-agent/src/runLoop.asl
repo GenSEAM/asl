@@ -923,6 +923,13 @@ fn ! inheritedHolds? env: s/LoopEnv rootDir: String -> Bool
     ((some sha) (and (= sha (ownedDigest! env.owns rootDir)) (not (refusedWrite? env.journalPath))))
     ((none) false))
 
+; (:m :ref LEON-NOOP-NEEDSREVIEW :do "a run on a gated, owned code task that persisted no change is no review request, whatever the tree state or the spec check says (the decision reads the status before the spec check and this run own persisted patch, not the dirty tree): it ends failed with ERR_AGENT_NOOP, the turn it stopped at and the model last reply, so the queue retries it instead of parking an empty diff as needsReview; a run with a diff keeps needsReview")
+fn ! noopWhy env: s/LoopEnv state: s/LoopState -> String
+  (let [lines (filter (fn [l] (and (stringStartsWith? l "(:turn ") (stringContains? l " :reply "))) (stringLines (resultOr (fileReadString env.journalPath) "")))
+        last (optionOr (listHead (listReverse lines)) "")
+        cut (optionOr (stringSliceUtf8 last 0 300) last)]
+    (str "ERR_AGENT_NOOP: the run ended at turn " (stringFromInt64 state.turn) " with no persisted change on an owned gated task; last model reply: " cut))
+
 fn ! noChangeEnd? env: s/LoopEnv state: s/LoopState rootDir: String status: String patch: (Option String) inherited: Bool -> Bool
   (if (and (= status "ok") (and (not (listEmpty? env.gates)) (and (not (listEmpty? env.owns)) (!= (optionOr state.deliver "") "findings"))))
     (match patch
@@ -1001,12 +1008,15 @@ fn ! finish! env: s/LoopEnv run: LoopRun -> s/RunResult
               (let [patch (pairFirst (pairSecond hand))
                     restored (pairSecond (pairSecond hand))
                     inherited (inheritedHolds? env rootDir)
-                    noChange (noChangeEnd? env state rootDir finalStatus patch inherited)
-                    endStatus (if noChange "needsReview" finalStatus)
+                    noChange (noChangeEnd? env state rootDir status0 patch inherited)
+                    endStatus finalStatus
                     _noChange (if noChange (journalSignal! env state.turn "noChange" "no persisted change versus the start of the run, or none beyond the restored patch") true)
+                    noopWhy (noopWhy env state)
+                    _noopVerdict (if noChange (ok? (jr/journalWrite env.journalPath (str "(:verdict :failed :why \"" (c/escapeAsn noopWhy) "\")\n"))) true)
                     inheritedEnd (and (not noChange) (and inherited (and (none? patch) (= finalStatus "ok") (not (listEmpty? env.gates)))))
                     _inheritedNote (if inheritedEnd (journalSignal! env state.turn "inheritedChange" (str "no work in this session; the ok rests on changes inherited from a lower rung in " (stringJoin dirty " "))) true)
                     run2 (cond (noChange (withNoChange run state)) (inheritedEnd (withInheritedChange run state)) (else run))]
+                (if noChange (failed noopWhy patch restored)
                 (match (commit! env run2 rootDir endStatus gatesGreen)
                   ((err e) (failed e patch restored))
                   ((ok commit)
@@ -1015,7 +1025,7 @@ fn ! finish! env: s/LoopEnv run: LoopRun -> s/RunResult
                             (ctx/coreStatsLine (coreHostZero))
                             (resultText run2.state run.session endStatus finalUnbacked commit commitMissing preserve patch restored spec written (stringContains? (resultOr (fileReadString env.journalPath) "") ":failsOnRevert"))) true)
                         ((err e) (failed e patch restored))
-                        ((ok _) (finalResult env run2 endStatus finalUnbacked commit commitMissing preserve patch restored spec)))))))))))))
+                        ((ok _) (finalResult env run2 endStatus finalUnbacked commit commitMissing preserve patch restored spec))))))))))))))
 
 fn ! runBody! env: s/LoopEnv run: LoopRun body: (fn [s/LoopEnv LoopRun] -> (Pair LoopRun s/Step)) -> LoopRun
   (match (head! env run.state run.parseDefectStreak)
