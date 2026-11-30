@@ -2,8 +2,7 @@
   :x [runTests]
   :i [(asl-http/webhookVerify :a wv)])
 
-; (:m :ref "AUTOMATE-GROWTH-TOOLING" :do "Pure unit tests for Paddle, Stripe, and Lemon Squeezy HMAC-SHA256 webhook verification: valid signatures, key rotation multi-v1, uppercase hex normalization, tampered payload rejection, replay window rejection, and malformed headers.")
-
+; (:m :ref AUTOMATE-GROWTH-TOOLING :do "Pure unit tests for Paddle, Stripe, and Lemon Squeezy HMAC-SHA256 webhook verification: valid signatures, key rotation multi-v1, uppercase hex normalization, tampered payload rejection, replay window rejection, and malformed headers.")
 fn testPaddle -> Bool
   (let [(secret "pdl_ntfset_test_secret_123")
         (body "{\"event_id\":\"evt_01\",\"event_type\":\"transaction.completed\"}")

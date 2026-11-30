@@ -392,10 +392,12 @@ fn isDesugaredTryMatch? items: (List rd/SExpr) -> Bool
                   (b2Items (a/sexprItems b2))]
               (and (= (rd/sexprHead p1) "ok")
                    (and (= (listLength p1Items) 2)
+                        (= (rd/sexprHead (a/nthExpr p1Items 1)) "__v")
                         (and (= (rd/sexprHead (a/nthExpr p1Items 1)) (rd/sexprHead b1))
                              (and (= (rd/sexprHead b1) "__v"))
                              (and (= (rd/sexprHead p2) "err")
                                   (and (= (listLength p2Items) 2)
+                                       (= (rd/sexprHead (a/nthExpr p2Items 1)) "__e")
                                        (and (= (listLength b2Items) 2)
                                             (and (= (rd/sexprHead b2) "err")
                                                  (and (= (rd/sexprHead (a/nthExpr p2Items 1)) "__e") (= (rd/sexprHead (a/nthExpr p2Items 1)) (rd/sexprHead (a/nthExpr b2Items 1)))))))))))))))))

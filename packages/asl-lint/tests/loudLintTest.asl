@@ -5,7 +5,6 @@
       (asl/packages/asl-lint/src/perfMain :a pm)])
 
 ; (:m :ref LINT-LOUD :do "each loud rule hits its positive fixture at the right line and stays silent on its negatives; a marker comment suppresses; the loud rows page through the shared listing with their own severity names")
-
 fn count src: String rule: String -> Int64
   (listLength (filter (fn [(h pl/PerfHit)] -> Bool (= h.rule rule)) (ld/lintLoud src)))
 

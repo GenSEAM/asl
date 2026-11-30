@@ -3,7 +3,6 @@
   :i [(asl/packages/asl-lint/src/perfMain :a pm)])
 
 ; (:m :ref PERF-LINT :do "paging of asl lint --perf over 55 synthetic rows (3 pages of 20): pages are disjoint and ordered by severity, --rule and --min-severity and --path filters are exact, footer counts equal the rows, and a saved run reads back to the same pages")
-
 fn ruleAt i: Int64 -> String
   (let [(k (mod i 3))] (if (= k 0) "strAccInLoop" (if (= k 1) "stringSplitInLoop" "repeatedFileRead")))
 

@@ -1,7 +1,6 @@
 (module asl-forms/tests/parinferWriteTest :x [runTests] :i [(asl-forms/indent :a ind) (asl-forms/tests/parinferCorpus :a pc)])
 
 ; (:m :ref PARINFER-WRITE :do "indentation-authoritative closers without the write path: the corpus lands on the intended tree except the cases indentation cannot decide, balanced texts come back byte-identical, rows name the closer run, an edit repairs only the items it touched, and a refusal names the item")
-
 fn outcome k: pc/Case -> String
   (let [(r (ind/inferIn k.broken -1 -1 (!= (pc/fileOf k) "t.asn")))]
     (cond

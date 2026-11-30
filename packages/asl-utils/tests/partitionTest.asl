@@ -3,7 +3,6 @@
   :i [(asl-utils/partition :a p)])
 
 ; (:m :ref PARTITION-TEST :do "partition puts the evens of 1..5 first as (2 4) and the odds second as (1 3 5); an empty list gives two empty halves, an always-true predicate puts everything first, an always-false one puts everything second, order is kept in both halves, and a 100000-element list is split without stack growth")
-
 fn emptyInts -> (List Int64)
   (list)
 

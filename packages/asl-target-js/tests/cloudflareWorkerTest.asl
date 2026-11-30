@@ -3,7 +3,6 @@
   :i [(asl-target-js/cloudflareWorker :a cf)])
 
 ; (:m :ref CF-WORKER-TARGET :do "unit tests for Cloudflare Worker adapter: pure ES2020 fetch export without node:* imports and wrangler.toml generation with/without D1 binding")
-
 fn runPure -> Bool
   (let [(wText (cf/workerEntryText))
         (c0 (cf/defaultWorkerConfig "genseam-api"))

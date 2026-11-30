@@ -4,7 +4,6 @@
       (aslPack/pkgCli :a cli)])
 
 ; (:m :ref ASL-PACK-FOREIGN :do "offline gate for foreign packages: spec parsing, exact-version and plan refusals (unpinned, frozen without lock, frozen mismatch), PATH tool search naming what it searched, lock row round trip, and integrity extraction from bun.lock, package-lock.json, Cargo.lock and dist-info samples; no test starts a child or touches the network")
-
 fn row name: String ver: String -> fd/ForeignLockRow
   (fd/ForeignLockRow :registry "npm" :name name :version ver :integrity "sha512-AAA" :integrityKind "bun.lock" :tool "bun")
 

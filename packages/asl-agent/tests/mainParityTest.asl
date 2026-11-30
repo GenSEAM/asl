@@ -10,8 +10,20 @@ fn shellQuote s: String -> String
   (str "'" (stringReplace s "'" "'\\''") "'")
 
 ; (:m :ref SPAWNSAFETY-RED :do "every child of this test starts through fleet/run: runGuarded with a timeout, a descendant limit and childEnv, so a verdict kills the whole tree; stdout and stderr stay separate as with processRun")
+; (:m :ref C-FIX2 :do "the dry-run url comes from a client hub row (GATEWAY-NODE-SSOT 8bae4d417 removed the built-in gateway url): every child runs with a fixture HOME whose .asl/client.asn names the hub, the real native-CLI cache row kept so the host display stays the one the real loop reports")
+fn ! fixtureHome -> String
+  (let [home (str "/tmp/asl-mainParityHome." (stringFromInt64 (procSelf)))
+        made (dirCreate home)
+        madeAsl (dirCreate (str home "/.asl"))
+        row (fileWrite (str home "/.asl/client.asn") "(:client :hub \"http://127.0.0.1:8765\" :via tunnel :node node2)\n")]
+    home)
+
+fn ! fixtureEnv -> (List String)
+  (list (str "HOME=" (fixtureHome))
+        (str "ASL_NATIVE_CLI_CACHE=" (optionOr (envGet "ASL_NATIVE_CLI_CACHE") (str (optionOr (envGet "HOME") "/tmp") "/.asl/run/nativeCli"))))
+
 fn ! sh cmd: String -> fr/ProcOut
-  (fr/runGuarded (list "sh" "-c" cmd) (resultOr (realPath ".") ".") (fr/childEnv (list)) (fr/limits 2400 128))
+  (fr/runGuarded (list "sh" "-c" cmd) (resultOr (realPath ".") ".") (fr/childEnv (fixtureEnv)) (fr/limits 2400 128))
 
 fn ! host -> String
   (optionOr (envGet "ASL_HOST") "bin/asl")
@@ -311,6 +323,9 @@ fn ! runTests -> Bool
         noArgFixture (matchesNoArgFixture repo hostDisplay)
         rejected (fixtureMismatches repo hostDisplay "default" repo "" (rejectionForms))
         dry (fixtureMismatches repo hostDisplay "default" repo "dry_" (dryRunForms absContext))
+        noHubHome (tempDir "nohub")
+        noHub (runAsl (str at " HOME=" (shellQuote noHubHome)) "(:agent :task \"t\" :backend \"agy\" :dryRun true)")
+        noHubText (str noHub.stdout noHub.stderr)
         planOn (matchesFixtureRow repo hostDisplay "ASL_LEON_PLAN=1" (str at " ASL_LEON_PLAN=1") "(:agent :task \"env plan\" :dryRun true :backend \"claude\")" (fixtureRow (stringSplit (readOr "asl/packages/asl-agent/tests/mainParityFixtures.asn") "\n") "plan_1"))
         planBad (matchesFixtureRow repo hostDisplay "ASL_LEON_PLAN=2" (str at " ASL_LEON_PLAN=2") "(:agent :task \"env plan\" :dryRun true)" (fixtureRow (stringSplit (readOr "asl/packages/asl-agent/tests/mainParityFixtures.asn") "\n") "plan_2"))
         planOff (matchesFixtureRow repo hostDisplay "ASL_LEON_PLAN=0" (str at " ASL_LEON_PLAN=0") "(:agent :task \"param plan\" :plan true :dryRun true :backend \"claude\")" (fixtureRow (stringSplit (readOr "asl/packages/asl-agent/tests/mainParityFixtures.asn") "\n") "plan_0"))
@@ -330,12 +345,13 @@ fn ! runTests -> Bool
                              "(:session :task \"answered live\" :mode :review)\n(:turn 1 :reply \"(:note \\\"x\\\")\")\n")
         liveResume (runAsl at (str "(:agent :resume \"answered\" :answer \"go\" :backend \"script/honest\" :root \"" liveRoot "\")"))
         resumeJournal (readOr (str liveRoot "/.asl/run/agentLoop/answered.journal"))
-        cleaned (and (ok? (pathRemove journalRoot)) (ok? (pathRemove liveRoot)))]
+        cleaned (and (ok? (pathRemove journalRoot)) (ok? (pathRemove liveRoot)) (ok? (pathRemove (fixtureHome))) (ok? (pathRemove noHubHome)))]
     (do
       (assert noArgFixture "no argv is rejected with its recorded exit code")
       (assert (= noArgAsl.exitCode 2) "no argv exits 2")
       (assert (listEmpty? rejected) (str "every rejected form returns a rejection receipt and its recorded exit code: " (stringJoin rejected " | ")))
       (assert (listEmpty? dry) (str "every dry-run form returns its recorded receipt class and exit code: " (stringJoin dry " | ")))
+      (assert (and (stringContains? noHubText "ERR_BACKEND") (stringContains? noHubText "ERR_CLIENT_HUB_NONE") (stringContains? noHubText "no gateway was tried") (stringContains? noHubText "client.asn") (not (stringContains? noHubText ":dryRunReceipt"))) (str "an agy dry-run with no client hub row fails naming the files tried and prints no receipt: " noHubText))
       (assert planOn "ASL_LEON_PLAN=1 runs the plan-on dry-run path")
       (assert planBad "ASL_LEON_PLAN=2 is rejected")
       (assert planOff ":plan true wins over ASL_LEON_PLAN=0")

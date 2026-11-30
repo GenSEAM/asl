@@ -1782,6 +1782,10 @@ fn ! buildDryRunInfoFor vendor: String mode: String rootDir: String model: Strin
         (t (j/jint (if (= timeout 0) 600 timeout)))
         (q (j/jint (if (= queueTimeout 0) 1200 queueTimeout)))]
     (cond
+      ((and (= vendor "agy") (stringEmpty? env.gatewayUrl))
+        (err (gatewayError "ERR_GATEWAY_NO_HUB"
+               (match (cfg/clientHubRead! rootDir (envOr! "HOME" "")) ((err e) e) ((ok _) "ERR_CLIENT_HUB_NONE the client hub url is empty"))
+               "no gateway was tried: the node hub is the only gateway")))
       ((= vendor "agy")
         (let [(agent (str "aslLoop" (if (stringEmpty? mode) "Scout" (capitalize mode))))
               (agents (absPath (str rootDir "/.asl/run/agentLoop/agents")))

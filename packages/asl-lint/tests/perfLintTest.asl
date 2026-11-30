@@ -3,7 +3,6 @@
   :i [(asl/packages/asl-lint/src/perf :a pl)])
 
 ; (:m :ref PERF-LINT :do "each perf rule fires on its positive fixture at the right line and rule and stays silent on its negative twin; the fixtures are strings so no gate parses them as source")
-
 fn countRule src: String rule: String -> Int64
   (listLength (filter (fn [(h pl/PerfHit)] -> Bool (= h.rule rule)) (pl/lintSource src)))
 

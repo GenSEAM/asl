@@ -7,7 +7,7 @@
       attemptsRowOf attemptsErrors attemptsMax writeCounted! fixCredit fixRoundsMax fixCounted! fixBoundSig writeBoundSig writeBound! stageInfraSig? infraCause? infraStreak infraOwnAfter cdFlag! retryWaitMs ownsGone! needsPlanWhy! needsPlanSweep! planWait newStamped reloadArchive! archiveName! archiveFailed! unbranched mergeRedFix! requeueOne! reloadPath requestReload! reloadOne! reloadDrain! unitDigest! countersReset! depWaitSig? depWaiting? depRootsOf waitsOn rootCounts rootsText rootsAll rootsFor rootCountsIn rootsTextIn rootRelease! flowStages flowRowOf flowErrors flowOn? flowOrderOf flowIdle? fixRound? flowClass flowClassOf flowHeldBy ownsHeldIds! fixOwed? flowNarrow? cleaned written flowHeldIn flowHeldPath flowHeldText fixOwed flowNote! flowStep! dwellStates ageS whyOf oldestOf stateRows dwellRowOf dwellErrors dwellBound dwellMarkPath dwellNote! claimWaitWhy! claimWaitIoSig? claimWaitMark! laneWake! readyDwellWhy! laneParkedSig? tierLiveIn? laneLive! laneAlwaysLive writerProfilesOf
       healEventOf healResume! healReseed! noMergeEvents healEvents! healSweep! healCheck! healEffect! staleCheck! dxRowIn doctorStage!
       main]
-  :i [(asl-tools/coord/greens :a gnz) (asl-tools/coord/deployWindow :a dwn) (asl-tools/coord/leadStream :a ls) (asl-tools/coord/store :a st) (asl-gates/auditLanded :a al) (asl-gates/docLedger :a dl) (asl-tools/coord/grade :a gr) (asl-tools/coord/planImport :a pi) (asl-tools/coord/brief :a bf) (asl-tools/coord/worktree :a w) (asl-tools/coord/sched :a sc) (asl-tools/coord/stall :a stl) (asl-tools/coord/heal :a hl) (asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js) (tools/fleet/freePool :a fp) (tools/fleet/train :a trn) (tools/fleet/leonClient :a lc) (asl-tools/hub/preflight :a hp) (asl-tools/vcs/vcs :a vcs)
+  :i [(asl-tools/coord/greens :a gnz) (asl-tools/coord/deployWindow :a dwn) (asl-tools/coord/leadStream :a ls) (asl-tools/coord/store :a st) (asl-gates/auditLanded :a al) (asl-gates/docLedger :a dl) (asl-tools/coord/grade :a gr) (asl-tools/coord/planImport :a pi) (asl-tools/coord/brief :a bf) (asl-tools/coord/worktree :a w) (asl-tools/coord/sched :a sc) (asl-tools/coord/stall :a stl) (asl-tools/coord/heal :a hl) (asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js) (tools/fleet/freePool :a fp) (tools/fleet/train :a trn) (tools/fleet/leonClient :a lc) (asl-tools/hub/preflight :a hp) (asl-tools/vcs/vcs :a vcs) (asl-tools/vcs/git :a vg)
       (asl-parser/lexer :a lx) (asl-parser/ast :a ast) (asl-tools/coord/reviewStage :a rs) (asl-tools/coord/ladder :a l) (asl-coord/claims :a cl) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/docRows :a dr) (asl-syntax/asl/asn :a asn) (asl-tools/coord/mergeCheck :a mc) (aslGateway/subPace :a sp) (aslGateway/localTime :a lt) (aslGateway/usageLedger :a ul) (aslGateway/subsRefresh :a sr)])
 
 ; (:m :ref CONDUCTOR :do "deterministic scheduler, no model in the loop: units are store rows (:after = deps, :owns, :gate, :channel = lane), the conductor keeps one state row per unit under <dir>/cond and appends one journal row per transition; the store lease is held from writing to merging so owns stay disjoint, and the store row turns done only when the unit is merged")
@@ -6476,9 +6476,10 @@ fn ! baseWithRef! rc: RealCfg u0: st/Task -> st/Task
 ; (:m :ref LEON-TRUNK-SYNC :do "the ref shBase/ID before a renewal is kept as refs/asex/prevBase/ID, deleted when there was none; a unit with commits of its own gets the renewed base, and a failure that must leave it as it was puts the old ref back")
 fn ! savePrevBase! rc: RealCfg id: String old: Bool -> Bool
   (let [(prev (str "refs/asex/prevBase/" id))
-        (_ (if old
-             (gitOut rc.repo (list "update-ref" prev (str "refs/heads/shBase/" id)))
-             (gitOut rc.repo (list "update-ref" "-d" prev))))]
+        (cur (gitOut rc.repo (list "rev-parse" "--verify" "--quiet" (str "refs/heads/shBase/" id "^{commit}"))))
+        (_ (if (and old (= cur.exit 0))
+             (vg/pinRef! rc.repo prev (stringTrim cur.out))
+             (vg/deleteRef! rc.repo prev)))]
     true)
 
 ; (:m :ref COND-WT-FROM-DEV :do "a conductor whose repo is on main or master and that names no dev repo would cut every writer worktree from main, behind the train's merge target: that is a startup problem naming the config line, never a silent base")
@@ -6510,7 +6511,7 @@ fn ! writeBaseGuard! rc: RealCfg dir: String u: st/Task -> String
 fn ! restoreBase! rc: RealCfg id: String -> Bool
   (let [(p (gitOut rc.repo (list "rev-parse" "--verify" "--quiet" (str "refs/asex/prevBase/" id "^{commit}"))))]
     (if (= p.exit 0)
-      (let [(_ (gitOut rc.repo (list "update-ref" (str "refs/heads/shBase/" id) (stringTrim p.out))))] true)
+      (vg/pinRef! rc.repo (str "refs/heads/shBase/" id) (stringTrim p.out))
       false))
 
 fn ! dropOrRestore! rc: RealCfg ref: String own: Bool id: String -> Bool

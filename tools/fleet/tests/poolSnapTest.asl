@@ -3,7 +3,6 @@
   :i [(asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js)])
 
 ; (:m :ref POOL-JOB-OVERHEAD :do "the pool path of a jobserver class takes no ps per job: a snapshot handed in is the one every want and token start time comes from. The fixture snapshot names this process with a start time no real ps prints, so any token carrying another start time proves a ps was spawned on the want path; the count of such spawns is asserted to stay zero for 12 wants and for a 7-job pool, not a timing")
-
 fn sentinel -> String
   "SENTINEL-NOT-A-PS-START"
 

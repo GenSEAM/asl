@@ -4,7 +4,6 @@
       (asl-json/json :a js)])
 
 ; (:m :ref JS-FOREIGN-RUNTIME :do "gate tests for asl-foreign/js: payload serialization, reply parsing and error cap, PATH-based runtime resolution, cleanup reporting, and live execution (eval, SDK-style call, structured timeout) on whichever of bun or node PATH holds; a missing runtime fails the live part with ERR_JS_RUNTIME, it is never skipped")
-
 fn intOf j: js/Json key: String -> Int64
   (match (js/jsonGet j key) ((some (js/jint n)) n) (_ -1))
 

@@ -10,7 +10,6 @@
       (asl-tools/fleet/run :a fr)])
 
 ; (:m :ref ASL-PACK-FOREIGN :do "Foreign package manager for asl-pack: npm (bun, else npm), pypi (python3 pip) and crates (cargo) installed into <project>/.asl/foreign/<registry>. Tools are found by searching PATH (the resolver of asl-foreign/js), every child runs through the bounded fleet runner, and foreign.lock.asn pins each package to the RESOLVED exact version plus the integrity the tool itself recorded; a bare name or a range installs only from an existing lock row or under mode update, mode frozen never writes the lock.")
-
 (schema ForeignDep
   (:f registry String)
   (:f name String)

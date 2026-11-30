@@ -3,7 +3,6 @@
   :i [])
 
 ; (:m :ref GCR-RCVERIFY :do "RC verify mode is a text pass over a finished notraceStats module: it replaces the tracing verify (ASL_GC_VERIFY) as the debug checker, catching over-drops, use after free and leaks from the RC headers and the kept page allocator metadata, with no reachability trace")
-
 schema Walk
   fn: String
   runtime: Bool
@@ -237,6 +236,8 @@ fn siteArgs v: String -> (List String)
         (str "  %" v ".op = load ptr, ptr %" v ".opp")
         (str "  %" v ".k = and i64 %" v ", " (- (siteLimit) 1)))
 
+; (:m :ref GCR-RCVERIFY :do "a freed pooled cell is poisoned and held in a FIFO quarantine before its free list sees it, so a stale use long after the free still finds the poison instead of a reused cell")
+; (:m :ref GCR-RCVERIFY :do "at exit the globals are dropped, then every in-use cell of every gcAsl page that is neither poisoned nor sticky is a leak, listed with its type and alloc site; any leak exits 70 after flushing stdio")
 fn runtimeText fnCount: Int64 globals: (List String) flushTy: String exitTy: String -> String
   (lines (list
     "@aslRcV.site = internal global i64 0"
@@ -341,7 +342,6 @@ fn runtimeText fnCount: Int64 globals: (List String) flushTy: String exitTy: Str
     "done:"
     "  ret void"
     "}"
-    ; (:m :ref GCR-RCVERIFY :do "a freed pooled cell is poisoned and held in a FIFO quarantine before its free list sees it, so a stale use long after the free still finds the poison instead of a reused cell")
     "define internal void @aslRc.recycle(ptr %o, i64 %h) {"
     "entry:"
     "  %cls = lshr i64 %h, 56"
@@ -384,7 +384,6 @@ fn runtimeText fnCount: Int64 globals: (List String) flushTy: String exitTy: Str
     "  call void @llvm.trap()"
     "  unreachable"
     "}"
-    ; (:m :ref GCR-RCVERIFY :do "at exit the globals are dropped, then every in-use cell of every gcAsl page that is neither poisoned nor sticky is a leak, listed with its type and alloc site; any leak exits 70 after flushing stdio")
     "define internal void @aslRcV.exit() {"
     "entry:"
     (str "  %fnCount = add i64 0, " fnCount)

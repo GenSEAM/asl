@@ -33,7 +33,7 @@ fn entries -> (List String)
 ; (:m :ref MATCH-BY-SCRUTINEE :do "checkSemanticTest linked IR re-recorded by goldenRegen --apply on 62db78e74 over main 668522103 (+59227 bytes, 6104690): closure change only check.asl and resolve.asl (match patterns resolved by the inferred enum, ERR_NESTED_CASE_ATOM, unreachable-arm covering arm) and link.asl elaborateUnits")
 ; (:m :ref NODE-GLUE :do "checkSemanticTest linked IR re-recorded by goldenRegen --apply on sh/NODE-GLUE rebased onto INT3 c63496bc5 (+26446 bytes, 6182413): closure change only asl-checker foreign.asl and types.asl (the JS import rules)")
 fn goldenDigests -> (List (Pair String String))
-  (list (pair "asl/packages/asl-forms/tests/checkSemanticTest.asl" "4622366834753208619:6181512")
+  (list (pair "asl/packages/asl-forms/tests/checkSemanticTest.asl" "6861200233556829055:6223087")
         (pair "lowerSourceWith" "6806003338108627551:8856"))
 
 fn diagLine d: ty/IrDiag -> String

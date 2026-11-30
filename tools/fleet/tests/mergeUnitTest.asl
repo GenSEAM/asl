@@ -43,7 +43,10 @@ fn ! runGraphPathTests -> Bool
         (assert (and (= (pairFirst n) (str newMain "/asl/tools/fleet/graph.asl")) (not (pairSecond n))) "the asl/ path wins and is no fallback")
         (assert (and (= (pairFirst o) (str oldMain "/tools/fleet/graph.asl")) (pairSecond o)) "a pre-move main takes the old path as a fallback")
         (assert (= (mu/graphFallbackRow (pairFirst o)) (str "(:fallback :graph \"" oldMain "/tools/fleet/graph.asl\" :why preMoveMain)")) "the fallback prints itself with the old path and why preMoveMain")
-        (assert (not (pairSecond z)) "a main with neither path has no selector and no fallback row")
+        (assert (not (pairSecond z)) "a main with neither path has no selector")
+        (assert (= (mu/graphRowIn newMain) "") "the asl/ path prints no row")
+        (assert (= (mu/graphRowIn oldMain) (mu/graphFallbackRow (pairFirst o))) "a pre-move main prints its fallback row")
+        (assert (= (mu/graphRowIn noneMain) "(:fallback :graph none :why importScan)") "a main with neither path prints that it falls back to the import scan")
         (pathRemove tmp)
         true))
 

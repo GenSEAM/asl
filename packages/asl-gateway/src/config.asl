@@ -149,6 +149,8 @@ fn scalarToString sc: AsnScalar -> String
   (:f nativeTools (Option Bool) :default none)
   ; (:m :ref KIMI-TEMP-FIXED :do "a model that accepts one sampling temperature only (Kimi: 1): the gateway sends this value whatever the request or the route says; exclusive with :temperature on the same row")
   (:f temperatureFixed (Option Float64) :default none)
+  ; (:m :ref GW-ANTHROPIC-NO-TEMP :do "a model row :temperature none sends no temperature in the request body for any provider kind (current Claude models answer 400 to a temperature); the value none is the only non-number accepted")
+  (:f noTemperature (Option Bool) :default none)
   ; (:m :ref GW-SYNTHETIC-INFINITE-STREAM :do "a model row :stream true is a route that answers only with stream true (Synthetic infinite mode): the gateway sends stream and stream_options include_usage and folds the SSE reply into one chat completion")
   (:f stream (Option Bool) :default none)
   ; (:m :ref TLE-2-PROVIDER-WAIT :do "a model row :idleSec N: a stream row's attempt is cut when its stream gives no bytes for N seconds after the first; over the provider's :idleSec")
@@ -198,6 +200,7 @@ fn mergeParams base: GatewayParams override: GatewayParams -> GatewayParams
     :retry (if (some? override.retry) override.retry base.retry)
     :nativeTools (if (some? override.nativeTools) override.nativeTools base.nativeTools)
     :temperatureFixed (if (some? override.temperatureFixed) override.temperatureFixed base.temperatureFixed)
+    :noTemperature (if (some? override.noTemperature) override.noTemperature base.noTemperature)
     :stream (if (some? override.stream) override.stream base.stream))
 
 (schema GatewayRoute
@@ -979,7 +982,8 @@ fn checkTemperature props: (Map String rd/SExpr) what: String cur: GatewayParams
         (match sc
           ((scalarFloat f) (pair (with cur :temperature (some f)) errs))
           ((scalarInt n) (pair (with cur :temperature (some (int64ToFloat64 n))) errs))
-          (_ (pair cur (cons (str what ": :temperature must be a number") errs)))))))
+          ((scalarStr s) (if (= s "none") (pair (with cur :noTemperature (some true)) errs) (pair cur (cons (str what ": :temperature must be a number or none") errs))))
+          (_ (pair cur (cons (str what ": :temperature must be a number or none") errs)))))))
 
 fn checkTemperatureFixed props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
   (match (mapGet props "temperatureFixed")
@@ -1195,7 +1199,7 @@ fn checkRetry props: (Map String rd/SExpr) what: String cur: GatewayParams errs:
 
 fn paramPresent? params: GatewayParams k: String -> Bool
   (cond
-    ((= k "temperature") (some? params.temperature))
+    ((= k "temperature") (or (some? params.temperature) (some? params.noTemperature)))
     ((= k "topP") (some? params.topP))
     ((= k "effort") (some? params.effort))
     ((= k "effortDialect") (some? params.effortDialect))

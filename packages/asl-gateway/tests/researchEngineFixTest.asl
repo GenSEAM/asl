@@ -3,7 +3,6 @@
   :i [(asl-json/json :a j) (pyText :a pt) (search :a srch) (research :a rs) (config :a cfg) (asl-tools/fleet/run :a fr) (secrets :a sc)])
 
 ; (:m :ref RESEARCH-ENGINE-FIX :do "gates for the Anthropic Messages API, OpenAI SSE streaming with reasoning_effort, size-bounded audit batches and the audit wall reserve; stub curl only, no network")
-
 fn stubScript -> String
   "#!/bin/sh\nd=$(dirname \"$0\")\ncat > \"$d/req.$$\"\nurl=$(sed -n 's/^url = \"\\(.*\\)\"$/\\1/p' \"$d/req.$$\")\nn=$(grep -Fxn -e \"$url\" \"$d/urls\" | head -n 1 | cut -d: -f1)\nif [ -z \"$n\" ]; then echo \"stub: no route for $url\" >&2; exit 90; fi\ncat \"$d/r$n.head\" \"$d/r$n.body\"\n"
 
@@ -48,7 +47,7 @@ fn anthGatewayConfig keyFile: String -> String
   (str "(:gateway :v 2 :profile p :keyFiles (\"" keyFile "\")\n"
        " :providers ((:provider :id anthropic :kind anthropic :base \"https://anth.test/v1\" :keyEnv ANTH_TEST_KEY)\n"
        "             (:provider :id synthetic :kind openai :base \"https://syn.test/v1\" :keyEnv SYN_TEST_KEY))\n"
-       " :models ((:model :id anOpus :provider anthropic :name \"claude-opus-5-5\" :maxTokens 64000 :timeoutSec 900)\n"
+       " :models ((:model :id anOpus :provider anthropic :name \"claude-opus-5-5\" :maxTokens 64000 :timeoutSec 900 :temperature none)\n"
        "          (:model :id synFlash :provider synthetic :name \"hf:deepseek\" :maxTokens 32768 :timeoutSec 900 :temperature 1 :effort low :stream true)\n"
        "          (:model :id synTrunc :provider synthetic :name \"hf:trunc\" :maxTokens 32768 :timeoutSec 900 :stream true))\n"
        " :intents ((:intent :id research) (:intent :id audit))\n"
@@ -101,6 +100,7 @@ fn ! testAnthropicAndStream! base: String -> Bool
                                (pt/hasSubstr lw "x-api-key: sk-ant-unit")
                                (pt/hasSubstr lw "anthropic-version: 2023-06-01")
                                (not (pt/hasSubstr lw "authorization: bearer"))
+                               (not (pt/hasSubstr lw "temperature"))
                                (pt/hasSubstr lw "max_tokens\\\": 64000")))
                   "anthropic wire request uses /messages, x-api-key, anthropic-version and max_tokens")
                 (assert (match (pairFirst cSyn) ((ok v) (pt/pyEq v (j/jstr "hello sse"))) ((err _) false))

@@ -4,7 +4,6 @@
   :i [(asl-tools/coord/store :a st)])
 
 ; (:m :ref LEON-SELF-HEAL :do "the conductor's own repair loop, kept as a pure policy so it is testable without processes: a stall event (same signature x3, a stage past its deadline, a review loop, no merge while units wait) opens one case per signature; the case starts a doctor (Leon with asl read tools) whose one (:dx ...) answer is either a state fix from a closed enum the conductor executes or a code fix filed as a normal unit; a case is deduped by signature, bounded by :attempts, and ends (:healed ...) or in one loud (:escalate ... :tried ...)")
-
 ; (:m :ref LEON-SELF-HEAL :do "the (:heal ...) row of <store>/ladder.asn turns the loop on; adopted defaults: attempts 2 per signature (1..10), doctorS 1800 for one doctor run (60..14400), noMergeMin 120 (10..1440) the window of the no-merge trigger, graceS 600 (0..7200) past a stage deadline before overdue; no row or a rejected row is off, the behaviour before the loop")
 (schema Cfg
   (:f on Bool) (:f attempts Int64) (:f doctorS Int64) (:f noMergeMin Int64) (:f graceS Int64))

@@ -7,7 +7,6 @@
       (asl-target-llvm/tests/rcTest :a rc)])
 
 ; (:m :ref PERF-REPORT :do "asl perf: the /usr/bin/time block of macOS and linux parses to exact cpu, rss and instruction counts; a stats build run through measure! reports the same allocs, bytes-free live-at-exit and exit code the runtime printed, stable across two runs; the exit code passes through; compare prints percent deltas")
-
 fn ! testExit -> Bool
   (let [(r (pf/measure! "/bin/sh" (list "-c" "exit 3") 30))
         (ok0 (pf/measure! "/bin/sh" (list "-c" "exit 0") 30))]

@@ -59,7 +59,8 @@ fn ! runTests -> Bool
            (made (rc/sh "mktemp -d"))
            (work (stringReplace made.stdout "\n" ""))
            (written (fileWrite (str work "/spawn.ll") ll))
-           (linked (rc/sh (str "/usr/bin/clang -Wno-override-module -x ir " work "/spawn.ll -x none asl/host/out/libaslrt.a -lm -o " work "/spawn")))
+           (lib (match (rc/runtimes!) ((ok l) l.plain) ((err e) (str "no-runtime-" e))))
+           (linked (rc/sh (str "/usr/bin/clang -Wno-override-module -x ir " work "/spawn.ll -x none " lib " -lm -o " work "/spawn")))
            (plain (rc/sh (str work "/spawn")))
            (limited (rc/sh (str "ulimit -u 1; exec " work "/spawn")))
            (removed (rc/sh (str "rm -rf " work)))]

@@ -18,7 +18,7 @@
     (:prefer :do "Rerun suites with compare.asl --closure, the default, and keep --jobs at its default of 2 unless the machine is idle."
              :over "Naming suites by hand with --suites."
              :why "The closure selects every suite whose import closure reaches a changed file, which --touched misses across packages, and each suite verdict is keyed by the closure digest plus the CLI digest so an unchanged suite is answered from the cache."
-             :ref ["tools/fleet/compare.asl#parseOpts" "tools/fleet/compare.asl#cacheKeyFor" "tools/tests/fleetCompareTest.asl"])
+             :ref ["tools/fleet/compare.asl#parseOpts" "tools/fleet/compare.asl#keysOf!" "tools/tests/fleetCompareTest.asl"])
     (:prefer :do "Give a heavy child a machine-wide CPU token with heavy and a class name."
              :over "Starting parallel suites with no class."
              :why "The default class takes no token so short git and grep children never queue; a suite, build or bench child takes one before exec and frees it on exit."

@@ -1,5 +1,5 @@
 (module asl-tools/fleet/mergeUnit
-  :x [graphPathIn graphFallbackRow capNeighbours clipWhy directGates! directGatesRenamed! renamedFrom mergeBatch! claimDir! exportHeader baseText! Cfg defaultCfg mvDir! releaseLock! takeOver! ownerOf! gateKey gateOrder lockDirOf withLock! waitPid! emit! gateRun! gateVerdict! mergeUnit! mergeUnitWith! mainBuild! parseArgs main]
+  :x [graphPathIn graphRowIn graphFallbackRow capNeighbours clipWhy directGates! directGatesRenamed! renamedFrom mergeBatch! claimDir! exportHeader baseText! Cfg defaultCfg mvDir! releaseLock! takeOver! ownerOf! gateKey gateOrder lockDirOf withLock! waitPid! emit! gateRun! gateVerdict! mergeUnit! mergeUnitWith! mainBuild! parseArgs main]
   :i [(asl-tools/fleet/run :a fr) (asl-tools/fleet/brief :a br) (asl-tools/vcs/git :a vg) (asl-gates/suiteTimes :a st)])
 
 ; (:m :ref BASH-EXIT-MERGE :do "bin/asl run asl/tools/fleet/mergeUnit.asl [--main DIR] [--worktrees DIR] [--brief-dir DIR] [--after PID] [--audit CMD|none] [--gate-secs N] [--audit-secs N] [--lock DIR] [--log FILE] UNIT...: per unit, in order: rebase the worktree asex-UNIT onto main (REBASE-CONFLICT stops the unit), build its host when asl/host/build.sh exists, run every :gates entry of the brief UNIT-leon.asn as a bounded sh -c child under env -u ASL_ROOT -u ASL_PRELUDE; a red gate is rerun in the main repo: red there too is BASE-RED and does not block, green there is NEW-RED and blocks (GATE-FAIL); then the audit command, then a fast-forward merge into main with up to 3 rebase retries when main moved, then the main host rebuild under a mkdir lock; one (:merge :unit U :event E ...) line per event; every child starts through fleet/run.asl, waiting is on a pid or a lock, never on a process name")
@@ -125,11 +125,18 @@ fn graphPathIn main: String -> (Pair String Bool)
 fn graphFallbackRow path: String -> String
   (str "(:fallback :graph " (q path) " :why preMoveMain)")
 
+; (:m :ref GRAPH-OLDPATH-DROP :do "the line graphGates! prints about the selector of a main: nothing for the asl/ path, the old path named for a pre-move main, and a fallback row naming no graph and the import scan when neither exists, so a missing selector is never a silent switch to the import scan")
+fn graphRowIn main: String -> String
+  (let [(found (graphPathIn main))]
+    (cond ((pairSecond found) (graphFallbackRow (pairFirst found)))
+          ((fileExists? (pairFirst found)) "")
+          (else "(:fallback :graph none :why importScan)")))
+
 ; (:m :ref MERGE-NEIGHBOURS-PAR :do "the neighbour suites from the main checkout's asl/tools/fleet/graph.asl (tools/fleet/graph.asl on a main from before the move) run as a bounded subprocess (aslBin run GRAPH select BASE WT --cache DIR --check CMD, in the worktree), one suite path per line; none when the file is absent, the subprocess fails or times out, and the import scan runs instead. asl/ never imports tools/")
 fn ! graphGates! cfg: Cfg wt: String -> (Option (List String))
   (let [(found (graphPathIn cfg.main))
         (graph (pairFirst found))
-        (_ (if (pairSecond found) (println (graphFallbackRow graph)) ()))]
+        (_ (let [(row (graphRowIn cfg.main))] (if (stringEmpty? row) () (println row))))]
     (if (not (fileExists? graph)) (none)
       (let [(d (fr/runOneLimited (fr/job (listAppend (list cfg.aslBin "run" graph "select" cfg.branch wt "--check" cfg.checkCmd) (if (stringEmpty? cfg.graphDir) (list) (list "--cache" cfg.graphDir))) wt (fr/childEnv (list))) (fr/limits 600 64)))]
         (if (and (= d.verdict "exit") (= d.exit 0))

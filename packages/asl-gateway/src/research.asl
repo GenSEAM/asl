@@ -707,7 +707,7 @@ fn chatBody r: Route prompt: String -> (Result String pt/PyErr)
             (dialect (ch/effortDialectFor (pt/pyStr r.prov) kind (none)))
             (b2 (if (= kind "anthropic") b1 (pairFirst (ch/applyEffort dialect eff b1))))
             (b3 (if (= kind "anthropic") (ch/anthropicBody b2 r.name) (ch/streamBody (paramStream r) "chat" b2)))]
-        (ok (pt/jsonDumps b3 -1)))))
+        (ok (pt/jsonDumps (if (pt/pyEq (optionOr (pt/jget r.params "noTemperature") (j/jnull)) (j/jbool true)) (ch/jdel b3 "temperature") b3) -1)))))
 
 fn rstripSlashes s: String -> String
   (if (stringEndsWith? s "/") (rstripSlashes (pt/sliceB s 0 (- (stringLength s) 1))) s)
@@ -2084,7 +2084,9 @@ fn ! withSearchKeys! env: (Map String String) paths: (List String) -> (Map Strin
         env (searchKeyNames))
 
 fn researchTemp p: cfg/GatewayParams -> (List (Pair String j/Json))
-  (match p.temperature ((some v) (list (pair "temperature" (j/jfloat v)))) ((none) (list)))
+  (match p.noTemperature
+    ((some true) (list (pair "noTemperature" (j/jbool true))))
+    (_ (match p.temperature ((some v) (list (pair "temperature" (j/jfloat v)))) ((none) (list)))))
 
 fn researchEffort p: cfg/GatewayParams -> (List (Pair String j/Json))
   (match p.effort ((some v) (list (pair "effort" (j/jstr v)))) ((none) (list)))

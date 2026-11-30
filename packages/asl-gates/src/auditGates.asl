@@ -424,7 +424,7 @@ fn ! metaCheckSpec! root: String paths: (List String) spec: ma/MetaSpec -> Check
         (flags (list "--sync" "--seed"))
         (explicit (filter (fn [(a String)] -> Bool (not (listContains? flags a))) paths))
         (scoped (listEmpty? explicit))
-        (memR (metaMemPaths! root))
+        (memR (match (metaMemPaths! root) ((err e) (if scoped (err e) (ok (list)))) ((ok m) (ok m))))
         (treeR (if scoped (metaTreePaths! root) (ok (list))))]
     (match rowsR
       ((err e) (failCheck "meta" "ERR_META_BASELINE" (esc e 400) (none) (none)))

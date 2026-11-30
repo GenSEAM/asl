@@ -137,7 +137,7 @@ CACHE_OK=1
 mkdir -p "$CACHE_DIR" 2>/dev/null || CACHE_OK=0
 
 prior_runtime() {
-  if [ -n "${ASL_NATIVE_RT:-}" ] && [ -f "$ASL_NATIVE_RT" ]; then echo "$ASL_NATIVE_RT"; return 0; fi
+  if [ -n "${ASL_NATIVE_RT:-}" ]; then echo "$ASL_NATIVE_RT"; return 0; fi
   seed_runtime
 }
 
@@ -212,6 +212,18 @@ seed_rc_args() {
   row=$(grep -F "(:seed :triple \"$triple\"" "$SEED_DIR/seed.asn" 2>/dev/null) || return 1
   case "$row" in *":rc \"notrace\""*) echo "--rc notrace" ;; *) echo "" ;; esac
 }
+
+# (:m :why "GCR-SEEDNT: an archive's mode is its name (libaslrt-notrace.a is rc notrace, any other is rc 0: both export the same symbols); the seed IR linked against the other mode traps at gcRoute, so an explicit ASL_NATIVE_RT of the wrong mode or a missing one stops the build here, named, before anything links")
+seed_mode() { case "$(seed_rc_args)" in *notrace*) echo notrace ;; *) echo 0 ;; esac; }
+mode_archive() { [ "$1" = notrace ] && echo "$NT_NAME" || echo "$RT_NAME"; }
+check_native_rt() {
+  [ -n "${ASL_NATIVE_RT:-}" ] || return 0
+  want=$(seed_mode)
+  [ -f "$ASL_NATIVE_RT" ] || { echo "build.sh: ERR_NATIVE_RT_MODE: ASL_NATIVE_RT $ASL_NATIVE_RT is absent; set it to a $(mode_archive "$want") or unset it" >&2; return 1; }
+  case "${ASL_NATIVE_RT##*/}" in "$NT_NAME") have=notrace ;; *) have=0 ;; esac
+  [ "$have" = "$want" ] || { echo "build.sh: ERR_NATIVE_RT_MODE: ASL_NATIVE_RT $ASL_NATIVE_RT is an rc $have archive but the seed IR is rc $want; set it to a $(mode_archive "$want") or unset it" >&2; return 1; }
+}
+check_native_rt || exit 1
 
 # (:m :why "sets EMIT_DIR to the compiled emitters; there is no host bootstrap left to fall back to")
 emitters() {
@@ -335,7 +347,10 @@ cmp -s "$HERE/../prelude/prelude.asl" "$OUT/prelude.asl" || install_copy "$HERE/
 # (:m :why "TOOLSHOST-THIN: a tree with no native CLI head gets one here, so a fresh clone runs no host at all: the seed asl1 compiles asl-cli/nativeBuild (cached by its sources), which builds native.asl and writes the head with the keys bin/asl's fallback build uses; a tree that has a head is left to asl-cli/nativeCli; GCR-SEED-NT: the seed binary is the one linked against the runtime seed (same rc mode as its IR); nativeBuild itself compiles in mode 0 against the traced libaslrt.a, since --rc notrace emits a second memmem declaration for it (MEMMEM-REDEF)")
 native_cli() {
   [ -f "$PACKAGES/asl-cli/src/nativeBuild.asl" ] || return 0
-  rt=$(prior_runtime) || { echo "build.sh: no native CLI: no runtime seed archive" >&2; return 1; }
+  # (:m :why "an explicit ASL_NATIVE_ASL1 is already linked, so it needs no runtime archive (HOSTBUILD-EXIT-MASK scratch trees hold none)")
+  if [ -n "${ASL_NATIVE_ASL1:-}" ] && [ -x "$ASL_NATIVE_ASL1" ]; then rt=""
+  else rt=$(prior_runtime) || { echo "build.sh: no native CLI: no runtime seed archive" >&2; return 1; }
+  fi
   asl1=$(native_asl1 "$rt") || { echo "build.sh: no native CLI: no native asl1" >&2; return 1; }
   root=$(cd "$HERE/../.." && pwd -P)
   clang_version=$("$CLANG" --version | head -n 1)

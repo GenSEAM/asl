@@ -3,7 +3,6 @@
   :i [(asl-ir/link :a lk) (asl-ir/types :a ty) (asl-target-js/emit :a em)])
 
 ; (:m :ref CF-WORKER-TARGET :do "Cloudflare Workers emitter adapter over asl-target-js: emits pure ES2020 main.mjs plus zero-node:* worker.mjs exporting default fetch(request, env, ctx) and a ready-to-deploy wrangler.toml.")
-
 (schema WorkerConfig
   (:f name String)
   (:f compatibilityDate String)

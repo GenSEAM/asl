@@ -3,7 +3,6 @@
   :i [])
 
 ; (:m :ref PROF-SAMPLE :do "the cpuProfile build samples the running thread at 1 kHz with SIGPROF and ITIMER_PROF, walks frame pointers into a preallocated buffer from the handler, and at exit names each address and prints the top 20 functions by self samples plus folded stacks for flamegraphs; it is a text pass run only in that mode, so no other build carries profiler code")
-
 ; (:m :ref PROF-SAMPLE :do "ucontext and sigaction offsets per triple: Darwin keeps a pointer to the machine context at uc+48 and a 16-byte sigaction, glibc keeps the context inline and a 152-byte sigaction with the flags at 136; Linux has no async-signal-safe stack-top query, so the walk there is bounded by sp + 1 GiB, the body thread's stack size")
 schema Abi
   darwin: Bool

@@ -3,7 +3,6 @@
   :i [(aslAgent/context :a ctx) (aslAgent/loop :a lp)])
 
 ; (:m :ref READSTREAK-TUNE :do "the :agentLoop readStreakNudge/readStreakEscalate rows default to 6/12, a configured value moves the readStreak stop of loopBoundary, and a value outside the schema range 1..200 falls back to the default")
-
 fn cfgText nudge: String escalate: String -> String
   (str "(:aslConfig :agentLoop (:readStreakNudge " nudge " :readStreakEscalate " escalate "))")
 

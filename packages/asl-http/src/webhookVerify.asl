@@ -5,8 +5,7 @@
       verifyPaddleSignature verifyStripeSignature verifyLemonSqueezySignature]
   :i [(asl-crypto/hmac :a hmac)])
 
-; (:m :ref "AUTOMATE-GROWTH-TOOLING" :do "Pure-ASL HMAC-SHA256 webhook signature verification for Paddle Billing, Stripe, and Lemon Squeezy over asl-crypto/hmac with constant-time comparison and replay timestamp window checks. Zero external dependencies.")
-
+; (:m :ref AUTOMATE-GROWTH-TOOLING :do "Pure-ASL HMAC-SHA256 webhook signature verification for Paddle Billing, Stripe, and Lemon Squeezy over asl-crypto/hmac with constant-time comparison and replay timestamp window checks. Zero external dependencies.")
 (schema WebhookCheckResult
   (:f ok Bool)
   (:f provider String)

@@ -3,7 +3,6 @@
   :i [(asl-tools/fleet/run :a fr)])
 
 ; (:m :ref SPAWN-FAST-PATH :do "a child with maxDesc 0 and no class takes the ps-backed lease reap at most once per reapEveryNs: the stamp beside the leases is left as it is under a fresh stamp and rewritten, with the stale lease of a vanished owner reaped, under an old one; other processes reap the shared lease dir too, so the stamp is the evidence and the sleeper is only cleanup")
-
 fn ! startSleeper! -> Int64
   (match (fr/spawnSep (list "sleep" "60") "/" (fr/childEnv (list)))
     ((ok r) r.pid)

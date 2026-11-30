@@ -8,7 +8,6 @@
       (asl-json/json :a js)])
 
 ; (:m :ref JS-FOREIGN-RUNTIME :do "Near-first-class JS/TS and npm SDK runtime for ASL over Bun (with Node.js fallback). Payloads travel on stdin, never in argv; the ephemeral 0600 O_EXCL .mjs runner is removed on every path and a failed removal is reported in the result. Error text from the JS side (exception message or stderr) is passed through verbatim, capped at 400 bytes, not redacted: do not throw secrets from JS.")
-
 (schema JsRuntimeConfig
   (:f workDir String)
   (:f runtime String)

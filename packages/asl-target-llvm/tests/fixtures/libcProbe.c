@@ -252,6 +252,7 @@ int main(void) {
   P("MAP_PRIVATE", MAP_PRIVATE);
   P("MAP_ANON", MAP_ANON);
   P("sizeof_posix_spawn_file_actions_t", sizeof(posix_spawn_file_actions_t));
+  P("sizeof_posix_spawnattr_t", sizeof(posix_spawnattr_t));
   P("PATH_MAX", PATH_MAX);
 
   /* sysRoute's fileLockAt/fileReadAt/fileWriteAt safe walk and procSpawnv, procWaitPid, procWaitAny, procPoll and procRusage (SYSLOWER-b) */
@@ -286,6 +287,8 @@ int main(void) {
   P("SIG_IGN", (long)SIG_IGN);
   P("SIG_BLOCK", SIG_BLOCK);
   P("SIG_SETMASK", SIG_SETMASK);
+  P("POSIX_SPAWN_SETPGROUP", POSIX_SPAWN_SETPGROUP);
+  P("POSIX_SPAWN_SETSIGDEF", POSIX_SPAWN_SETSIGDEF);
   P("RUSAGE_CHILDREN", RUSAGE_CHILDREN);
   P("P_PID", P_PID);
   P("WEXITED", WEXITED);

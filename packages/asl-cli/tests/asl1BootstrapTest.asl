@@ -1,6 +1,6 @@
 (module asl-cli/tests/asl1BootstrapTest
   :x [runTests main]
-  :i [(asl-cli/asl1Cache :a cache) (asl-cli/system :a sys) (asl-cli/nativeBuild :a nb)])
+  :i [(asl-cli/asl1Cache :a cache) (asl-cli/system :a sys) (asl-cli/nativeBuild :a nb) (asl-tools/fleet/run :a run)])
 
 fn ! tempRoot -> String
   (str "/tmp/asl1BootstrapTest_" (stringFromInt64 (monotonicNs)))
@@ -288,8 +288,8 @@ fn ! testColdBootstrapRequiresSeedBeforeStages -> Bool
                   (_ (assert (onlyNotraceEntries? relativeCacheRoot) "every installed stage is a notrace build with rc=notrace, never a <key>-tracing entry"))
                   (unpinnedCacheRoot (str root "/unpinned-cache"))
                   (unpinnedMade (dirCreate unpinnedCacheRoot))
-                  (unpinnedChild (sys/captureWith! (list host "run" testPath "main") (none)
-                    (list (str "ASL1_BOOT_ROOT=" ctx.root)
+                  (unpinnedChild (run/runOneLimited (run/job (list host "run" testPath "main") "."
+                    (run/childEnv (list (str "ASL1_BOOT_ROOT=" ctx.root)
                       (str "ASL1_FAKE_HOST=" fakeHost)
                       (str "ASL1_FAKE_CLANG=" fakeClang)
                       (str "ASL1_FAKE_SOURCE=" source)
@@ -301,10 +301,10 @@ fn ! testColdBootstrapRequiresSeedBeforeStages -> Bool
                       (str "ASL_NATIVE_ASL1_SEED=" seedFixture)
                       (str "ASL_NATIVE_ASL1_SOURCE=" source)
                       "ASL1_EXPECT=noNotrace")))
-                  (unpinnedResult (match unpinnedChild ((err _) (none)) ((ok captured) (some captured))))
-                  (_ (assert (ok? unpinnedMade) "the unpinned case has its own cache directory"))
-                  (_ (assert (match unpinnedResult ((none) false) ((some captured) (and (= captured.exitCode 0) (stringContains? captured.stdout "ERR_BUILD: native asl1 stage needs the notrace runtime: "))))
-                             (str "a stage whose notrace runtime cannot be built fails ERR_BUILD instead of installing a tracing stage: " (match unpinnedResult ((none) "no child") ((some captured) (str captured.stdout captured.stderr))))))
+                    (run/limits 600 16)))
+                                    (_ (assert (ok? unpinnedMade) "the unpinned case has its own cache directory"))
+                  (_ (assert (and (= unpinnedChild.exit 0) (stringContains? unpinnedChild.out "ERR_BUILD: native asl1 stage needs the notrace runtime: "))
+                             (str "a stage whose notrace runtime cannot be built fails ERR_BUILD instead of installing a tracing stage: " (str unpinnedChild.verdict " " unpinnedChild.out))))
                   (_ (assert (not (hasInstalledNative? unpinnedCacheRoot)) "no stage binary, tracing or not, is installed without a notrace runtime"))
                   (passed true)]
               (cleanup root passed)))))))
@@ -387,9 +387,9 @@ fn ! testSeedSelection -> Bool
       ((err e) (do (pathRemove root) (assert (stringEmpty? e) (str "context unavailable: " e)) false))
       ((ok ctx)
         (let [(_ (assert made "seed selection fixtures are written"))
-              (linkedPackages (sys/capture! (list "ln" "-s" (str ctx.root "/asl/packages") (str good "/asl/packages")) (none)))
+              (linkedPackages (run/runOneLimited (run/job (list "/bin/ln" "-s" (str ctx.root "/asl/packages") (str good "/asl/packages")) "." (run/childEnv (list))) (run/limits 30 4)))
               (compilers (map (fn [(n String)] -> String (str f "/" n)) (list "native" "failing" "seed" "staleSeed")))
-              (_ (assert (and (match linkedPackages ((ok c) (= c.exitCode 0)) ((err _) false))
+              (_ (assert (and (= linkedPackages.exit 0)
                               (listAll? (fn [(c String)] -> Bool (pinNotraceRt! c good compilers)) (list (str root "/cacheA") (str root "/cacheC") (str root "/cacheD"))))
                          "the fixture repo sees the runtime sources and every staging cache has a pinned notrace runtime"))
               (checkedIn (seedChild! ctx f (str root "/cacheA") (none) (src 0) "native" "staged" good))

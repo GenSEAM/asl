@@ -3,7 +3,6 @@
   :i [(asl-tools/fleet/perf :a pf)])
 
 ; (:m :ref PERF-REPORT :do "the pure parts of asl perf: the /usr/bin/time block of macOS and linux, the runtime counter line and the percent deltas parse to exact numbers; kept apart from the build-and-run gate so a mutant of them is judged in under a second")
-
 fn macBlock -> String
   "        0.52 real         0.40 user         0.05 sys\n             9535488  maximum resident set size\n            15597679  instructions retired\n"
 

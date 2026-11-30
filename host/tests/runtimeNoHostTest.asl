@@ -26,7 +26,7 @@ fn ! runTests -> Bool
         (fresh (sh! root (list "/bin/rm" "-rf" work)))
         (made (dirCreate work))
         (snap (str work "/snap"))
-        (env (listAppend (list (str "ASL_HOST_OUT=" work "/out") (str "ASL_HOST_CACHE_DIR=" work "/hosts") (str "ASL_NATIVE_RT=" root "/asl/host/out/libaslrt.a") (str "SNAP=" snap))
+        (env (listAppend (list (str "ASL_HOST_OUT=" work "/out") (str "ASL_HOST_CACHE_DIR=" work "/hosts") (str "ASL_NATIVE_RT=" root "/asl/host/out/libaslrt-notrace.a") (str "SNAP=" snap))
                (filter (fn [(row String)] -> Bool (not (or (stringStartsWith? row "ASL_HOST_") (or (stringStartsWith? row "ASL_NATIVE_") (stringStartsWith? row "SNAP="))))) (run/childEnv (list)))))
         (built (run/runOneLimited (run/job (list "/bin/sh" "-c" (sampler) "/bin/sh" (str root "/asl/host/build.sh")) root env) (run/limits 1200 64)))
         (seen (map argv0 (filter (fn [(l String)] -> Bool (not (stringEmpty? (stringTrim l)))) (stringLines (resultOr (fileReadString snap) "")))))

@@ -82,8 +82,8 @@ fn ! testProcessRunFlushesBeforeFork work: String -> Bool
 fn ! testProcessSpawnFlushesBeforeFork work: String -> Bool
   (let [(text (textOf (str work "/procFlushFixture.ll")))]
     (do
-      (assert (stringContains? text "call i32 (ptr) @fflush(ptr %spawnFlushNull)\n  %pid = call i32 () @fork()")
-              "processSpawnFn's fork: fflush(NULL) runs as the immediately preceding instruction before the fork() that follows it")
+      (assert (stringContains? text "call i32 (ptr) @fflush(ptr %spawnFlushNull)\n  %spRet = call i32 (ptr, ptr, ptr, ptr, ptr, ptr) @posix_spawn(")
+              "processSpawnFn's posix_spawn: fflush(NULL) runs as the immediately preceding instruction before the posix_spawn call")
       true))
 
 fn ! runTests -> Bool

@@ -102,6 +102,10 @@ fn ! sh c: String -> String
 fn hostSig -> String
   "(:derivedFailed :id \"knowCards\" :exit 1 :verdict \"exit\" :tail \"ERR_NATIVE_UNSUPPORTED clang: error: no such file or directory: asl/host/out/libaslrt.a\")"
 
+; (:m :do "the heal row on: one tick opens one case for the shared signature")
+; (:m :do "a path outside the store's worktrees is refused before anything is copied")
+; (:m :do "the doctor answers reseedHostOut naming the scratch")
+; (:m :do "clearStale's content key, on a real file of the store")
 fn ! testHeal bin: String -> Bool
   (let [(dir (scratch "heal"))
         (_ (cleanup dir))
@@ -120,7 +124,6 @@ fn ! testHeal bin: String -> Bool
         (offA (stOf dir "A"))
         (offB (stOf dir "B"))
         (offCases (fileExists? (hl/casesPath dir)))
-        ; (:m :do "the heal row on: one tick opens one case for the shared signature")
         (_ (fileWrite (str dir "/ladder.asn") "(:heal :attempts 2 :doctorS 120)\n"))
         (problems (cd/ladderProblems dir))
         (_ (cd/tick! ctx))
@@ -132,9 +135,7 @@ fn ! testHeal bin: String -> Bool
         (dedupes (rowsWith (hl/logPath dir) "(:dedupe "))
         (_ (cd/tick! ctx))
         (doctors2 (rowsWith (hl/logPath dir) "(:doctor "))
-        ; (:m :do "a path outside the store's worktrees is refused before anything is copied")
         (refused (cd/healReseed! ctx (str dir "/nowhere")))
-        ; (:m :do "the doctor answers reseedHostOut naming the scratch")
         (_ (fileWrite (hl/dxPath dir k.key) (str "(:dx :key " (st/q k.key) " :class state :fix reseedHostOut :path " (st/q scr) " :why \"scratch lost asl/host/out\")\n")))
         (_ (cd/tick! ctx))
         (healedK (optionOr (hl/caseOf (casesIn dir) k.key) k))
@@ -145,7 +146,6 @@ fn ! testHeal bin: String -> Bool
         (endA (stOf dir "A"))
         (endB (stOf dir "B"))
         (writesA (rowsWith (str dir "/starts.log") "A write"))
-        ; (:m :do "clearStale's content key, on a real file of the store")
         (lock (str dir "/cache.lock"))
         (_ (fileWrite lock "pid 4242\n"))
         (sha (match (fileReadBytes lock) ((ok b) (bytesSha256 b)) ((err _) "")))

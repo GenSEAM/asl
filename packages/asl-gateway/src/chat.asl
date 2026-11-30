@@ -1,6 +1,6 @@
 (module aslGateway/chat
   :x [rowDeadlines stallText ChatRequest upstreamTools parkedHoldMs
-      sseToChat
+      sseToChat jdel
       streamBody
       gatewayOriginHeader
       ChatWorld
@@ -665,9 +665,10 @@ fn belowReasoningFloor? body: j/Json -> Bool
 fn entryBody cx: Ctx e: c/GatewayEntry -> j/Json
   (let [(ep e.params)
         (b0 cx.baseBody)
-        (b1 (match ep.temperatureFixed
+        (b1a (match ep.temperatureFixed
               ((some _) (pt/jset b0 "temperature" (floatJson ep.temperatureFixed)))
               ((none) (if (and (some? ep.temperature) (not cx.tempExplicit)) (pt/jset b0 "temperature" (paramJson cx e "temperature" (floatJson ep.temperature))) b0))))
+        (b1 (match ep.noTemperature ((some true) (jdel b1a "temperature")) (_ b1a)))
         (b1b (match ep.topP
                ((some _) (if (listContains? cx.reqKeys "top_p") b1 (pt/jset b1 "top_p" (floatJson ep.topP))))
                ((none) b1)))
