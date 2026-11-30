@@ -28,6 +28,7 @@
     "aslGateway/breaker"
     "aslGateway/budget"
     "aslGateway/secrets"
+    "aslGateway/vault"
     "aslGateway/federation"
     "aslGateway/chat"
     "aslGateway/cliDispatch"

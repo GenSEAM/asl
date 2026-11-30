@@ -1,0 +1,7 @@
+(:package asl-oauth
+ :version "0.1.0"
+ :entry "src/oauth.asl"
+ :description "OAuth 2 client: authorization code with PKCE S256, device authorization (RFC 8628) and refresh; tokens are kept only as gateway vault refs and no token reaches an error or receipt"
+ :aslFirst true
+ :modules ["asl-oauth/pkce" "asl-oauth/oauth"]
+ :dependencies ["asl-text" "asl-json" "asl-http" "asl-crypto" "asl-gateway"])
