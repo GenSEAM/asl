@@ -422,30 +422,12 @@ fn smallContextTokens -> Int64
 fn charsPerToken -> Int64
   3
 
-; (:m :tags (budget))
-fn familyTokens -> (List (Pair String Int64))
-  (list (pair "gemini" (/ 180000 3)) (pair "claude" 100000) (pair "opus" 100000) (pair "sonnet" 100000)
-        (pair "haiku" 100000) (pair "gpt" 100000) (pair "codex" 100000) (pair "glm" 100000)
-        (pair "deepseek" 120000) (pair "minimax" 120000) (pair "kimi" 120000) (pair "moonshot" 120000)
-        (pair "mimo" 120000) (pair "qwen" 120000) (pair "nemotron" 120000) (pair "beam" 120000)
-        (pair "laguna" 120000) (pair "dots" 120000) (pair "north" 120000) (pair "ling" 120000)
-        (pair "step" 120000) (pair "longcat" 120000) (pair "horizon" 120000) (pair "glyph" 120000))
+
 
 fn contextTokensFor model: (Option String) contextTokens: j/Json split: Bool -> Int64
-  (if (pyTruthy contextTokens)
-    (jint contextTokens)
-    (let [mid (stringLower (optionOr model ""))
-          fams (listAppend (if split (list (pair "gemini" 120000)) (list)) (familyTokens))]
-      (match (listHead (filter (fn [p] (stringContains? mid (pairFirst p))) fams))
-        ((some p) (pairSecond p))
-        (none (smallContextTokens)))))
+  (contextTokensAt! model contextTokens split (gatewayConfigPathFrom (envGet "ASL_GATEWAY_CONFIG") (envGet "HOME")))
 
-fn familyHit model: String split: Bool -> (Option Int64)
-  (let [mid (stringLower model)
-        fams (listAppend (if split (list (pair "gemini" 120000)) (list)) (familyTokens))]
-    (match (listHead (filter (fn [p] (stringContains? mid (pairFirst p))) fams))
-      ((some p) (some (pairSecond p)))
-      (none none)))
+
 
 ; (:m :ref LEON-CTX-ALIAS :do "the (:model :id alias ...) row of a gateway.asn text, up to the next row; the id must end at a space or a closing quote, so an alias that is a prefix of another does not match")
 fn aliasRowText text: String alias: String -> String
@@ -470,25 +452,15 @@ fn rowName row: String -> String
           ((some q) (sub row a (+ a q)))
           (none "")))))
 
-fn rowContextTokens row: String -> (Option Int64)
-  (match (stringIndexOf row ":contextTokens ")
-    (none none)
-    ((some k)
-      (let [a (skipWhile row (+ k (stringLength ":contextTokens")) pySpace)
-            e (digitsAt row a)]
-        (if (> e a) (stringToInt64 (sub row a e)) none))))
-
 ; (:m :ref LEON-CTX-ALIAS :tags (budget) :do "an explicit contextTokens wins; else the alias row's :contextTokens; else the family words matched against the alias, then against the row's :name (synDs41Flash -> hf:deepseek-ai/DeepSeek-V4.1-Flash-1017 -> deepseek); else smallContextTokens")
 fn contextTokensForIn model: (Option String) contextTokens: j/Json split: Bool gatewayText: String -> Int64
   (if (pyTruthy contextTokens)
     (jint contextTokens)
     (let [alias (optionOr model "")
           row (aliasRowText gatewayText alias)]
-      (match (rowContextTokens row)
+      (match (findBudget row 0)
         ((some n) n)
-        (none (match (familyHit alias split)
-                ((some n) n)
-                (none (optionOr (familyHit (rowName row) split) (smallContextTokens))))))))
+        (none (optionOr (configInt gatewayText "contextTokensDefault") (smallContextTokens))))))
 
 fn gatewayConfigPathFrom configured: (Option String) home: (Option String) -> String
   (let [c (optionOr configured "")]

@@ -61,3 +61,4 @@
 (:cfgKey :grp agentLoop :name allDownPauseSec :kind int :lo 1 :hi 3600 :default "60" :status live :ref LEON-TURN-ALLDOWN-WAIT :doc "pause between all-down rounds of a turn when the gateway reply carries no Retry-After")
 (:cfgKey :grp agentLoop :name gateMaxDescendants :kind int :lo 1 :hi 1000000 :default "512" :status live :ref AGENTLOOP-GATE-KILLTREE :doc "descendant processes a gate run may hold before the fleet guard kills its whole tree")
 (:cfgKey :grp agentLoop :name doc :kind string :default "none" :status live :ref AGENTLOOP-CONFIG-SCHEMA :doc "free text describing the group for readers of the config")
+(:cfgKey :grp agentLoop :name contextTokensDefault :kind int :lo 1 :hi 10000000 :default "8000" :status live :ref AGENTLOOP-CONTEXT-UNSCOPED :doc "context window in tokens a turn sizes to when neither --contextTokens nor the model's /v1/models context_length names one")

@@ -313,14 +313,25 @@ fn healthJson st: GetState headers: (List (Pair String String)) api: Bool -> (Re
           ((err e) (err e))
           ((ok g) (ok (j/jobj (listAppend (listAppend withUsage (list (pair "gateway" g))) api3))))))))
 
+fn modelContextLength tbl: (Option cfg/GatewayTable) m: String -> j/Json
+  (match tbl
+    ((some t) (match (mapGet t.models m)
+                ((some gm) (match gm.params.contextBudget
+                             ((some n) (j/jint n))
+                             ((none) (j/jnull))))
+                ((none) (j/jnull))))
+    ((none) (j/jnull)))
+
 fn modelsJson headers: (List (Pair String String)) hi: HealthInputs -> j/Json
-  (j/jobj (list (pair "object" (j/jstr "list"))
-                (pair "data" (j/jarr (fold (fn [(acc (List j/Json)) (r cfg/GatewayRoute)] -> (List j/Json)
-                                             (listAppend acc (map (fn [(m String)] -> j/Json
-                                                                    (j/jobj (list (pair "id" (j/jstr m)) (pair "object" (j/jstr "model"))
-                                                                                  (pair "owned_by" (j/jstr "openrouter")) (pair "role" (j/jstr r.intent)))))
-                                                                  (routeModelNames r))))
-                                           (list) (activeProfileRoutes headers hi))))))
+  (let [tbl (match hi.profiles ((ok t) (some t)) ((err _) none))]
+    (j/jobj (list (pair "object" (j/jstr "list"))
+                  (pair "data" (j/jarr (fold (fn [(acc (List j/Json)) (r cfg/GatewayRoute)] -> (List j/Json)
+                                               (listAppend acc (map (fn [(m String)] -> j/Json
+                                                                      (j/jobj (list (pair "id" (j/jstr m)) (pair "object" (j/jstr "model"))
+                                                                                    (pair "owned_by" (j/jstr "openrouter")) (pair "role" (j/jstr r.intent))
+                                                                                    (pair "context_length" (modelContextLength tbl m)))))
+                                                                    (routeModelNames r))))
+                                             (list) (activeProfileRoutes headers hi)))))))
 
 fn fallbackJson st: GetState -> j/Json
   (j/jobj (list (pair "status" (j/jstr "ok")) (pair "service" (j/jstr "asl-gateway")) (pair "cascades" (j/jbool true))

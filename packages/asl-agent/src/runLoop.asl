@@ -796,10 +796,16 @@ fn specCheckWanted? specCheck: Bool status: String targets: (List String) -> Boo
 
 ; (:m :ref SPECCHECK-GRADER-SAME-MODEL :do "a met verdict from a grader of the writer's own model family is no independent verdict, not a fail: it is verdict unavailable like a reviewer the gateway cannot serve, so a green gated run exits 0 as needsReview and goes on to an independent review")
 ; (:m :ref LEON-CAPS :do "the diff is graded against the task by the env.grade channel, a gateway role other than the writer's; a reviewer error, an unreadable reply, a grader that reports no model, a grader that is the writer's own model, an unknown writer model, and a not-met verdict are all fail; a provider with no grader channel is skipped, which still ends needsReview, never a silent pass")
+; (:m :ref LEON-CAPS-RECEIPTS :do "allReceipts holds x/Val records (ex/vRecs of one record per op); the spec check needs JSON, so unwrap the single record and convert it")
+fn receiptJson v: ex/Val -> j/Json
+  (match v
+    ((ex/vRecs rs) (match (listHead rs) ((some rec) (s/execRecJson rec)) ((none) (j/jobj (list)))))
+    (_ (s/execValJson v)))
+
 fn ! specCheckRun! env: s/LoopEnv run: LoopRun rootDir: String written: (List String) -> s/SpecVerdict
   (let [state run.state
         review (ctx/runSpecCheck! env.grade (some env.task) rootDir run.written.startHead written
-                 (map ctx/pyStr state.runUnbackedClaims) (list) env.gates (j/jobj (mapPairs state.lastGates)))
+                 (map ctx/pyStr state.runUnbackedClaims) (map receiptJson state.allReceipts) env.gates (j/jobj (mapPairs state.lastGates)))
         after (resultOr (fileReadString env.journalPath) "")
         grader (journalModel after "(:graderServed ")
         servedWriter (journalModel after "(:served ")

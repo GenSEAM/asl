@@ -110,7 +110,9 @@
       gatewayConfigReceipt
       gatewayConfigCheckText!
       DecidePoint decideModes defaultDecidePoint gatewayDecideRows gatewayDecidePoint gatewayDecideLoad! CodeRoute gatewayCodeRoute!
-      headerGet]
+      headerGet
+      providerEndpoint
+      providerEndpointFromText]
   :i [(wire :a wire)
       (asl-parser/ast :a ast)
       (asl-parser/lexer :a lx)
@@ -1470,6 +1472,46 @@ fn defaultProviders! -> (Map String GatewayProvider)
         (p6 (GatewayProvider :rpmShared false :dropEmptyTools false :assistantReasoning false :id "openrouter" :kind "openai" :base openrouterBase :keyEnv "OPENROUTER_API_KEY" :secret "" :promptCacheKey false :sessionHeader "" :timeoutSec 45.0 :firstByteSec 0.0 :rpm 0.0 :pool (none) :retry (none)))
         (p7 (GatewayProvider :rpmShared false :dropEmptyTools false :assistantReasoning false :id "ollama" :kind "openai" :base ollamaBase :keyEnv "OLLAMA_API_KEY" :secret "" :promptCacheKey false :sessionHeader "" :timeoutSec ollamaTimeout :firstByteSec 0.0 :rpm 0.0 :pool (none) :retry (none)))]
     (mapFromPairs (list (pair "agy" p1) (pair "codex" p2) (pair "claude" p3) (pair "gemini" p4) (pair "groq" p5) (pair "openrouter" p6) (pair "ollama" p7))))
+
+fn defaultEndpoint name: String -> String
+  (cond
+    ((= name "gemini") "https://generativelanguage.googleapis.com/v1beta/openai")
+    ((= name "groq") "https://api.groq.com/openai/v1")
+    ((= name "openrouter") "https://openrouter.ai/api/v1")
+    ((= name "ollama") "https://ollama.com/v1")
+    ((= name "openai") "https://openrouter.ai/api/v1")
+    (else ""))
+
+fn providerEndpointFromText text: String name: String -> String
+  (let [(toks (lx/tokenize text))]
+    (match (match (asnReadCheck text) ((some e) (err (ast/ParseError :msg e :line 0 :col 0))) ((none) (ast/readForms toks)))
+      ((err _) (defaultEndpoint name))
+      ((ok forms)
+        (match (listHead forms)
+          ((none) (defaultEndpoint name))
+          ((some top)
+            (match (asnProps top.expr (some ":gateway"))
+              ((err _) (defaultEndpoint name))
+              ((ok g)
+                (match (mapGet g "endpoints")
+                  ((none) (defaultEndpoint name))
+                  ((some eExpr)
+                    (match (asnProps eExpr (none))
+                      ((err _) (defaultEndpoint name))
+                      ((ok props)
+                        (match (mapGet props name)
+                          ((none) (defaultEndpoint name))
+                          ((some uExpr)
+                            (match (asnScalar uExpr)
+                              ((scalarStr u) u)
+                              (_ (defaultEndpoint name))))))))))))))))
+
+fn ! providerEndpoint name: String -> String
+  (let [(home (optionOr (envGet "HOME") ""))
+        (path (gatewayProfilesPath home))]
+    (match (fileReadString path)
+      ((err _) (defaultEndpoint name))
+      ((ok text) (providerEndpointFromText text name))))
 
 fn extractPropList items: (List rd/SExpr) head: String accForms: (List (Map String rd/SExpr)) accErrs: (List String) -> (Pair (List (Map String rd/SExpr)) (List String))
   (match (listHead items)

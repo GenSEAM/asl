@@ -936,7 +936,7 @@ fn scanFile! fp: String rel: String low: String cap: Int64 acc: ScanAcc -> ScanA
 fn querySkipDir? name: String -> Bool
   (listContains? (list ".git" "node_modules" ".asl" "dist" "build" "target" "__pycache__" ".venv" "venv" ".next" "vendor") name)
 
-fn walkScan! ws: String dir: String low: String cap: Int64 acc: ScanAcc -> ScanAcc
+fn walkScan! ws: String dir: String low: String cap: Int64 skip: (Map String Bool) acc: ScanAcc -> ScanAcc
   (match (dirList dir)
     ((err _) acc)
     ((ok raw)
@@ -946,14 +946,19 @@ fn walkScan! ws: String dir: String low: String cap: Int64 acc: ScanAcc -> ScanA
             (files (map pairFirst (filter (fn [(p (Pair String Bool))] -> Bool (not (pairSecond p))) pairs)))
             (dirs (filter (fn [(nm String)] -> Bool (not (querySkipDir? nm))) (map pairFirst (filter pairSecond pairs))))
             (afterFiles (fold (fn [(a ScanAcc) (f String)] -> ScanAcc
-                                (if a.capped a (let [(fp (k/joinPath dir f))] (scanFile! fp (k/relPath fp ws) low cap a))))
+                                (if a.capped a (let [(fp (k/joinPath dir f)) (rel (k/relPath fp ws))] (if (mapHas? skip rel) a (scanFile! fp rel low cap a)))))
                               acc files))]
         (fold (fn [(a ScanAcc) (d String)] -> ScanAcc
-                (if (or a.capped (not (k/realChild? dir d))) a (walkScan! ws (k/joinPath dir d) low cap a)))
+                (if (or a.capped (not (k/realChild? dir d))) a (walkScan! ws (k/joinPath dir d) low cap skip a)))
               afterFiles dirs))))
 
 fn emptyScan -> ScanAcc
   (ScanAcc :hits (list) :count 0 :capped false :skipped (list) :failed "")
+
+fn memScan! ws: String low: String cap: Int64 acc: ScanAcc -> ScanAcc
+  (let [(skipHits (fold (fn [(m (Map String Bool)) (h Hit)] -> (Map String Bool) (mapSet m h.rel true)) (mapEmpty) acc.hits))
+        (skip (fold (fn [(m (Map String Bool)) (r String)] -> (Map String Bool) (mapSet m r true)) skipHits acc.skipped))]
+    (walkScan! ws (k/joinPath (k/joinPath ws ".asl") "mem") low cap skip acc))
 
 fn queryLines! ws: String q: String cap: Int64 -> ScanAcc
   (let [(isGit (or (k/isDir! (k/joinPath ws ".git")) (k/isFile! (k/joinPath ws ".git"))))
@@ -963,14 +968,14 @@ fn queryLines! ws: String q: String cap: Int64 -> ScanAcc
       ((none) (walkFallback! ws q cap))
       ((some res)
         (match res
-          ((ok out) (gitScan! ws (stringSplit (k/universalNewlines (pyDecode out.stdout)) "\n") cap (emptyScan)))
+          ((ok out) (memScan! ws (stringLower q) cap (gitScan! ws (stringSplit (k/universalNewlines (pyDecode out.stdout)) "\n") cap (emptyScan))))
           ((err e)
             (match e
               ((cp/timeout ms) (ScanAcc :hits (list) :count 0 :capped false :skipped (list) :failed (procErrorMessage argv e)))
               (_ (walkFallback! ws q cap))))))))
 
 fn walkFallback! ws: String q: String cap: Int64 -> ScanAcc
-  (walkScan! ws ws (stringLower q) cap (emptyScan))
+  (memScan! ws (stringLower q) cap (walkScan! ws ws (stringLower q) cap (mapEmpty) (emptyScan)))
 
 fn queryKind! ws: String rel: String -> String
   (let [(low (str "/" rel)) (base (k/baseName rel)) (lang (languageOf! (k/joinPath ws rel)))]

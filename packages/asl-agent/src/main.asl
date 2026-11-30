@@ -1847,7 +1847,10 @@ fn ! liveExecOps! ops: (List (List (Pair String c/KvVal))) ra: RunArgs rootDir: 
               (rl/withFindings nextRunRejected.state nextRunRejected.state.findingsList
                 (listAppend nextRunRejected.state.needsConfirmList (list confirm)))))
             ((none) nextRunRejected))
-          rest (liveExecOps! (c/restOf ops) ra rootDir repoRoot sid journal env nextRunConfirm)]
+          nextRunReceipts (if (listEmpty? out.rec) nextRunConfirm
+            (rl/withState nextRunConfirm (with nextRunConfirm.state :allReceipts
+              (listAppend nextRunConfirm.state.allReceipts (list (ex/vRecs (list out.rec)))))))
+          rest (liveExecOps! (c/restOf ops) ra rootDir repoRoot sid journal env nextRunReceipts)]
       (pair (pairFirst rest)
         (pair (str receipt (if (stringEmpty? (pairFirst (pairSecond rest))) "" (str "\n" (pairFirst (pairSecond rest)))))
               (or wrote (pairSecond (pairSecond rest)))))))
