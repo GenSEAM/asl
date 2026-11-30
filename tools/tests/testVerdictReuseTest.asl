@@ -81,7 +81,8 @@ fn ! sameKeyAsCompare -> Bool
   (let [(root (resultOr (realPath ".") "."))
         (suite "tools/fleet/tests/verdictModelTest.asl")]
     (if (nt/treeDirty? root)
-      true
+      (do (assert (= (match (nt/testKeyIn! root suite) ((ok k) k) ((err e) e)) "dirtyTree") "on a dirty tree the key is withheld, so this branch still executes one assert")
+          true)
       (let [(mine (match (nt/testKeyIn! root suite) ((ok k) k) ((err e) e)))
             (keyed (fn [(cls String)] -> String (match (vd/keyOf! root suite cls) ((ok k) k) ((err e) e))))]
         (do (assert (listContains? (list (keyed "pure") (keyed "spawn") (keyed "tree")) mine) (str "on a clean tree the key asl test computes is the one the other runners compute for the suite's class: " mine))
