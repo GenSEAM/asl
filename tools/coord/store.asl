@@ -168,10 +168,11 @@ fn missingFile -> String
 ; (:m :ref COND-DOC-CLAIM-SHARED :do "the one rule for a path several units write at once: a package contract asl/packages/X/doc.asn (rows merge by the row driver), anything under the asl-know cards dir and missing.asn (the train regenerates them on the merged tree). A lease is never exclusive over such a path and a train batch never splits on it (conductor.asl mergeShared? is this predicate); asl/doc/tools.asn, a doc.asn deeper in a package and every other path stay exclusive")
 fn sharedPath? f: String -> Bool
   (let [(p (if (stringStartsWith? f "./") (optionOr (stringSlice f 2 (stringLength f)) f) f))]
-    (or (stringStartsWith? p (cardsDir))
-        (or (= p (missingFile))
-            (let [(name (optionOr (listGet (stringSplit p "/") 2) ""))]
-              (and (not (stringEmpty? name)) (= p (str "asl/packages/" name "/doc.asn")))))))
+    (and (not (or (= p "..") (stringStartsWith? p "../") (stringContains? p "/../") (stringEndsWith? p "/..")))
+         (or (stringStartsWith? p (cardsDir))
+             (or (= p (missingFile))
+                 (let [(name (optionOr (listGet (stringSplit p "/") 2) ""))]
+                   (and (not (stringEmpty? name)) (= p (str "asl/packages/" name "/doc.asn"))))))))
 
 ; (:m :ref OWNS-SYMBOL-GRAIN :do "an owns entry is path or path#symbol: the file part decides sharedPath? and the prefix overlap, the symbol part narrows a same-file clash")
 fn entryFile e: String -> String

@@ -381,7 +381,7 @@ fn headAt s: String i: Int64 -> String
           (str w " " w2)))
       w))
 
-; (:m :ref FORMS-PINNED-CLI :do "a :word counts as a keyword after a blank, an open or close paren or a closing quote; rows (HEAD, KEYWORD) of the top-level forms of one argv element, KEYWORD empty for the head row itself: every :word that starts a token outside a string counts, nested form heads too, only the head right after a top-level open paren is the head; none for text outside a form or unbalanced delimiters")
+; (:m :ref FORMS-PINNED-CLI :do "a :word counts as a keyword after a blank, an open or close paren, bracket or brace, or a closing quote, so a keyword glued to a closing quote or to a bracket or brace is still a keyword; rows (HEAD, KEYWORD) of the top-level forms of one argv element, KEYWORD empty for the head row itself: every :word that starts a token outside a string counts, nested form heads too, only the head right after a top-level open paren is the head; none for text outside a form or unbalanced delimiters; formsOnly? also refuses a duplicate :op on one head (opOnce?)")
 fn kwPrev? prev: String -> Bool
   (or (blank? prev) (listContains? (list "(" ")" "[" "]" "{" "}" "\"") prev))
 
@@ -418,7 +418,7 @@ fn formsOnly? cmd: (List String) -> Bool
       (listAll? (fn [(a String)] -> Bool
                   (match (scanForms a 0 (stringLength a) 0 false false "" (list))
                     ((none) false)
-                    ((some rows) (and (not (listEmpty? rows)) (listAll? rowOk? rows)))))
+                    ((some rows) (and (not (listEmpty? rows)) (and (opOnce? rows) (listAll? rowOk? rows))))))
                 cmd)))
 
 ; (:m :ref AGENTEFF-03 :do "a form keeps its :op once: (:mem :op get :op put) is not a read")

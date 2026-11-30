@@ -1,0 +1,28 @@
+(:lock
+  :bench "asl/bench/startupCost.asl"
+  :measured "2026-11-30"
+  :load "3.6-6"
+  :hostSha "9095479eb"
+  :rows (
+    (:path "evalCold" :name "shim" :ms 40)
+    (:path "evalCold" :name "hostExec" :ms 20)
+    (:path "evalCold" :name "prelude" :ms 60)
+    (:path "evalCold" :name "checkCache" :ms 0)
+    (:path "evalCold" :name "compile" :ms 8673)
+    (:path "evalCold" :name "eval" :ms 0)
+    (:path "evalCold" :name "exit" :ms 0)
+    (:path "evalWarm" :name "shim" :ms 40)
+    (:path "evalWarm" :name "hostExec" :ms 20)
+    (:path "evalWarm" :name "prelude" :ms 60)
+    (:path "evalWarm" :name "checkCache" :ms 0)
+    (:path "evalWarm" :name "compile" :ms 1577)
+    (:path "evalWarm" :name "eval" :ms 0)
+    (:path "evalWarm" :name "exit" :ms 0)
+    (:path "suiteWarm" :name "shim" :ms 40)
+    (:path "suiteWarm" :name "hostExec" :ms 20)
+    (:path "suiteWarm" :name "prelude" :ms 60)
+    (:path "suiteWarm" :name "checkCache" :ms 30)
+    (:path "suiteWarm" :name "compile" :ms 0)
+    (:path "suiteWarm" :name "run" :ms 64)
+    (:path "suiteWarm" :name "exit" :ms 0))
+  :targets (:evalMs 100 :suiteMs 300 :adopted 2026-11-29))

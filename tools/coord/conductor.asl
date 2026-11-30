@@ -1092,6 +1092,19 @@ fn ! trainTimeoutWake! ctx: Ctx c: CUnit -> Bool
                   (_ (move! ctx (with c :await "" :epoch epoch :waited 0 :esc 0) "merging" "trainTimeoutWake" "" 0 0 (str "trainTimeoutWake limit " (n was) "->" (n now)) 0))]
               true))))))
 
+; (:m :ref COND-AUTOWAKE :do "a unit blocked await mergeHold wakes once its cause row clears: the mergeCheckHold lead-stream row naming the unit; while the row stands the unit stays blocked, and the wake goes back to merging with one journal row")
+fn ! mergeHoldWake! ctx: Ctx c: CUnit -> Bool
+  (if (not (and (= c.st "blocked") (= c.await "mergeHold"))) false
+    (let [(text (readOr (str (dirOf ctx.dir) "/lead/stream.asn")))
+          (held (listAny? (fn [(l String)] -> Bool (and (stringContains? l "mergeCheckHold") (stringContains? l (st/q c.id)))) (stringLines text)))]
+      (if held false
+        (match (st/claim! ctx.dir c.id ctx.holder ctx.ttlMs)
+          ((err _) false)
+          ((ok lease)
+            (let [(epoch (match (st/parseLease lease) ((ok l) l.epoch) ((err _) 0)))
+                  (_ (move! ctx (with c :await "" :epoch epoch :waited 0 :esc 0) "merging" "mergeHoldWake" "" 0 0 "mergeHoldWake cause cleared" 0))]
+              true))))))
+
 ; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "counts of a unit's journal moves since its last requeue or reload. kind merge: the merge outcomes that were the unit's own, a retried or escalated failure (red, kill, failed train), a timeout park and a mergeRed fix round; a rebatch or solo, a base red, a deadline and a mergeCheck verdict are not the unit's and a redUnchanged park follows a red already counted. kind redWake: the returns to merging redWake! made since the branch head last changed (a redWake to ready, a mergeRed fix round, a write that reached gating)")
 fn mergeCountIn lines: (List String) id: String kind: String -> Int64
   (let [(req (str "(:t :unit " (st/q id) " "))
@@ -3219,7 +3232,7 @@ fn ! retryBlocked! ctx: Ctx units: (List st/Task) -> Int64
             (woken (filter (fn [(u st/Task)] -> Bool
                              (match (cuOf (readCUnits! ctx.dir) u.id)
                                ((none) false)
-                               ((some c) (or (repeatCapReturn! ctx c jr hd) (or (redWake! ctx u c) (or (deadlineWake! ctx c) (or (trainTimeoutWake! ctx c) (retryOne! ctx u c leases now max backoffMs jr hd))))))))
+                               ((some c) (or (repeatCapReturn! ctx c jr hd) (or (redWake! ctx u c) (or (deadlineWake! ctx c) (or (trainTimeoutWake! ctx c) (or (mergeHoldWake! ctx c) (retryOne! ctx u c leases now max backoffMs jr hd)))))))))
                            units))]
         (listLength woken))))
 
@@ -6572,7 +6585,7 @@ fn ! dropShBase! ctx: Ctx id: String -> Bool
 fn pkgRootOf o: String -> String
   (if (not (stringStartsWith? o "asl/packages/")) ""
     (let [(parts (stringSplit o "/"))]
-      (if (and (>= (listLength parts) 3) (and (not (stringEmpty? (optionOr (listGet parts 2) ""))) (or (= (listLength parts) 3) (or (= (optionOr (listGet parts 3) "") "src") (and (= (listLength parts) 4) (= (optionOr (listGet parts 3) "") ""))))))
+      (if (and (>= (listLength parts) 3) (and (not (stringEmpty? (optionOr (listGet parts 2) ""))) (and (not (stringContains? (optionOr (listGet parts 2) "") "*")) (or (= (listLength parts) 3) (or (= (optionOr (listGet parts 3) "") "src") (and (= (listLength parts) 4) (= (optionOr (listGet parts 3) "") "")))))))
         (stringJoin (listTake parts 3) "/") "")))
 
 fn ownsPackages owns: (List String) -> (List String)
@@ -6608,7 +6621,7 @@ fn ledgerPathOf p: String -> String
         (s1 (optionOr (listGet parts 1) ""))]
     (cond
       ((or (not (= s0 "asl")) (< (listLength parts) 3)) "")
-      ((= s1 "packages") (str "asl/packages/" (optionOr (listGet parts 2) "") "/doc.asn"))
+      ((= s1 "packages") (if (stringContains? (optionOr (listGet parts 2) "") "*") "" (str "asl/packages/" (optionOr (listGet parts 2) "") "/doc.asn")))
       ((= s1 "doc") "")
       (else (str "asl/doc/" s1 ".asn"))))
 

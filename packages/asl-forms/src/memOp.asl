@@ -14,58 +14,121 @@ fn fail id: Int64 code: String message: String -> k/EditOutcome
 fn memOk id: Int64 body: String -> k/EditOutcome
   (k/EditOutcome :lines (list (str (memHead id) " :status \"ok\"" body ")")) :errCount 0)
 
-fn idText v: asn/AsnValue -> String
-  (match v ((asn/asnStr _) (optionOr (asn/asnStringValue v) "")) ((asn/asnSym name) name) ((asn/asnKw name) name) (_ (asn/asnWrite v)))
+fn isDelimB b: Int64 -> Bool
+  (or (= b 32) (or (= b 9) (or (= b 10) (or (= b 13) (or (= b 40) (or (= b 41) (or (= b 91) (or (= b 93) (or (= b 123) (or (= b 125) (or (= b 34) (or (= b 59) (= b 44)))))))))))))
 
-fn keyName k: String -> String
-  (if (stringStartsWith? k ":")
-    (keyName (optionOr (stringSlice k 1 (stringLength k)) ""))
-    k)
+fn scanAtomEndB bs: Bytes len: Int64 i: Int64 -> Int64
+  (if (>= i len)
+    i
+    (if (isDelimB (bytesGet bs i))
+      i
+      (scanAtomEndB bs len (+ i 1))))
 
-fn idAfterKw vals: (List asn/AsnValue) -> (Option asn/AsnValue)
-  (match (listHead vals)
-    ((none) (none))
-    ((some x)
-      (match x
-        ((asn/asnKw k)
-          (if (= (keyName k) "id")
-            (listHead (optionOr (listTail vals) (list)))
-            (idAfterKw (optionOr (listTail vals) (list)))))
-        (_ (idAfterKw (optionOr (listTail vals) (list)))))))
+fn skipStringB bs: Bytes len: Int64 i: Int64 -> Int64
+  (if (>= i len)
+    len
+    (let [(b (bytesGet bs i))]
+      (cond
+        ((= b 34) (+ i 1))
+        ((= b 92) (skipStringB bs len (min (+ i 2) len)))
+        (else (skipStringB bs len (+ i 1))))))
 
-fn rowId v: asn/AsnValue -> String
-  (match v
-    ((asn/asnCase _ fields)
-      (match (idAfterKw fields)
-        ((some x) (idText x))
-        ((none) (match (listHead fields) ((some x) (idText x)) ((none) "")))))
-    ((asn/asnTagged _ fields _)
-      (let [(id (filter (fn [(f asn/AsnField)] -> Bool (= (keyName f.key) "id")) fields))]
-        (match (listHead id)
-          ((some f) (idText f.val))
-          ((none) ""))))
-    ((asn/asnRec fields) (let [(id (filter (fn [(f asn/AsnField)] -> Bool (= (keyName f.key) "id")) fields))]
-      (match (listHead id) ((some f) (idText f.val)) ((none) (match (listHead fields) ((some f) (idText f.val)) ((none) ""))))))
-    (_ ""))
+fn skipCommentB bs: Bytes len: Int64 i: Int64 -> Int64
+  (if (>= i len)
+    len
+    (if (or (= (bytesGet bs i) 10) (= (bytesGet bs i) 13))
+      i
+      (skipCommentB bs len (+ i 1))))
 
-fn rowParse text: String el: tr/TreeElement value: asn/AsnValue -> MemRow
-  (match el
-    ((tr/elemToken tok) (MemRow :raw (asn/asnWrite value) :id (rowId value) :start tok.start :end tok.end))
-    ((tr/elemNode node)
-      (let [(raw (optionOr (stringSlice text node.start node.end) ""))]
-        (MemRow :raw raw :id (rowId value) :start node.start :end node.end))))
+fn skipDelimsB bs: Bytes len: Int64 i: Int64 -> Int64
+  (if (>= i len)
+    len
+    (let [(b (bytesGet bs i))]
+      (cond
+        ((or (= b 32) (or (= b 9) (or (= b 10) (= b 13)))) (skipDelimsB bs len (+ i 1)))
+        ((= b 59) (skipDelimsB bs len (skipCommentB bs len (+ i 1))))
+        (else i))))
 
-fn rowsLoop text: String elements: (List tr/TreeElement) values: (List asn/AsnValue) acc: (List MemRow) -> (List MemRow)
-  (match (listHead elements)
-    ((none) (listReverse acc))
-    ((some el) (match (listHead values)
-      ((none) (listReverse acc))
-      ((some value) (rowsLoop text (optionOr (listTail elements) (list)) (optionOr (listTail values) (list)) (cons (rowParse text el value) acc))))))
+fn idValueAt text: String bs: Bytes len: Int64 i: Int64 -> String
+  (let [(j (skipDelimsB bs len i))]
+    (if (>= j len)
+      ""
+      (let [(k (if (= (bytesGet bs j) 40) (skipDelimsB bs len (+ j 1)) j))]
+        (if (>= k len)
+          ""
+          (if (= (bytesGet bs k) 34)
+            (optionOr (stringSlice text (+ k 1) (- (skipStringB bs len (+ k 1)) 1)) "")
+            (optionOr (stringSlice text k (scanAtomEndB bs len k)) ""))))))
+
+fn rowIdScan text: String bs: Bytes len: Int64 i: Int64 -> String
+  (if (>= i len)
+    ""
+    (let [(b (bytesGet bs i))]
+      (cond
+        ((= b 34) (rowIdScan text bs len (skipStringB bs len (+ i 1))))
+        ((= b 59) (rowIdScan text bs len (skipCommentB bs len (+ i 1))))
+        ((isDelimB b) (rowIdScan text bs len (+ i 1)))
+        (else
+          (let [(end (scanAtomEndB bs len i))]
+            (if (= (optionOr (stringSlice text i end) "") ":id")
+              (idValueAt text bs len end)
+              (rowIdScan text bs len end)))))))
+
+fn rowIdLexical text: String -> String
+  (let [(bs (stringToBytes text))]
+    (rowIdScan text bs (bytesLength bs) 0))
+
+fn elemRaw text: String el: tr/TreeElement -> String
+  (optionOr (stringSlice text (tr/elementStart el) (tr/elementEnd el)) "")
+
+fn rowFromElem text: String el: tr/TreeElement -> MemRow
+  (let [(raw (elemRaw text el))]
+    (MemRow :raw raw :id (rowIdLexical raw) :start (tr/elementStart el) :end (tr/elementEnd el)))
+
+fn meaningfulKids kids: (List tr/TreeElement) -> (List tr/TreeElement)
+  (filter (fn [(e tr/TreeElement)] -> Bool
+            (and (not (prn/isTriviaElement e))
+                 (match e
+                   ((tr/elemToken tok) (not (listContains? (list "lparen" "rparen" "lbracket" "rbracket" "lbrace" "rbrace") tok.kind)))
+                   ((tr/elemNode _) true))))
+          kids)
+
+fn allNodes? kids: (List tr/TreeElement) -> Bool
+  (listAll? (fn [(e tr/TreeElement)] -> Bool (match e ((tr/elemNode _) true) ((tr/elemToken _) false))) kids)
+
+fn wrapperRows text: String forms: (List tr/TreeElement) -> (Option (List tr/TreeElement))
+  (if (!= (listLength forms) 1)
+    (none)
+    (match (listHead forms)
+      ((none) (none))
+      ((some el)
+        (match el
+          ((tr/elemToken _) (none))
+          ((tr/elemNode node)
+            (if (not (= node.kind "list"))
+              (none)
+              (let [(kids (meaningfulKids node.children))]
+                (match (listHead kids)
+                  ((none) (none))
+                  ((some head)
+                    (if (not (= (elemRaw text head) ":ledger"))
+                      (none)
+                      (let [(rows (optionOr (listTail kids) (list)))]
+                        (if (and (not (listEmpty? rows)) (allNodes? rows))
+                          (some rows)
+                          (none)))))))))))))
+
+fn rowStructOk? row: String -> Bool
+  (let [(root (prn/parseString row))]
+    (and (not (prn/hasErrors root)) (= (listLength (prn/topLevelForms root)) 1)))
 
 fn ledgerRows text: String -> (Result (List MemRow) String)
-  (let [(root (prn/parseString text)) (values (asn/asnReadForms text))]
-    (if (or (prn/hasErrors root) (err? values)) (err "invalid ASN ledger")
-      (ok (rowsLoop text (prn/topLevelForms root) (resultOr values (list)) (list)))))
+  (let [(root (prn/parseString text))]
+    (if (prn/hasErrors root)
+      (err "invalid ASN ledger")
+      (let [(forms (prn/topLevelForms root))
+            (rows (optionOr (wrapperRows text forms) forms))]
+        (ok (map (fn [(el tr/TreeElement)] -> MemRow (rowFromElem text el)) rows)))))
 
 fn listFilesLoop! dir: String rel: String names: (List String) acc: (List String) -> (Result (List String) String)
   (match (listHead names)
@@ -187,8 +250,8 @@ fn putOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
     (cond
       ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
       ((stringEmpty? row) (fail id ":ERR_MISSING_ARG" "put requires :row"))
-      ((err? parsed) (fail id ":ERR_INVALID_ROW" "put row is not valid ASN"))
-      (else (let [(key (rowId (resultOr parsed (asn/asnNil))))]
+      ((and (err? parsed) (not (rowStructOk? row))) (fail id ":ERR_INVALID_ROW" "put row is not valid ASN"))
+      (else (let [(key (rowIdLexical row))]
         (if (stringEmpty? key) (fail id ":ERR_INVALID_ROW" "row must have an id")
           (let [(path (memPath root rel)) (current (fileRows! root rel))]
             (match current ((err e) (fail id ":ERR_MEM_READ" e)) ((ok p)

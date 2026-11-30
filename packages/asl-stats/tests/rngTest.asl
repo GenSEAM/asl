@@ -104,8 +104,22 @@ fn ! testTinySeeded! -> Bool
       (assert (= k (ones (betas! 0.001 0.001 300 (rg/rngSeed 2026)))) "the same seed gives the same count")
       true))
 
-fn stream k: Int64 -> rg/Rng
-  (match (rg/rngStream 42 k) ((err e) (rg/rngSeed 0)) ((ok r) r))
+fn firstOf seed: Int64 salt: Int64 -> Int64
+  (pairFirst (rg/rngNext (rg/rngStream seed salt)))
+
+fn ! pairsUpTo! n: Int64 i: Int64 j: Int64 acc: (List (Pair Int64 Int64)) -> (List (Pair Int64 Int64))
+  (if (>= i n) acc
+    (if (>= j n) (pairsUpTo! n (+ i 1) 0 acc)
+      (pairsUpTo! n i (+ j 1) (cons (pair i j) acc))))
+
+fn distinctCount xs: (List Int64) -> Int64
+  (listLength (mapKeys (fold (fn [(m (Map Int64 Bool)) (x Int64)] -> (Map Int64 Bool) (mapSet m x true)) (mapEmpty) xs)))
+
+fn ! firstsOfSeed! seed: Int64 j: Int64 acc: (List Int64) -> (List Int64)
+  (if (>= j 64) acc (firstsOfSeed! seed (+ j 1) (cons (firstOf seed j) acc)))
+
+fn ! firstsOfSalt! salt: Int64 i: Int64 acc: (List Int64) -> (List Int64)
+  (if (>= i 64) acc (firstsOfSalt! salt (+ i 1) (cons (firstOf i salt) acc)))
 
 fn arrOf r: (Result (Pair F64Array rg/Rng) String) -> F64Array
   (match r ((err e) (f64ArrayGenerate 0 (fn [(i Int64)] -> Float64 0.0))) ((ok p) (pairFirst p)))
@@ -122,30 +136,35 @@ fn ! corr! a: F64Array b: F64Array -> Float64
 fn ! sharedCount! xs: (List Int64) ys: (List Int64) -> Int64
   (listLength (filter (fn [(x Int64)] -> Bool (listContains? ys x)) xs))
 
-; (:m :ref NUM-LINALG-STATS :do "streams: the jump of stream 0 gives the python-oracle outputs of the reference xoshiro256** jump (2^128 steps), stream k is k jumps, streams share no draw and are uncorrelated, one seed and index reproduce the stream")
+; (:m :ref NUM-LINALG-STATS :do "streams: rngStream seed salt chains splitmix64 on seed then salt, so all 4096 (seed, salt) pairs in 0..63 give distinct first outputs and the vtbot pair 1/8 differs from 2/7, which a linear 15485863 mix would collide; streams share no draw and are uncorrelated")
 fn ! testStreams! -> Bool
-  (let [(s0 (stream 0))
-        (s1 (stream 1))
-        (s2 (stream 2))
+  (let [(pairs (pairsUpTo! 64 0 0 (list)))
+        (firsts (map (fn [(p (Pair Int64 Int64))] -> Int64 (firstOf (pairFirst p) (pairSecond p))) pairs))
+        (s0 (rg/rngStream 42 0))
+        (s1 (rg/rngStream 42 1))
         (f0 (arrOf (rg/rngFloats 2000 s0)))
         (f1 (arrOf (rg/rngFloats 2000 s1)))
         (n0 (arrOf (rg/rngNormals 2000 s0)))
         (n1 (arrOf (rg/rngNormals 2000 s1)))]
     (do
-      (assert (= (list s0.s0 s0.s1 s0.s2 s0.s3) (let [(r (rg/rngSeed 42))] (list r.s0 r.s1 r.s2 r.s3))) "stream 0 is rngSeed itself")
-      (assert (= (draws! 3 s1) (list 5766981335298035530 -5032668395946387709 6818771422820058410)) "stream 1 of seed 42 equals the reference jump outputs (python oracle)")
-      (assert (= (draws! 3 s2) (list -8757422928090083711 2258870915674454393 -4690661844597342611)) "stream 2 of seed 42 equals two reference jumps (python oracle)")
-      (assert (= (draws! 3 (rg/rngJump s1)) (draws! 3 s2)) "a jump of stream 1 is stream 2")
-      (assert (= (draws! 100 s1) (draws! 100 (stream 1))) "one seed and index reproduce the stream")
-      (assert (= (sharedCount! (draws! 1000 s0) (draws! 1000 s1)) 0) "streams 0 and 1 share no draw in 1000")
-      (assert (= (sharedCount! (draws! 1000 s1) (draws! 1000 s2)) 0) "streams 1 and 2 share no draw in 1000")
-      (assert (< (abs (corr! f0 f1)) 0.1) "uniforms of streams 0 and 1 are uncorrelated (|r| < 0.1 for n = 2000, sd 0.022)")
-      (assert (< (abs (corr! n0 n1)) 0.1) "normals of streams 0 and 1 are uncorrelated")
+      (assert (= (listLength pairs) 4096) "4096 (seed, salt) pairs in 0..63")
+      (assert (= (distinctCount firsts) 4096) "all 4096 (seed, salt) pairs in 0..63 give distinct first outputs")
+      (assert (not (= (firstOf 1 8) (firstOf 2 7))) "the vtbot pair 1/8 differs from 2/7")
+      (assert (= (distinctCount (firstsOfSeed! 0 0 (list))) 64) "seed 0 gives 64 distinct first outputs over salts 0..63")
+      (assert (= (distinctCount (firstsOfSeed! 42 0 (list))) 64) "seed 42 gives 64 distinct first outputs over salts 0..63")
+      (assert (= (distinctCount (firstsOfSalt! 0 0 (list))) 64) "salt 0 gives 64 distinct first outputs over seeds 0..63")
+      (assert (= (distinctCount (firstsOfSalt! 63 0 (list))) 64) "salt 63 gives 64 distinct first outputs over seeds 0..63")
+      (assert (= (firstOf 1 8) (firstOf 1 8)) "one seed and salt reproduce the stream")
+      (assert (= (list s0.s0 s0.s1 s0.s2 s0.s3) (let [(r (rg/rngStream 42 0))] (list r.s0 r.s1 r.s2 r.s3))) "rngStream is a pure function of seed and salt")
+      (assert (not (= (firstOf 0 0) (firstOf 0 1))) "salt 0 and 1 differ for seed 0")
+      (assert (not (= (firstOf 0 0) (firstOf 1 0))) "seed 0 and 1 differ for salt 0")
+      (assert (= (sharedCount! (draws! 1000 s0) (draws! 1000 s1)) 0) "streams (42,0) and (42,1) share no draw in 1000")
+      (assert (< (abs (corr! f0 f1)) 0.1) "uniforms of (42,0) and (42,1) are uncorrelated (|r| < 0.1 for n = 2000, sd 0.022)")
+      (assert (< (abs (corr! n0 n1)) 0.1) "normals of (42,0) and (42,1) are uncorrelated")
       (assert (and (< (abs (/ (f64ArraySum n0) 2000.0)) 0.12) (< (abs (/ (f64ArraySum n1) 2000.0)) 0.12)) "normal stream means near 0 (sd 0.022)")
       (assert (= (f64ArraySum (f64ArrayGenerate 2000 (fn [(i Int64)] -> Float64 (if (< (f64ArrayGet f0 i) 0.0) 1.0 (if (>= (f64ArrayGet f0 i) 1.0) 1.0 0.0))))) 0.0) "uniforms lie in [0,1)")
       (assert (= (f64ArrayGet (arrOf (rg/rngFloats 3 s0)) 1) (pairFirst (rg/rngFloat (pairSecond (rg/rngFloat s0))))) "rngFloats continues rngFloat order")
       (assert (= (f64ArrayLen (arrOf (rg/rngFloats 0 s0))) 0) "zero count gives an empty array")
-      (assert (match (rg/rngStream 42 -1) ((err e) (stringContains? e "statsRange")) ((ok r) false)) "negative stream index is an error")
       (assert (match (rg/rngNormals -1 s0) ((err e) (stringContains? e "statsRange")) ((ok r) false)) "negative count is an error")
       true))
 

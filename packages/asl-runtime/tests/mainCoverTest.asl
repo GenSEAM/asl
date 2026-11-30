@@ -23,6 +23,7 @@ fn testDocScope -> Bool
       (let [(text (resultOr doc ""))]
         (do
           (assert (not (stringContains? text "src/main.asl#rtStableSortBy")) "doc.asn claims no row for non-public rtStableSortBy")
+          (assert (not (stringContains? text "rtPanic")) "doc.asn claims no rtPanic/rtPanicCode row")
           (assert (not (stringContains? text "testRtPanic")) "doc.asn claims no rtPanic/rtPanicCode test")
           true))))
 
@@ -161,6 +162,11 @@ fn testSetUnion -> Bool
       (assert (rt/setContains? u "c") "setUnion has c")
       (assert (rt/setContains? u "d") "setUnion has d")
       (assert (not (rt/setContains? u "missing")) "setUnion absent value remains absent")
+      (let [(big (rt/makeSet (map (fn [(n Int64)] -> Str (stringFromInt64 n)) (range 0 64))))]
+        (do
+          (assert (= (rt/setSize (rt/setUnion big empty)) 64) "setUnion 64-element boundary keeps all")
+          (assert (= (rt/setSize (rt/setUnion big big)) 64) "setUnion 64-element self union has no duplicates")
+          true))
       true))
 
 fn testSetIntersection -> Bool
@@ -180,6 +186,11 @@ fn testSetIntersection -> Bool
       (assert (= (rt/setToList (rt/setIntersection s1 empty)) (list)) "setIntersection with empty values")
       (assert (= (rt/setToList same) (rt/setToList s1)) "setIntersection identical set values")
       (assert (= (rt/setToList disjoint) (list)) "setIntersection disjoint empty")
+      (let [(big (rt/makeSet (map (fn [(n Int64)] -> Str (stringFromInt64 n)) (range 0 64))))]
+        (do
+          (assert (= (rt/setSize (rt/setIntersection big big)) 64) "setIntersection 64-element self intersection keeps all")
+          (assert (= (rt/setSize (rt/setIntersection big empty)) 0) "setIntersection 64-element with empty is empty")
+          true))
       true))
 
 fn testSetDifference -> Bool
@@ -201,4 +212,9 @@ fn testSetDifference -> Bool
       (assert (= (rt/setToList same) (list)) "setDifference identical sets empty")
       (assert (= (rt/setToList disjoint) (rt/setToList s1)) "setDifference disjoint preserves values")
       (assert (not (rt/setContains? diff "missing")) "setDifference absent value remains absent")
+      (let [(big (rt/makeSet (map (fn [(n Int64)] -> Str (stringFromInt64 n)) (range 0 64))))]
+        (do
+          (assert (= (rt/setSize (rt/setDifference big big)) 0) "setDifference 64-element self difference is empty")
+          (assert (= (rt/setSize (rt/setDifference big empty)) 64) "setDifference 64-element minus empty keeps all")
+          true))
       true))

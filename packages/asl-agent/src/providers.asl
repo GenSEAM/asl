@@ -1320,10 +1320,28 @@ fn ! linkGateway! cfg: VendorConfig payload: j/Json headers: (List (Pair String 
 
 ; (:m :ref ORCH-LEON-CLIENT :do "the hub transport is read from HOME/.asl/hub.asn (the home of the gateway config), never from env: a :sock names the unix socket of the one-per-node hub, calls carry X-Asl-Class and X-Asl-Unit, and a refused connection or an HTTP 503 from the hub (its accept limit) is a wait, retried at :backoffMs doubling until :downAfterMs has passed, then ERR_GATEWAY_DOWN for a refused connection and the 503 error itself for a busy hub; with :fallback inProcess the down hub falls back to the in-process link, with no hub.asn the older gateway path is unchanged")
 ; (:m :ref GW-BASE-RED-5 :do "an in-process call whose config is not HOME-shaped has no hub: the refusal ERR_CONFIG_PATH stands instead of the process HOME's hub.asn silently taking the call to the live hub and ignoring the named config")
-fn hubAsnPath cfg: VendorConfig -> String
-  (match (configHome cfg.env.gatewayConfig)
+fn hubAsnPathFor env: ProviderEnv -> String
+  (match (configHome env.gatewayConfig)
     ((some home) (str home "/.asl/hub.asn"))
-    (none (if cfg.env.inProcess "" (str (envOr! "HOME" "") "/.asl/hub.asn"))))
+    (none (if env.inProcess "" (str (envOr! "HOME" "") "/.asl/hub.asn"))))
+
+fn hubAsnPath cfg: VendorConfig -> String
+  (hubAsnPathFor cfg.env)
+
+; (:m :ref ORCH-DRYRUN-SOCK :do "the one hub resolution: hub.asn text of this node (empty when a tunnel client row makes the node hub the only gateway); sendGateway!, postGateway!'s refusal and the dry-run info all read it here, so the hub node, which has a hub.asn :sock and no client row, resolves the same way in all three")
+fn ! hubTextFor! env: ProviderEnv rootDir: String -> String
+  (let [(tunnelHub (match (cfg/clientHubRead! rootDir (optionOr (configHome env.gatewayConfig) "")) ((ok h) (= h.via "tunnel")) ((err _) false)))]
+    (if tunnelHub "" (resultOr (fileReadString (hubAsnPathFor env)) "")))
+
+fn ! noHubError! rootDir: String -> ProviderError
+  (gatewayError "ERR_GATEWAY_NO_HUB"
+    (match (cfg/clientHubRead! rootDir (envOr! "HOME" "")) ((err e) e) ((ok _) "ERR_CLIENT_HUB_NONE the client hub url is empty"))
+    "no gateway was tried: the node hub is the only gateway")
+
+fn ! hubTargetFor! env: ProviderEnv rootDir: String -> (Result String ProviderError)
+  (if (not (stringEmpty? env.gatewayUrl)) (ok env.gatewayUrl)
+    (let [(sock (hubAsnString (hubTextFor! env rootDir) "sock" ""))]
+      (if (stringEmpty? sock) (err (noHubError! rootDir)) (ok (str "unix:" sock)))))
 
 fn hubAsnString text: String key: String fallback: String -> String
   (match (stringIndexOf text (str ":" key " \""))
@@ -1365,8 +1383,7 @@ fn ! hubPost! cfg: VendorConfig sock: String payload: j/Json headers: (List (Pai
 
 ; (:m :ref GATEWAY-NODE-SSOT :do "a client row with :via tunnel makes the node hub the only gateway: a hub.asn on this machine (a local hub socket or its :fallback inProcess) is not read, so a stale local hub can never take a call the node should serve")
 fn ! sendGateway! cfg: VendorConfig payload: j/Json headers: (List (Pair String String)) -> Called
-  (let [(tunnelHub (match (cfg/clientHubRead! cfg.rootDir (optionOr (configHome cfg.env.gatewayConfig) "")) ((ok h) (= h.via "tunnel")) ((err _) false)))
-        (hub (if tunnelHub "" (resultOr (fileReadString (hubAsnPath cfg)) "")))
+  (let [(hub (hubTextFor! cfg.env cfg.rootDir))
         (sock (hubAsnString hub "sock" ""))]
     (cond
       ((not (stringEmpty? sock))
@@ -1426,9 +1443,7 @@ fn ! hubDownHint! cfg: VendorConfig -> String
 ; (:m :ref GATEWAY-NODE-SSOT :do "the one HTTP gateway call goes to the client hub or fails: an empty URL is ERR_GATEWAY_NO_HUB with the reason the client row did not load, and an unreachable hub is ERR_GATEWAY_OFFLINE naming the hub and the tunnel status; neither path reads gateway.asn or tries another URL")
 fn ! postGateway! cfg: VendorConfig payload: j/Json headers: (List (Pair String String)) -> (Pair (Result (Option String) ProviderError) TurnMeta)
   (if (stringEmpty? cfg.env.gatewayUrl)
-    (pair (err (gatewayError "ERR_GATEWAY_NO_HUB"
-                 (match (cfg/clientHubRead! cfg.rootDir (envOr! "HOME" "")) ((err e) e) ((ok _) "ERR_CLIENT_HUB_NONE the client hub url is empty"))
-                 "no gateway was tried: the node hub is the only gateway")) (emptyMeta))
+    (pair (err (noHubError! cfg.rootDir)) (emptyMeta))
     (let [(r (postUrl! cfg cfg.env.gatewayUrl "Gateway" "" payload headers))]
       (match (pairFirst r)
         ((err e) (if (= (errorCode e) "ERR_GATEWAY_OFFLINE")
@@ -1782,16 +1797,14 @@ fn ! buildDryRunInfoFor vendor: String mode: String rootDir: String model: Strin
         (t (j/jint (if (= timeout 0) 600 timeout)))
         (q (j/jint (if (= queueTimeout 0) 1200 queueTimeout)))]
     (cond
-      ((and (= vendor "agy") (stringEmpty? env.gatewayUrl))
-        (err (gatewayError "ERR_GATEWAY_NO_HUB"
-               (match (cfg/clientHubRead! rootDir (envOr! "HOME" "")) ((err e) e) ((ok _) "ERR_CLIENT_HUB_NONE the client hub url is empty"))
-               "no gateway was tried: the node hub is the only gateway")))
+      ((and (= vendor "agy") (not (ok? (hubTargetFor! env rootDir))))
+        (match (hubTargetFor! env rootDir) ((err e) (err e)) ((ok _) (err (noHubError! rootDir)))))
       ((= vendor "agy")
         (let [(agent (str "aslLoop" (if (stringEmpty? mode) "Scout" (capitalize mode))))
               (agents (absPath (str rootDir "/.asl/run/agentLoop/agents")))
               (pluginDir (str agents "/.agents/plugins/aslLoop"))
               (agentFile (str pluginDir "/agents/" agent ".md"))
-              (url env.gatewayUrl)
+              (url (resultOr (hubTargetFor! env rootDir) env.gatewayUrl))
               (sub0 (if (stringEmpty? model) "gemini-3.8-flash" model))
               (modelStr (j/jstr (if (stringStartsWith? sub0 "agy/") sub0 (str "agy/" sub0))))
               (dirs (j/jarr (list (j/jstr agents))))

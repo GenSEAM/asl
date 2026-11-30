@@ -108,7 +108,7 @@ fn ! betaDraw a: Float64 b: Float64 r: Rng -> (Result (Pair Float64 Rng) String)
         ((err e) (err e))
         ((ok y) (ok (pair (/ 1.0 (+ 1.0 (exp (- (pairFirst y) (pairFirst x))))) (pairSecond y)))))))
 
-; (:m :ref NUM-LINALG-STATS :do "independent streams: rngJump is the reference xoshiro256** jump, equal to 2^128 calls of rngNext, so rngStream seed k (the seed's generator jumped k times) gives streams that cannot overlap for 2^128 draws each; stream 0 is rngSeed seed itself; k < 0 is statsRange; verified against a python oracle of the reference jump")
+; (:m :ref NUM-LINALG-STATS :do "rngJump is the reference xoshiro256** jump, equal to 2^128 calls of rngNext, so jumped generators cannot overlap for 2^128 draws each; verified against a python oracle of the reference jump")
 fn xorState a: Rng b: Rng -> Rng
   (Rng :s0 (^ a.s0 b.s0) :s1 (^ a.s1 b.s1) :s2 (^ a.s2 b.s2) :s3 (^ a.s3 b.s3))
 
@@ -126,13 +126,11 @@ fn ! jumpWords! ws: (List Int64) cur: Rng acc: Rng -> Rng
 fn ! rngJump r: Rng -> Rng
   (jumpWords! (list 1733541517147835066 -3051731464161248980 -6244198995065845334 4155657270789760540) r (Rng :s0 0 :s1 0 :s2 0 :s3 0))
 
-fn ! jumpN! r: Rng k: Int64 -> Rng
-  (if (<= k 0) r (jumpN! (rngJump r) (- k 1)))
-
-fn ! rngStream seed: Int64 k: Int64 -> (Result Rng String)
-  (if (< k 0)
-    (err "statsRange: stream index must be >= 0")
-    (ok (jumpN! (rngSeed seed) k)))
+; (:m :ref NUM-LINALG-STATS :do "rngStream seed salt chains splitmix64 on seed then salt: all 4096 (seed, salt) pairs in 0..63 give distinct first outputs and the vtbot pair 1/8 differs from 2/7, which a linear 15485863 mix would collide")
+fn rngStream seed: Int64 salt: Int64 -> Rng
+  (let [(p1 (splitmix seed))
+        (p2 (splitmix (^ (pairSecond p1) salt)))]
+    (rngSeed (pairSecond p2)))
 
 fn ! fillFloats! b: Bytes i: Int64 n: Int64 r: Rng normal: Bool -> Rng
   (if (>= i n) r

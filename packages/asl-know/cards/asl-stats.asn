@@ -50,7 +50,7 @@
 (:sym "betaDraw" :mod "asl-stats/rng" :kind fn! :sig "betaDraw a: Float64 b: Float64 r: Rng -> (Result (Pair Float64 Rng) String)" :pit (result effect))
 (:sym "lsr" :mod "asl-stats/rng" :sig "lsr x: Int64 n: Int64 -> Int64")
 (:sym "rngJump" :mod "asl-stats/rng" :kind fn! :sig "rngJump r: Rng -> Rng" :pit (effect))
-(:sym "rngStream" :mod "asl-stats/rng" :kind fn! :sig "rngStream seed: Int64 k: Int64 -> (Result Rng String)" :pit (result effect))
+(:sym "rngStream" :mod "asl-stats/rng" :sig "rngStream seed: Int64 salt: Int64 -> Rng")
 (:sym "rngFloats" :mod "asl-stats/rng" :kind fn! :sig "rngFloats n: Int64 r: Rng -> (Result (Pair F64Array Rng) String)" :pit (result effect))
 (:sym "rngNormals" :mod "asl-stats/rng" :kind fn! :sig "rngNormals n: Int64 r: Rng -> (Result (Pair F64Array Rng) String)" :pit (result effect))
 (:sym "lgamma" :mod "asl-stats/special" :sig "lgamma x: Float64 -> Float64")

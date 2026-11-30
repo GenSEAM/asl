@@ -1,6 +1,6 @@
 (module ws/asl/tools/mesh/tests/cmdTest
   :x [runTests]
-  :i [(ws/asl/tools/mesh/cmd :a cmd) (asl-tools/fleet/run :a fr)])
+  :i [(ws/asl/tools/mesh/cmd :a cmd) (asl-tools/fleet/run :a fr) (asl-tools/mesh/tmpSweep :a ts)])
 
 fn fixturePath -> String
   "tests/parity/mesh/cmdFixture.asn"
@@ -393,6 +393,7 @@ fn ! runTests -> Bool
         lines (caseLines text)
         base (scratchBase!)
         made (dirCreate base)
+        swept (ts/sweepDeadDirs! (dirOf base) "cmdTest-")
         host (absPath! "bin/asl")
         cmdPath (absPath! "asl/tools/mesh/cmd.asl")
         selectedCount (fold (fn [n p] (+ n (if (selected! (at (caseFields (pairSecond p)) 0)) 1 0))) 0 (enumerate lines))
