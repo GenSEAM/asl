@@ -785,14 +785,17 @@ fn formatGatePreflight bad: (List (List (Pair String RVal))) -> String
     (map (fn [b] (str "(:n " (recText b "n") " :cmd \"" (c/escapeAsn (recText b "cmd")) "\" :shell \"sh\" :message \"" (c/escapeAsn (recText b "message")) "\")")) bad)
     " ")
 
+; (:m :ref LEON-FAILLOUD :do "a git status that exits non-zero or times out is an err naming the exit and git's message; it used to read as no changed files, so a spec check and a no-change verdict ran on nothing")
 fn changedOwnedFiles! owns: (List String) root: String env: (Option (List String)) -> (Result (List String) String)
   (if (listEmpty? owns)
     (ok (list))
     (match (runBounded! (listAppend (list "git" "status" "--porcelain" "--untracked-files=all" "--") owns) (some root) (none) env (none))
       ((err m) (err m))
       ((ok b)
-        (ok (map (fn [l] (pyStrip (cpDrop l 3)))
-              (filter (fn [l] (> (cpLength l) 3)) (pySplitLines b.out false)))))))
+        (if (and (= b.code (some 0)) (not b.timedOut))
+          (ok (map (fn [l] (pyStrip (cpDrop l 3)))
+                (filter (fn [l] (> (cpLength l) 3)) (pySplitLines b.out false))))
+          (err (str "git status exited " (match b.code ((some c) (stringFromInt64 c)) ((none) "without a code")) (if b.timedOut " (timed out)" "") ": " (stringTrim b.errText)))))))
 
 fn serVal v: RVal -> String
   (match v

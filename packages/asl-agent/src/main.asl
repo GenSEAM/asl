@@ -2829,12 +2829,13 @@ fn ! liveSetup! ra0: RunArgs repoRoot0: String rootDir: String env: pv/ProviderE
                 model (if (stringEmpty? ra.model) (defaultModel ra.backend) ra.model)
                 tokens (ctx/contextTokensFor! (some model) (match ra.contextTokens ((some t) (j/jint t)) ((none) (j/jnull)))
                   (listContains? (supportedBackends) ra.backend))
-                prompt (jr/buildSystemPromptDrop repoRoot ra.task rootDir ra.base
+                prompt (jr/buildSystemPromptFor repoRoot ra.task ra.owns rootDir ra.base
                          ra.gates (some tokens) ra.plan (prefixDrop ra.prefix))]
             (match prompt
               ((err e) (prepRejected (rejectWith (str ":error ERR_HARNESS :message \"" (c/escapeAsn e) "\"") 1)))
               ((ok system0)
                 (let [system system0
+                      _promptRow (jr/journalWrite path (jr/promptRow system0))
                       call (fn [sys user] (pv/nextTurn! turnProvider sys user))
                       providerCall (fn [p sys user] (pv/nextTurn! p sys user))
                       hooks (liveHooks! provider)
@@ -2913,7 +2914,7 @@ fn ! executeDryRun ra: RunArgs repoRoot: String rootDir: String env: pv/Provider
             model (if (stringEmpty? ra.model) (defaultModel backend) ra.model)
             tokens (ctx/contextTokensFor! (some model) (match ra.contextTokens ((some t) (j/jint t)) ((none) (j/jnull)))
                                          (listContains? (supportedBackends) backend))]
-        (match (jr/buildSystemPrompt (toolRootOr ra repoRoot) ra.task rootDir ra.base ra.gates (some tokens) ra.plan)
+        (match (jr/buildSystemPromptFor (toolRootOr ra repoRoot) ra.task ra.owns rootDir ra.base ra.gates (some tokens) ra.plan (list))
           ((err e) (rejectWith (str ":error ERR_HARNESS :message \"" (c/escapeAsn e) "\"") 1))
           ((ok prompt)
             (let [receipt (formatDryRun info prompt ra.owns)

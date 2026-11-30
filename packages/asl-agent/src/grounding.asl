@@ -1,5 +1,5 @@
 (module aslAgent/grounding
-  :x [cardSources cardRuleAnchors cardTypeAnchors cardSigNames cardExamples sigLine cardItems languageText! languageRules typeRules libExample aslCard! wantsAslCard toolCard toolCardCapped toolLookup namesAfter toolCapTokens toolErrNames toolWrongNames errorCounts rankedBuiltins tokensOf
+  :x [cardSources cardRuleAnchors cardTypeAnchors cardSigNames cardExamples sigLine cardItems languageText! languageRules typeRules libExample aslCard! wantsAslCard mentionsAsl aslCardCompact toolCard toolCardCapped toolLookup namesAfter toolCapTokens toolErrNames toolWrongNames errorCounts rankedBuiltins tokensOf
       rejectedReceipts rejectHints lastGot hintCodes]
   :i [(aslAgent/core :a c) (asl-json/json :a j) (asl-checker/types :a ty)])
 
@@ -205,8 +205,25 @@ fn ! aslCard! repoRoot: String -> (Result String String)
                  " :reply \"a write step ends its line; the file follows unescaped in a ``` fence\")\n"
                  (rawStep libPath (libExample lib (cardItems))))))))))
 
-fn wantsAslCard task: String gates: (List String) -> Bool
+; (:m :ref ASLCARD-TRIGGER :do "the full card is 37% of the prompt and loaded in 362 of 363 sessions because any .asl substring in the task or a gate triggered it; it now loads when the run owns an .asl file, or, with no :owns, when the task names an .asl path and an authoring verb; a gate that merely runs an .asl test no longer counts")
+fn wantsAslCard task: String owns: (List String) -> Bool
+  (if (listEmpty? owns)
+    (and (stringContains? task ".asl") (authoringTask? task))
+    (listAny? (fn [o] (stringEndsWith? o ".asl")) owns))
+
+; (:m :ref ASLCARD-TRIGGER :do "a task that only mentions ASL (an .asl path or gate with no .asl code to write) keeps the compact card: the lookup row that says where names come from, not the language rules and the example")
+fn mentionsAsl task: String gates: (List String) -> Bool
   (or (stringContains? task ".asl") (listAny? (fn [g] (stringContains? g ".asl")) gates))
+
+fn authoringVerbs -> (List String)
+  (list "create" "add" "write" "implement" "port" "fix" "edit" "change" "refactor" "rename" "replace" "extend" "update" "build" "make" "introduce" "convert" "rewrite" "delete" "remove" "move" "split" "merge")
+
+fn authoringTask? task: String -> Bool
+  (let [words (stringSplit (stringLower (fold (fn [t ch] (stringReplace t ch " ")) task (list "," ";" ":" "(" ")" "\"" "\n"))) " ")]
+    (listAny? (fn [w] (listContains? (authoringVerbs) w)) words))
+
+fn aslCardCompact -> String
+  (str "(:aslCard :compact true :lookup \"" (c/escapeAsn (toolLookup)) "\")")
 
 fn hintCodes -> (List String)
   (list "ERR_RAW_MISSING" "ERR_USE_RAW" "ERR_UNKNOWN_KEY" "ERR_MISSING_ARG")

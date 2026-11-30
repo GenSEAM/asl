@@ -1,5 +1,5 @@
 (module aslAgent/runLoop
-  :x [ownedDigest! createdPaths finishLeftFor finishShortFor wallBounded? commitLanded! commitFields withUnbacked redGateOf specCheckRun! modelFamily specTargets specCheckWanted? journalModel LoopSetup LoopRun ProviderRun withState withProcs withWritten withCommitMessage withOwnsRejections withReceipt withPlan writtenPaths noteParseTurn headDecision! stateFor withHeadState withTurnContext withFindings withPrefetch withBaseline baselineGreen! firstTurnPrefetch wallSeconds setup! setupWatched! head! finish! runLoopWith! runLoopWithProvider! runLoopWithProviderWatched! LoopOpen openRun openDone loopOpen! loopHead! loopFinish! usageTotalsPlus withUsageTotals usageIntOf batchingPlus withBatching]
+  :x [signalRow gitFailVerdict ownedDigest! createdPaths finishLeftFor finishShortFor wallBounded? commitLanded! commitFields withUnbacked redGateOf specCheckRun! modelFamily specTargets specCheckWanted? journalModel LoopSetup LoopRun ProviderRun withState withProcs withWritten withCommitMessage withOwnsRejections withReceipt withPlan writtenPaths noteParseTurn headDecision! stateFor withHeadState withTurnContext withFindings withPrefetch withBaseline baselineGreen! firstTurnPrefetch wallSeconds setup! setupWatched! head! finish! runLoopWith! runLoopWithProvider! runLoopWithProviderWatched! LoopOpen openRun openDone loopOpen! loopHead! loopFinish! usageTotalsPlus withUsageTotals usageIntOf batchingPlus withBatching]
   :i [(aslAgent/loopState :a s) (aslAgent/loop :a lp)
       (aslAgent/context :a ctx) (aslAgent/journal :a jr)
       (aslAgent/gateIntegrity :a gi) (aslAgent/gitOps :a go) (aslAgent/runOps :a ro) (aslAgent/reply :a rp)
@@ -609,9 +609,13 @@ fn headDecision! env: s/LoopEnv state: s/LoopState parseDefects: Int64 -> String
       (optionOr env.wallBudget 0) elapsed 0.5 (+ state.turn 1) env.budget parseDefects (ctx/parseDefectEscalateFor! env.rootDir)
       (usageIntOf state.usageTotals "inputTokens") env.inputTokenBudget))
 
+; (:m :ref LEON-FAILLOUD :do "a signal row always carries a name; an empty name is the named defect :unnamedSignal with the reason kept, never a bare (:signal :)")
+fn signalRow turn: Int64 signal: String reason: String -> String
+  (str "(:turn " (stringFromInt64 turn) " :signal :" (if (stringEmpty? signal) "unnamedSignal" signal) " :reason \"" (c/escapeAsn reason) "\")\n")
+
 fn ! journalSignal! env: s/LoopEnv turn: Int64 signal: String reason: String -> Bool
   (do
-    (jr/journalWrite env.journalPath (str "(:turn " (stringFromInt64 turn) " :signal :" signal " :reason \"" (c/escapeAsn reason) "\")\n"))
+    (jr/journalWrite env.journalPath (signalRow turn signal reason))
     true)
 
 fn ! head! env: s/LoopEnv state: s/LoopState parseDefects: Int64 -> (Pair s/LoopState s/Step)
@@ -790,6 +794,12 @@ fn sameFamily? grader: String writer: String -> Bool
 
 fn specFail model: String reasons: (List String) -> s/SpecVerdict
   (s/SpecVerdict :verdict "fail" :model model :reasons reasons)
+
+; (:m :ref LEON-FAILLOUD :do "a git failure while listing the changed owned files leaves the spec check without its targets; an ok run then ends needsReview with the verdict unavailable naming the git error, never ok on an unchecked diff")
+fn gitFailVerdict status0: String dirtyErr: (Option String) spec0: (Option s/SpecVerdict) -> (Option s/SpecVerdict)
+  (match dirtyErr
+    ((some e) (if (= status0 "ok") (some (s/SpecVerdict :verdict "unavailable" :model "" :reasons (list (str "changedOwnedFiles failed: " e)))) spec0))
+    ((none) spec0))
 
 ; (:m :ref LEON-DONE-WITHOUT-WIRING :do "specTargets is the distinct union of the files this run wrote and the owned files that differ from HEAD, so a continuation run that writes nothing on top of a restored patch still grades the dirty tree; specCheckWanted? is the guard that runs the check only at an ok finish with at least one target")
 fn specTargets written: (List String) dirty: (List String) -> (List String)
@@ -988,18 +998,22 @@ fn ! finish! env: s/LoopEnv run: LoopRun -> s/RunResult
       ((ok _)
         (let [written (distinct (listAppend state.writtenFiles (writtenPaths run.written)))
               _why (if (and (= status0 "failed") (= state.status "ok")) (ok? (jr/journalWrite env.journalPath (str "(:verdict :failed :why \"findings without a claim, and no green declared gate over written files\" :findings " (stringFromInt64 (listLength findings)) ")\n"))) true)
-              dirty (resultOr (go/changedOwnedFiles! env.owns rootDir none) (list))
+              dirtyR (go/changedOwnedFiles! env.owns rootDir none)
+              dirty (resultOr dirtyR (list))
+              dirtyErr (match dirtyR ((err e) (some e)) ((ok _) none))
+              _dirtyNote (match dirtyErr ((some e) (journalSignal! env state.turn "changedOwnedFilesFailed" e)) ((none) true))
               targets (specTargets written dirty)
               finishLeft (finishLeftSec! env state rootDir)
               finishShort (finishShortFor finishLeft (loopWallSetting rootDir ":wallFinishMinSec" 60))
               _finishNote (if (and finishShort (specCheckWanted? env.specCheck status0 targets))
                             (journalSignal! env state.turn "finishSkipped" (str "the spec check was skipped: " (stringFromInt64 (optionOr finishLeft 0)) " s of wall left for the finish"))
                             true)
-              spec (if (specCheckWanted? env.specCheck status0 targets)
-                     (if finishShort
-                       (some (s/SpecVerdict :verdict "skipped" :model "" :reasons (list "wallBudget")))
-                       (some (specCheckRun! env run rootDir targets)))
-                     none)
+              spec0 (if (specCheckWanted? env.specCheck status0 targets)
+                      (if finishShort
+                        (some (s/SpecVerdict :verdict "skipped" :model "" :reasons (list "wallBudget")))
+                        (some (specCheckRun! env run rootDir targets)))
+                      none)
+              spec (gitFailVerdict status0 dirtyErr spec0)
               finalStatus (match spec ((some v) (if (listContains? (list "fail" "skipped" "unavailable") v.verdict) "needsReview" status0)) ((none) status0))
               gatesGreen (declaredGatesGreen env.gates state.lastGates)
               preserveGreen (and gatesGreen (not (listEmpty? env.gates)))

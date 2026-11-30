@@ -22,8 +22,16 @@ fn replyOfGot got: String -> String
 fn seenOfGot got: String -> String
   (stringJoin (map withoutId (filter (fn [l] (stringStartsWith? l "(:receipt ")) (stringSplit got "\n"))) "\n")
 
+fn beforeContent line: String -> String
+  (match (stringIndexOf line " :content ") ((some k) (c/sliceOf line 0 k)) ((none) line))
+
+; (:m :ref LEON-WITNESS-KEY :do "what a turn did, independent of its wording: each receipt's op, status and args with the call id and the :content body removed; a reply that ran no op falls back to its own text, so the key is empty only for a silent reply")
+fn turnKey got: String -> String
+  (let [acts (stringJoin (map (fn [l] (beforeContent (withoutId l))) (filter (fn [l] (stringStartsWith? l "(:receipt ")) (stringSplit got "\n"))) "\n")]
+    (if (stringEmpty? acts) (replyOfGot got) acts))
+
 fn turnSig e: j/Json -> String
-  (str (replyOfGot (entryStr e "got")) "\n" (seenOfGot (entryStr e "got")))
+  (turnKey (entryStr e "got"))
 
 fn leadWhile keep: (fn [j/Json] -> Bool) xs: (List j/Json) -> (List j/Json)
   (match (listHead xs)
@@ -33,12 +41,12 @@ fn leadWhile keep: (fn [j/Json] -> Bool) xs: (List j/Json) -> (List j/Json)
 fn quietTurn? e: j/Json -> Bool
   (= (entryStr e "wrote") "0")
 
-; (:m :ref LEON-CONTEXT-DEDUPE :do "how many turns in a row, this one included, sent the identical reply and persisted nothing; a reply with no text counts 0 so a silent model is left to the malformed-reply stop")
+; (:m :ref LEON-WITNESS-KEY :do "how many turns in a row, this one included, did the same ops with the same args and persisted nothing, whatever the reply wording (0 fires in 11225 turns when the key was the reply text); a turn with no ops and no text counts 0 so a silent model is left to the malformed-reply stop")
 fn sameReplyStreak history: (List j/Json) current: j/Json -> Int64
-  (let [reply (replyOfGot (entryStr current "got"))]
-    (if (or (stringEmpty? reply) (not (quietTurn? current)))
+  (let [key (turnKey (entryStr current "got"))]
+    (if (or (stringEmpty? key) (not (quietTurn? current)))
       0
-      (+ 1 (listLength (leadWhile (fn [e] (and (quietTurn? e) (= (replyOfGot (entryStr e "got")) reply))) (listReverse history))))))
+      (+ 1 (listLength (leadWhile (fn [e] (and (quietTurn? e) (= (turnKey (entryStr e "got")) key))) (listReverse history))))))
 
 fn clipTo s: String n: Int64 -> String
   (if (> (stringLength s) n) (str (c/sliceOf s 0 n) "...") s)

@@ -18,6 +18,9 @@ fn ! runTests -> Bool
     (do
       (assert (not (has full "ERR ")) "the prompt builds from the repo grammar")
       (assert (has full "(:layer :id evidence") "harness5 row evidence is in Leon's prompt")
+      (assert (has full "(:layer :id values") "the values layer reaches Leon in a workspace with rules.asn, where harness5 cuts it for CLAUDE.md clients")
+      (assert (has full "principalAuthority invariants statedIntent") "the value order V0-V6 is in the values row")
+      (assert (has small "(:layer :id values") "a small context budget still gets the values row")
       (assert (not (has full "(:layer :id breaker")) "the shell-only breaker row, with its (:witness) literal no op runs, is not in Leon's prompt")
       (assert (has full "(:exit (:done :when (written gatesPass))") "the leon client rules carry the exit row")
       (assert (has full "(:layer :id attractors (:mode implement") "harness5 attractors are bound to mode implement")
@@ -35,6 +38,6 @@ fn ! runTests -> Bool
       (assert (not (has full "Task: ")) "no prose Task line")
       (assert (not (has small "(:plan :first")) "a run without plan carries no plan row")
       (assert (has small "(:layer :id evidence") "a small context still gets the harness rows")
-      (assert (not (has bare "(:layer :id evidence")) "an absent context budget renders no harness layers")
-      (assert (has bare "(:batch :example") "the dynamic loop rows stay without a budget")
+      (assert (has bare "ERR_PROMPT_NO_BUDGET") "an absent context budget is the named err, not a prompt without harness layers")
+      (assert (not (has bare "(:batch :example")) "and no prompt is returned for it")
       true))

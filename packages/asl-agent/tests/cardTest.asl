@@ -24,14 +24,12 @@ fn mainSource -> String
   "(module fixture)\n\nfn formatReceipt r: R -> String\n  (str \"(:agentReceipt :status :\" s \" :fixtureField \" f \" :gates ((:cmd \\\"\" c \"\\\" :exit 0)) :journal ())\" \")\")\n\nfn formatDryRun -> String\n  \" :notAField \"\n"
 
 fn ! runTests -> Bool
-  (let [root (optionOr (envGet "ASL_ROOT_DIR") ".")
+  (let [root "."
         tmp (processRun "mktemp -d /tmp/asl-card-regression-fixture.XXXXXX")
         fixtureRoot (stringTrim tmp.stdout)
         dirs (processRun (str "mkdir -p " fixtureRoot "/scripts/agentLoop " fixtureRoot "/bin " fixtureRoot "/asl/packages/asl-agent/src"))
         backendSource "for v in (\"agy\", \"nova\"):\n    pass\nif backend_str.startswith( 'mock/'):\n    pass\nmodel = self.model or \"fixture-model\"\n"
-        gatewaySource "TrackedSemaphore(int(os.environ.get(\"AGY_CONCURRENCY\", 17)), name=\"nebula\")\n"
         backendWritten (writeFixture! (str fixtureRoot "/scripts/agentLoop/backend.py") backendSource)
-        gatewayWritten (writeFixture! (str fixtureRoot "/bin/asl-gateway") gatewaySource)
 
 
         loopWritten (writeFixture! (str fixtureRoot "/scripts/agentLoop/loop.py") (loopSource))
@@ -39,12 +37,7 @@ fn ! runTests -> Bool
         mainWritten (writeFixture! (str fixtureRoot "/asl/packages/asl-agent/src/main.asl") (mainSource))
         fixtureCard (cardText (card/buildCard fixtureRoot))
         cardDataResult (card/buildCard fixtureRoot)
-        fallbackGatewayWritten (writeFixture! (str fixtureRoot "/bin/asl-gateway") "os.environ.get('AGY_CONCURRENCY', 17)\n")
-        fallbackGatewayCard (cardText (card/buildCard fixtureRoot))
         missingReadFailed (cardFails! (str fixtureRoot "/missing"))
-        gatewayRemoved (pathRemove (str fixtureRoot "/bin/asl-gateway"))
-        gatewayReadFailed (cardFails! fixtureRoot)
-        gatewayRestored (writeFixture! (str fixtureRoot "/bin/asl-gateway") gatewaySource)
         backendRemoved (pathRemove (str fixtureRoot "/scripts/agentLoop/backend.py"))
         backendReadFailed (cardFails! fixtureRoot)
         backendRestored (writeFixture! (str fixtureRoot "/scripts/agentLoop/backend.py") backendSource)
@@ -70,12 +63,9 @@ fn ! runTests -> Bool
     (do
       (assert (= dirs.exitCode 0) "fixture directories created")
       (assert backendWritten "fixture backend source written")
-      (assert fallbackGatewayWritten "fallback-only gateway source written")
-      (assert (stringContains? fallbackGatewayCard "(:pool \"agy\" :size 17)") "gateway concurrency fallback derives pool name and default")
       (assert missingReadFailed "missing card sources are returned as an error")
-      (assert (and (ok? gatewayRemoved) (and gatewayReadFailed (and gatewayRestored (and (ok? backendRemoved) (and (not backendReadFailed) backendRestored))))) "gateway is read from workspace while backend source is no longer a dependency")
+      (assert (and (ok? backendRemoved) (and (not backendReadFailed) backendRestored)) "backend source is no longer a dependency")
       (assert (and (ok? loopRemoved) (and (not loopReadFailed) (and loopRestored (and (ok? effectsRemoved) (and effectsReadFailed effectsRestored))))) "retired Python loop is not read while effects remain required")
-      (assert gatewayWritten "fixture gateway source written")
       (assert emptyEffectsWritten "empty source written")
       (assert unsupportedBackendWritten "unsupported backend source written")
       (assert (and (stringContains? unsupportedBackendCard ":deliverables (:findings :patch :plan :verdict)") (not (stringContains? unsupportedBackendCard ":deliverables (:patch :findings)"))) "deliverables come from current ASL loop, not retired Python fixture")
@@ -92,8 +82,6 @@ fn ! runTests -> Bool
       (assert (and noShapeWritten (stringContains? noShapeCard "  :escalateForm \"(:escalate :reason s :seen s :tried s)\"")) "escalate shape comes from current ASL exec defaults, not the retired Python loop")
       (assert (stringContains? fixtureCard "customOnly") "allowlist derives custom local effect from source")
       (assert (not (stringContains? fixtureCard "ignoredRemote")) "allowlist excludes outward effects")
-      (assert (stringContains? fixtureCard "(:backend \"agy\" :defaultModel \"gemini-3.8-flash\")") "backend model derives from the current ASL backend source")
-      (assert (stringContains? fixtureCard "(:pool \"nebula\" :size 17)") "gateway pool derives from fixture source")
       (assert (and (stringContains? fixtureCard "(:backend \"codex\")") (not (stringContains? fixtureCard "(:backend \"nova\")"))) "supported backend rows reflect the ASL backend list, not the Python fixture")
       (assert (not (stringContains? fixtureCard "(:backend \"mock\")")) "unsupported Python test backend does not leak into the ASL backend list")
       (assert (stringContains? fixtureCard "(:backend \"script\")") "script provider prefix derives from ASL provider definitions")

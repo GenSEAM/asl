@@ -196,4 +196,4 @@
 (:case :id "ownsQuotedAndSpace" :fn "changedOwned" :root "@BASE@/repo" :n 2 :o0 "q\"t.txt" :o1 "sp ace.txt" :want "(files \"\\\"q\\\\\\\"t.txt\\\"\" \"\\\"sp ace.txt\\\"\")")
 (:case :id "ownsUntrackedLink" :fn "changedOwned" :root "@BASE@/repo" :n 2 :o0 "outlink" :o1 "uni.txt" :want "(files \"outlink\")")
 (:case :id "ownsWholeTree" :fn "changedOwned" :root "@BASE@/repo" :n 1 :o0 "." :want "(files \"a.txt\" \"b.txt -> b2.txt\" \"\\\"q\\\\\\\"t.txt\\\"\" \"\\\"sp ace.txt\\\"\" \"outlink\" \"sub/new.txt\")")
-(:case :id "ownsNotRepo" :fn "changedOwned" :root "@BASE@/outside" :n 1 :o0 "o.txt" :want "(files)")
+(:case :id "ownsNotRepo" :fn "changedOwned" :root "@BASE@/outside" :n 1 :o0 "o.txt" :want "(error \"git status exited 128: fatal: not a git repository (or any of the parent directories): .git\")")

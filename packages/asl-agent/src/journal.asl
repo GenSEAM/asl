@@ -1,6 +1,6 @@
 (module aslAgent/journal
   :x [Snapshot Written AsnNode Layer
-      harnessLayers buildSystemPrompt buildSystemPromptDrop sectionId retainJournal journalWrite usageRowText fallbackRowText snapshotBeforeWrite patchLines filePatch!
+      harnessLayers buildSystemPrompt buildSystemPromptDrop buildSystemPromptFor sectionId promptSections promptRow retainJournal journalWrite usageRowText fallbackRowText snapshotBeforeWrite patchLines filePatch!
       applyResumePatch resumeApplied handBack checkpoint! writtenField handBackFields editReceiptsOf
       newWritten idleWritten git! asnRead asnReadOne pathNorm pathRel pathJoin pathDirname splitExt loadEffects]
   :i [(aslAgent/core :a c) (aslAgent/diff :a d) (asl-proc/coreProcess :a cp) (asl-proc/runnerBin :a rb) (asl-harness/launch :a lh) (aslAgent/grounding :a gr) (asl-tools/vcs/git :a vg) (asl-text/string :a ts)])
@@ -804,7 +804,19 @@ fn ! harnessLayers repoRoot: String rootDir: String mode: String -> (Result Stri
                                                   :fills (list) :once false :platform plat :date day)]
                           (match (lh/renderAsnFor loaded probe opts)
                             ((err e) (err (str "RuntimeError: ERR_HARNESS: " e)))
-                            ((ok text) (ok (pyStrip text))))))))))))))))
+                            ((ok text) (withValues! loaded probe opts (pyStrip text))))))))))))))))
+
+; (:m :ref LEON-VALUES-LAYER :do "harness5 cuts the values layer when the workspace has rules.asn (fact asex) because Claude and Codex read V0-V6 from the rendered CLAUDE.md; Leon reads no CLAUDE.md, so the layer is rendered alone with that fact off and appended after the rendered layers, and a render that cannot produce it is an err, never a prompt without the values")
+fn ! withValues! loaded: lh/Loaded probe: lh/Probe opts: lh/RenderOpts text: String -> (Result String String)
+  (if (stringContains? text "(:layer :id values")
+    (ok text)
+    (match (lh/renderAsnFor loaded (with probe :rules false) (with opts :only (list "values")))
+      ((err e) (err (str "RuntimeError: ERR_HARNESS: values layer: " e)))
+      ((ok vtext)
+        (let [vlines (filter (fn [l] (stringStartsWith? l "(:layer :id values")) (stringLines (pyStrip vtext)))]
+          (if (listEmpty? vlines)
+            (err "RuntimeError: ERR_HARNESS: values layer did not render")
+            (ok (c/joinSep (listAppend (stringLines text) vlines) "\n")))))))
 
 fn classEnd s: String i: Int64 n: Int64 -> Int64
   (if (and (< i n) (not (= (ch s i) "\""))) (classEnd s (+ i 1) n) i)
@@ -955,14 +967,37 @@ fn dropIds drop: (List String) -> (List String)
               (else (list d)))))
     (list) drop)
 
+; (:m :ref LEON-FAILLOUD :do "the prompt's sections with their byte sizes, in order: a row that starts a form is a section named by sectionId, a line that does not start one belongs to the section above it; summed per name so a prompt effect on tokens is measurable per session")
+fn sectionAdd acc: (List (Pair String Int64)) id: String n: Int64 -> (List (Pair String Int64))
+  (if (listAny? (fn [pr] (= (pairFirst pr) id)) acc)
+    (map (fn [pr] (if (= (pairFirst pr) id) (pair id (+ (pairSecond pr) n)) pr)) acc)
+    (listAppend acc (list (pair id n))))
+
+fn promptSections prompt: String -> (List (Pair String Int64))
+  (let [step (fn [st line]
+               (let [n (+ (stringLength line) 1)
+                     id (if (or (stringStartsWith? line "(") (stringEmpty? (pairFirst st))) (sectionId line) (pairFirst st))]
+                 (pair id (sectionAdd (pairSecond st) id n))))]
+    (pairSecond (fold step (pair "" (list)) (stringLines prompt))))
+
+; (:m :ref LEON-FAILLOUD :do "the session journal's one prompt row: total bytes and (:section :id :bytes) per section, so which section a session got and what it cost is read from the journal, not rebuilt")
+fn promptRow prompt: String -> String
+  (str "(:prompt :bytes " (stringFromInt64 (stringLength prompt)) " :sections ("
+    (stringJoin (map (fn [pr] (str "(:section :id \"" (c/escapeAsn (pairFirst pr)) "\" :bytes " (stringFromInt64 (pairSecond pr)) ")")) (promptSections prompt)) " ")
+    "))\n")
+
 fn leanOp? op: String -> Bool
   (listContains? (list "read" "query" "write" "edit" "replaceDef" "check" "test" "outline" "gate" "run" "note" "done" "escalate") op)
 
 fn ! buildSystemPrompt repoRoot: String task: String rootDir: String base: String gates: (List String) contextTokens: (Option Int64) plan: Bool -> (Result String String)
   (buildSystemPromptDrop repoRoot task rootDir base gates contextTokens plan (list))
 
-; (:m :ref L0-PREFIX :do "the system prompt without the rows a drop list names; an empty list is byte-identical to buildSystemPrompt")
+; (:m :ref L0-PREFIX :do "the system prompt without the rows a drop list names; an empty list is byte-identical to buildSystemPrompt; a run with no context budget is the named err ERR_PROMPT_NO_BUDGET, never a prompt without the harness layers (LEON-FAILLOUD)")
 fn ! buildSystemPromptDrop repoRoot: String task: String rootDir: String base: String gates: (List String) contextTokens: (Option Int64) plan: Bool drop: (List String) -> (Result String String)
+  (buildSystemPromptFor repoRoot task (list) rootDir base gates contextTokens plan drop)
+
+; (:m :ref ASLCARD-TRIGGER :do "the run's :owns decides the card: an owned .asl file loads the full card, a task or gate that only mentions .asl gets the compact one")
+fn ! buildSystemPromptFor repoRoot: String task: String owns: (List String) rootDir: String base: String gates: (List String) contextTokens: (Option Int64) plan: Bool drop: (List String) -> (Result String String)
   (let [ids (dropIds drop)
         kept (fn [row] (not (listContains? ids (sectionId row))))
         effects (loadEffects repoRoot)
@@ -979,8 +1014,12 @@ fn ! buildSystemPromptDrop repoRoot: String task: String rootDir: String base: S
                   (opt (not (listEmpty? gates)) (gatesRow gates))))
         layers (match contextTokens
                  ((some _) (harnessLayers repoRoot rootDir "implement"))
-                 ((none) (ok "")))
-        card (if (and (gr/wantsAslCard task gates) (not (listContains? ids "aslCard"))) (gr/aslCard! repoRoot) (ok ""))]
+                 ((none) (err "RuntimeError: ERR_PROMPT_NO_BUDGET: no context budget, so the harness layers cannot be sized; the run states :contextTokens")))
+        card (cond
+               ((listContains? ids "aslCard") (ok ""))
+               ((gr/wantsAslCard task owns) (gr/aslCard! repoRoot))
+               ((gr/mentionsAsl task gates) (ok (gr/aslCardCompact)))
+               (else (ok "")))]
     (match layers
       ((err e) (err e))
       ((ok lay)
