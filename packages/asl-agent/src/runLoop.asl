@@ -1,5 +1,5 @@
 (module aslAgent/runLoop
-  :x [ownedDigest! createdPaths finishLeftFor finishShortFor wallBounded? commitLanded! commitFields withUnbacked redGateOf specCheckRun! modelFamily specTargets specCheckWanted? journalModel LoopSetup LoopRun ProviderRun withState withProcs withWritten withCommitMessage withOwnsRejections withPlan writtenPaths noteParseTurn headDecision! stateFor withHeadState withTurnContext withFindings withPrefetch withBaseline baselineGreen! firstTurnPrefetch wallSeconds setup! setupWatched! head! finish! runLoopWith! runLoopWithProvider! runLoopWithProviderWatched! LoopOpen openRun openDone loopOpen! loopHead! loopFinish! usageTotalsPlus withUsageTotals usageIntOf batchingPlus withBatching]
+  :x [ownedDigest! createdPaths finishLeftFor finishShortFor wallBounded? commitLanded! commitFields withUnbacked redGateOf specCheckRun! modelFamily specTargets specCheckWanted? journalModel LoopSetup LoopRun ProviderRun withState withProcs withWritten withCommitMessage withOwnsRejections withReceipt withPlan writtenPaths noteParseTurn headDecision! stateFor withHeadState withTurnContext withFindings withPrefetch withBaseline baselineGreen! firstTurnPrefetch wallSeconds setup! setupWatched! head! finish! runLoopWith! runLoopWithProvider! runLoopWithProviderWatched! LoopOpen openRun openDone loopOpen! loopHead! loopFinish! usageTotalsPlus withUsageTotals usageIntOf batchingPlus withBatching]
   :i [(aslAgent/loopState :a s) (aslAgent/loop :a lp)
       (aslAgent/context :a ctx) (aslAgent/journal :a jr)
       (aslAgent/gateIntegrity :a gi) (aslAgent/gitOps :a go) (aslAgent/runOps :a ro) (aslAgent/reply :a rp)
@@ -335,6 +335,10 @@ fn withPlan state: s/LoopState plan: j/Json -> s/LoopState
       :specChecksDone state.specChecksDone :startTurn state.startTurn :taskLines state.taskLines
       :unparsable state.unparsable :vendorBounds state.vendorBounds :window state.window
       :writtenFiles state.writtenFiles)
+
+; (:m :ref LEON-SPEC-RECEIPTS :do "typed-parameter form of the receipts append: the native lowering of with needs a record of known schema, which a field access of a field is not")
+fn withReceipt state: s/LoopState receipt: ex/Val -> s/LoopState
+  (with state :allReceipts (listAppend state.allReceipts (list receipt)))
 
 fn withFindings state: s/LoopState findings: (List j/Json) confirms: (List j/Json) -> s/LoopState
   (s/LoopState
