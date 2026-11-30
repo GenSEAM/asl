@@ -24,7 +24,7 @@ fn problemsOf text: String -> (List String)
 fn renderOf text: String -> String
   (match (gd/guideOf text)
     ((err e) e)
-    ((ok g) (gd/renderGuide g "")))
+    ((ok g) (gd/renderGuide g)))
 
 fn anyContains? xs: (List String) needle: String -> Bool
   (listAny? (fn [(x String)] -> Bool (stringContains? x needle)) xs)
@@ -99,6 +99,27 @@ fn testIndex -> Bool
             (assert (= (gd/indexLink "asl/tools/fleet/skills/fleet" "SKILL.md") "../tools/fleet/skills/fleet/SKILL.md") "link of a tool skill")
             true))))
 
+fn testUseRows -> Bool
+  (let [(text "(:skill :name \"d\" :desc \"D.\" :use [(:use :text \"Every module is pure and opens no socket.\" :ref [\"src/x.asl#goodFn\"]) (:use :text \"No ref here.\")])")
+        (problems (problemsOf text))
+        (out (renderOf text))]
+    (do (assert (anyContains? problems "use No ref here.: no :ref") "a use row without a ref is an error")
+        (assert (stringContains? out "\n- Every module is pure and opens no socket. (`src/x.asl#goodFn`)\n") "a use row renders as a bullet with its ref")
+        true))
+
+fn testCardRestates -> Bool
+  (let [(names (list "makeBlockContext" "transitionRevert" "BlockContext"))
+        (sigs (list "makeBlockContext sender: Str value: I64 -> BlockContext"))]
+    (do (assert (gd/cardRestates? "makeBlockContext, transitionRevert and BlockContext." names sigs) "a name list restates the card")
+        (assert (gd/cardRestates? "call makeBlockContext sender: Str value: I64 -> BlockContext now please do it" names sigs) "a whole signature restates the card")
+        (assert (not (gd/cardRestates? "Build the context with makeBlockContext before any transition runs." names sigs)) "a sentence about use does not")
+        true))
+
+fn testNoFleetSkill -> Bool
+  (do (assert (not (fileExists? ".agents/skills/asex-fleet")) "no asex-fleet skill dir exists after --render-rules")
+      (assert (not (listAny? (fn [(d String)] -> Bool (stringContains? d "fleet")) (gd/skillDirs! "."))) "no fleet skill dir is rendered")
+      true)
+
 fn runTests -> Bool
   (do (assert (testSoundSkill) "testSoundSkill")
       (assert (testMutants) "testMutants")
@@ -107,4 +128,7 @@ fn runTests -> Bool
       (assert (testSymbolDefined) "testSymbolDefined")
       (assert (testMeasuredCost) "testMeasuredCost")
       (assert (testIndex) "testIndex")
+      (assert (testNoFleetSkill) "testNoFleetSkill")
+      (assert (testUseRows) "testUseRows")
+      (assert (testCardRestates) "testCardRestates")
       true)

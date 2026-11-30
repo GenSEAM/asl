@@ -1,5 +1,5 @@
 (module asl-tools/coord/brief
-  :x [moduleOfPath ownedFact sizeAdviceFree briefFor outlineLines outlineRows outlineFor outlineFor! namedPaths]
+  :x [moduleOfPath ownedFact sizeAdviceFree briefFor outlineLines outlineRows outlineFor outlineFor! namedPaths bodiesFor readOffer]
   :i [(asl-forms/symbol :a sy)])
 
 ; (:m :ref COND-TASK-SPEC :do "the facts a writer needs about its owned paths, added to the task text at claim and never written back to the store: each path is exists (N lines) or missing with the instruction to create it with one write, and the module name derived from the path, so no turn is spent reading a file that does not exist yet or guessing asl-text for a unit in asl-utils")
@@ -130,8 +130,47 @@ fn ! sourceOf! wt: String p: String -> (List (Pair String String))
     ((ok t) (list (pair p t)))
     ((err _) (list)))
 
-; (:m :ref BRIEF-OUTLINE-ANCHORS :do "outline block for a write brief: owned files that exist, then files the task text names that are not owned, read from the unit worktree, directories and missing files skipped")
+; (:m :ref TP-3-READ-BATCH :do "definitions of one source whose exact name the task text names, in file order")
+fn namedDefs task: String path: String text: String -> (List (Pair String (Pair Int64 Int64)))
+  (filter (fn [(d (Pair String (Pair Int64 Int64)))] -> Bool (stringContains? task (pairFirst d))) (outlineLines path text))
+
+; (:m :ref TP-3-READ-BATCH :do "one named body row: the header with file, symbol and range, then the exact source lines of the definition")
+fn bodyRow path: String text: String d: (Pair String (Pair Int64 Int64)) -> String
+  (let [(a (pairFirst (pairSecond d)))
+        (b (pairSecond (pairSecond d)))
+        (body (stringJoin (optionOr (listSlice (stringLines text) (- a 1) b) (list)) "\n"))]
+    (str "(:namedBody :file \"" path "\" :symbol " (pairFirst d) " :from " (stringFromInt64 a) " :to " (stringFromInt64 b) ")\n" body))
+
+; (:m :ref TP-3-READ-BATCH :do "the named symbol bodies block over owned (path, text) sources: every definition the task text names carried with its exact lines; empty when the task names none")
+fn bodiesFor task: String sources: (List (Pair String String)) -> String
+  (let [(rows (listFlatMap (fn [(s (Pair String String))] -> (List String)
+                             (map (fn [(d (Pair String (Pair Int64 Int64)))] -> String (bodyRow (pairFirst s) (pairSecond s) d))
+                                  (namedDefs task (pairFirst s) (pairSecond s))))
+                           sources))]
+    (if (listEmpty? rows) "" (str "\n\n" (stringJoin rows "\n"))))
+
+; (:m :ref TP-3-READ-BATCH :do "the first read receipt's offer: the named symbols of all sources not already carried, as read steps of one (:offer :reads (...)) reply form; empty when nothing remains")
+fn readOffer task: String sources: (List (Pair String String)) carried: (List (Pair String String)) -> String
+  (let [(named (listFlatMap (fn [(s (Pair String String))] -> (List (Pair String String))
+                              (map (fn [(d (Pair String (Pair Int64 Int64)))] -> (Pair String String) (pair (pairFirst s) (pairFirst d)))
+                                   (namedDefs task (pairFirst s) (pairSecond s))))
+                            sources))
+        (remaining (filter (fn [(n (Pair String String))] -> Bool
+                             (not (listAny? (fn [(c (Pair String String))] -> Bool (and (= (pairFirst c) (pairFirst n)) (= (pairSecond c) (pairSecond n)))) carried)))
+                           named))
+        (rows (map (fn [(n (Pair String String))] -> String (str "(:read :file \"" (pairFirst n) "\" :symbol " (pairSecond n) ")")) remaining))]
+    (if (listEmpty? rows) "" (str "(:offer :reads (" (stringJoin rows " ") "))")))
+
+; (:m :ref TP-3-READ-BATCH :do "outline block for a write brief: owned files that exist, then files the task text names that are not owned, read from the unit worktree, directories and missing files skipped; the bodies of symbols the task names in owned files ride beside the outlines, then the offer of the remaining named reads closes the brief")
 fn ! outlineFor! wt: String owns: (List String) task: String -> String
-  (let [(paths (listAppend (filter (fn [(p String)] -> Bool (not (stringEndsWith? p "/"))) owns)
-                           (filter (fn [(p String)] -> Bool (not (listContains? owns p))) (namedPaths task))))]
-    (outlineFor task (listFlatMap (fn [(p String)] -> (List (Pair String String)) (sourceOf! wt p)) paths)))
+  (let [(ownFiles (filter (fn [(p String)] -> Bool (not (stringEndsWith? p "/"))) owns))
+        (ownedSrcs (listFlatMap (fn [(p String)] -> (List (Pair String String)) (sourceOf! wt p)) ownFiles))
+        (namedSrcs (listFlatMap (fn [(p String)] -> (List (Pair String String)) (sourceOf! wt p))
+                                (filter (fn [(p String)] -> Bool (not (listContains? owns p))) (namedPaths task))))
+        (srcs (listAppend ownedSrcs namedSrcs))
+        (carried (listFlatMap (fn [(s (Pair String String))] -> (List (Pair String String))
+                                (map (fn [(d (Pair String (Pair Int64 Int64)))] -> (Pair String String) (pair (pairFirst s) (pairFirst d)))
+                                     (namedDefs task (pairFirst s) (pairSecond s))))
+                              ownedSrcs))
+        (offer (readOffer task srcs carried))]
+    (str (outlineFor task srcs) (bodiesFor task ownedSrcs) (if (stringEmpty? offer) "" (str "\n" offer))))

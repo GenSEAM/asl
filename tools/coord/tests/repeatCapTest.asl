@@ -1,0 +1,250 @@
+(module asl-tools/coord/tests/repeatCapTest
+  :x [runTests]
+  :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
+
+; (:m :ref V7-REPEAT :do "repeatCap! and the hold: three equal model-escalation signatures in a row hold the unit by repeatCap with one witness row, another signature resets the run, a head move releases a repeatCap hold and never an operator hold, and the verbs hold and release move units through the drain")
+fn ! scratch name: String -> String
+  (str (resultOr (realPath ".") ".") "/.asl/cache/repeatCapTest-" (stringFromInt64 (procSelf)) "/" name)
+
+fn ! cleanup dir: String -> Unit
+  (let [(_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "." (fr/childEnv (list))) (fr/limits 60 0)))] ())
+
+fn ! readOr p: String -> String
+  (resultOr (fileReadString p) "")
+
+fn ctxIn dir: String -> cd/Ctx
+  (cd/Ctx :dir dir :holder "repeatCapTest" :ttlMs 600000 :maxWait 30 :maxSame 3 :stageSec 300 :maxDesc 50
+          :launch (fn [(stage String) (u st/Task) (c cd/CUnit)] -> (List String) (list "none"))
+          :pace (cd/fixedPace 0 0))
+
+fn unitOn id: String state: String -> cd/CUnit
+  (cd/CUnit :id id :st state :lane "paid" :fails 0 :sig "" :waited 0 :parked 0 :epoch 0 :branch "" :wt "" :model "" :tokens 0 :costMicro 0 :esc 0 :launched 1 :await "")
+
+fn ! bump! repo: String msg: String -> Bool
+  (= (fr/runOneLimited (fr/job (list "git" "-C" repo "-c" "user.name=t" "-c" "user.email=t@t" "commit" "-q" "--allow-empty" "-m" msg) repo (fr/childEnv (list))) (fr/limits 60 4)).exit 0)
+
+fn ! cur ctx: cd/Ctx id: String -> cd/CUnit
+  (optionOr (cd/cuOf (cd/readCUnits! ctx.dir) id) (unitOn id "absent"))
+
+fn ! park! ctx: cd/Ctx id: String sig: String -> cd/CUnit
+  (let [(_ (cd/writeCUnit! ctx.dir (unitOn id "writing")))
+        (_ (cd/parkModelEscalated! ctx (unitOn id "writing") (cd/failRes sig)))]
+    (cur ctx id))
+
+fn ! testCap -> Bool
+  (let [(dir (scratch "a"))
+        (_ (cleanup dir))
+        (repo (pf/repoIn dir))
+        (_ (fileWrite (str dir "/repo.path") (str repo "\n")))
+        (ctx (ctxIn dir))
+        (sa "modelEscalated: cannot see the test")
+        (sb "modelEscalated: another reason")
+        (a1 (park! ctx "E1" sa))
+        (a2 (park! ctx "E1" sa))
+        (a3 (park! ctx "E1" sa))
+        (b1 (park! ctx "E2" sa))
+        (b2 (park! ctx "E2" sa))
+        (b3 (park! ctx "E2" sb))
+        (j (readOr (str dir "/journal.asn")))
+        (head0 (cd/repoHead! ctx))
+        (jr (stringLines j))
+        (same (cd/repeatCapReturn! ctx a3 jr head0))
+        (_ (bump! repo "moved"))
+        (head1 (cd/repoHead! ctx))
+        (back (cd/repeatCapReturn! ctx a3 jr head1))
+        (a4 (cur ctx "E1"))
+        (j2 (readOr (str dir "/journal.asn")))
+        (_ (cleanup dir))]
+    (do (assert (and (= a1.st "blocked") (not (cd/held? a1)) (not (cd/held? a2))) (str "two equal signatures only block: " a1.st " " a1.await " " a2.await))
+        (assert (and (cd/held? a3) (stringStartsWith? a3.sig "hold: repeatCap: 3x modelEscalated")) (str "the third equal signature holds by repeatCap: " a3.st " " a3.await " " a3.sig))
+        (assert (stringContains? j "(:witness :unit \"E1\" :kind repeatCap :stage \"write\" :n 3 ") "the hold writes one witness row")
+        (assert (not (stringContains? j "(:witness :unit \"E2\"")) "equal, equal, other: no witness")
+        (assert (not (cd/held? b3)) "another signature resets the run")
+        (assert (not same) "the head has not moved: the hold stays")
+        (assert (and back (= a4.st "ready") (stringContains? j2 "(:holdReleased :unit \"E1\" :by \"head ")) (str "a head move releases a repeatCap hold: " a4.st))
+        (assert (= (cd/repeatRun (stringLines j2) "E1" "write" (cd/repeatKeyOf sa)) 0) "the release clears the run")
+        true))
+
+fn ! testOperator -> Bool
+  (let [(dir (scratch "b"))
+        (_ (cleanup dir))
+        (repo (pf/repoIn dir))
+        (_ (fileWrite (str dir "/repo.path") (str repo "\n")))
+        (ctx (ctxIn dir))
+        (_ (cd/writeCUnit! dir (unitOn "O1" "ready")))
+        (_ (cd/writeCUnit! dir (unitOn "O2" "writing")))
+        (_ (cd/requestHold! dir (list "O1" "O2" "NOPE") "waiting for a fix"))
+        (n1 (cd/holdDrain! ctx))
+        (o1 (cur ctx "O1"))
+        (o2 (cur ctx "O2"))
+        (_ (bump! repo "moved"))
+        (jr (stringLines (readOr (str dir "/journal.asn"))))
+        (back (cd/repeatCapReturn! ctx o1 jr (cd/repoHead! ctx)))
+        (o1b (cur ctx "O1"))
+        (_ (cd/requestRelease! dir (list "O1")))
+        (n2 (cd/holdDrain! ctx))
+        (o1c (cur ctx "O1"))
+        (j (readOr (str dir "/journal.asn")))
+        (_ (cleanup dir))]
+    (do (assert (and (= n1 1) (cd/held? o1) (stringStartsWith? o1.sig "hold: operator: waiting for a fix")) (str "the hold verb holds a ready unit: " n1 " " o1.st " " o1.sig))
+        (assert (= o2.st "writing") (str "a unit in flight is refused: " o2.st))
+        (assert (and (stringContains? j "(:holdRefused :unit \"O2\" :state \"writing\"") (stringContains? j "(:holdRefused :unit \"NOPE\"")) "refusals are rows")
+        (assert (and (not back) (cd/held? o1b)) "an operator hold survives a head move")
+        (assert (and (= n2 1) (= o1c.st "ready") (= o1c.await "")) (str "release frees it: " n2 " " o1c.st))
+        true))
+
+fn stopSig stop: String turn: Int64 -> String
+  (str "(:agent :status :failed :receipt (:agentReceipt :status :failed :stop " stop " :lastStep (:turn " (stringFromInt64 turn) " :op \"gate\") :usage (:input 0)))")
+
+fn ! fire ctx: cd/Ctx c: cd/CUnit sig: String -> cd/CUnit
+  (cd/fail! ctx (with c :st "writing") "write" "m" sig 1)
+
+fn ! count text: String needle: String -> Int64
+  (listLength (filter (fn [(l String)] -> Bool (stringContains? l needle)) (stringLines text)))
+
+; (:m :ref V7-REPEAT :do "the write kind of the one cap: the third identical deterministic stop parks across the tier hops that reset the fails count; another stop, another turn, a model-dependent or provider stop, a requeue row or a good write end or never start the run")
+fn ! testWrite -> Bool
+  (let [(dir (scratch "w"))
+        (_ (cleanup dir))
+        (_ (dirCreate dir))
+        (ctx (ctxIn dir))
+        (s (stopSig "gateIntegrity" 1))
+        (o (stopSig "gateVacuous" 1))
+        (a1 (fire ctx (unitOn "R1" "writing") s))
+        (a2 (fire ctx a1 s))
+        (a3 (fire ctx a2 s))
+        (b1 (fire ctx (unitOn "R2" "writing") s))
+        (b2 (fire ctx b1 s))
+        (b3 (fire ctx b2 o))
+        (c1 (fire ctx (unitOn "R3" "writing") s))
+        (c2 (fire ctx c1 o))
+        (c3 (fire ctx c2 s))
+        (d3 (fire ctx (fire ctx (fire ctx (unitOn "R4" "writing") s) s) (stopSig "gateIntegrity" 2)))
+        (rs (stopSig "readStreak" 12))
+        (e6 (fire ctx (fire ctx (fire ctx (fire ctx (fire ctx (fire ctx (unitOn "L1" "writing") rs) rs) rs) rs) rs) rs))
+        (pv (stopSig "provider" 1))
+        (v3 (fire ctx (fire ctx (fire ctx (unitOn "L3" "writing") pv) pv) pv))
+        (n4 (fire ctx (fire ctx (fire ctx (fire ctx (unitOn "K8" "writing") s) s) "ERR_OTHER: no stop word here") s))
+        (k2 (fire ctx (fire ctx (unitOn "K2" "writing") s) s))
+        (_ (fileAppend (str dir "/journal.asn") "(:t :unit \"K2\" :from blocked :to ready :stage requeue :model \"m\" :tokens 0 :costUsd 0.000000 :verdict \"x\" :ms 1 :at 1)\n"))
+        (k3 (fire ctx k2 s))
+        (t2 (stopSig "gateIntegrity" 2))
+        (g3 (fire ctx (fire ctx (fire ctx (unitOn "G2" "writing") t2) t2) t2))
+        (_ (st/put! dir (pf/unitIn "W9" "true")))
+        (w9 (fire ctx (fire ctx (unitOn "W9" "writing") s) s))
+        (_ (cd/writeCUnit! dir w9))
+        (_ (cd/finish! ctx (pf/unitIn "W9" "true") (with w9 :st "writing" :launched 1) (cd/Res :tiers "" :ok 1 :wt "" :branch "sh/W9" :model "m" :tokens 0 :costMicro 0 :claimedGreen 0 :sig "" :ms 0 :exit 0 :asserts 0 :verdict "pass")))
+        (w9b (fire ctx (cur ctx "W9") s))
+        (j (readOr (str dir "/journal.asn")))
+        (esc (readOr (str dir "/escalations.asn")))
+        (_ (cleanup dir))]
+    (do (assert (and (not (cd/held? a1)) (not (cd/held? a2))) "two identical stops do not hold")
+        (assert (and (cd/held? a3) (= a3.st "blocked") (stringStartsWith? a3.sig "hold: repeatCap: 3x")) (str "the third identical stop holds across the hop: " a3.st " " a3.await " " a3.sig))
+        (assert (and (= (count j "(:witness :unit \"R1\" :kind repeatCap :stage \"write\" :n 3 :key \"stop gateIntegrity step :turn 1 :op ") 1) (= (count esc "(:escalate :unit \"R1\" :seen \"repeatCap: 3x") 1)) (str "one witness row and one escalate row: " j))
+        (assert (and (not (cd/ladderHopSig? "repeatCap: 3x x")) (cd/held? a3)) "a repeatCap park is no writer failure the ladder hops again, and a held unit never hops")
+        (assert (and (not (cd/held? b3)) (not (cd/held? c3)) (not (cd/held? d3))) "another stop in the run, or the same stop at another turn, restarts it")
+        (assert (and (not (cd/held? e6)) (= (count j "(:repeatSig :unit \"L1\"") 0)) "model-dependent stops never feed the cap and keep climbing")
+        (assert (and (not (cd/held? v3)) (= (count j "(:repeatSig :unit \"L3\"") 0)) "provider stops never feed the cap")
+        (assert (not (cd/held? n4)) "a failure without a stop word ends the run")
+        (assert (not (cd/held? k3)) "a requeue row ends the run")
+        (assert (and (not (cd/held? g3)) (= (count j "(:repeatSig :unit \"G2\"") 0)) "a gate stop after turn 1 is model-dependent and never counts")
+        (assert (not (cd/held? w9b)) (str "a successful write ends the run: " w9b.st " " w9b.sig))
+        (assert (stringContains? j "tierHop paid->strong") "the fixture passed through the tier hop that reset the fail count")
+        true))
+
+fn ! round! ctx: cd/Ctx u: st/Task v: String sig: String tiers: String -> cd/CUnit
+  (let [(epoch (match (st/claim! ctx.dir u.id "repeatCapTest" 600000) ((ok t) (match (st/parseLease t) ((ok l) l.epoch) ((err _) 0))) ((err _) 0)))
+        (c (with (pf/cuIn u.id "reviewing" "" (str "sh/" u.id)) :epoch epoch :launched 1))
+        (_ (cd/writeCUnit! ctx.dir c))
+        (_ (cd/finish! ctx u c (cd/Res :tiers tiers :ok 0 :wt "" :branch "" :model "m" :tokens 0 :costMicro 0 :claimedGreen 0 :sig sig :ms 0 :exit 0 :asserts 0 :verdict v)))]
+    (cur ctx u.id))
+
+; (:m :ref V7-REPEAT :do "the review kind: three refusals for the same reason, fail or block, hold the unit by repeatCap with one witness row and an escalate row for claude only, offerStrong! leaves it; two refusals, different reasons, infrastructure errors never count, and a pass clears the run")
+fn ! testReview -> Bool
+  (let [(root (pf/scratch "repeatCapReview" "w"))
+        (_ (pf/cleanup root))
+        (repo (pf/repoIn root))
+        (store (str root "/store"))
+        (_ (fileWrite (cd/repoPath store) repo))
+        (ctx (ctxIn store))
+        (ua (pf/unitIn "A1" "true"))
+        (ub (pf/unitIn "B1" "true"))
+        (uc (pf/unitIn "C1" "true"))
+        (ud (pf/unitIn "D1" "true"))
+        (_ (st/put! store ua))
+        (_ (st/put! store ub))
+        (_ (st/put! store uc))
+        (_ (st/put! store ud))
+        (gp "gates not proven red-before with executed assertions")
+        (a1 (round! ctx ua "fail" gp ""))
+        (a2 (round! ctx ua "block" "gates not proven after a fix round" "strong"))
+        (a3 (round! ctx ua "fail" gp ""))
+        (offered (cd/offerStrong! ctx (fn [] -> (List (Pair String Int64)) (list (pair "strong" 5)))))
+        (a4 (cur ctx "A1"))
+        (b1 (round! ctx ub "fail" "reviewer asks for the missing bound check" ""))
+        (b2 (round! ctx ub "fail" "gates not proven after a fix round" ""))
+        (b3 (round! ctx ub "fail" "reviewer asks for the missing bound check" ""))
+        (c1 (round! ctx uc "fail" gp ""))
+        (c2 (round! ctx uc "fail" gp ""))
+        (c3 (round! ctx uc "pass" "" ""))
+        (c4 (round! ctx uc "fail" gp ""))
+        (c5 (round! ctx uc "fail" gp ""))
+        (d1 (round! ctx ud "fail" "ladder: gateway unreachable" ""))
+        (d2 (round! ctx ud "fail" "ladder: gateway unreachable" ""))
+        (d3 (round! ctx ud "fail" "ladder: gateway unreachable" ""))
+        (journal (readOr (cd/journalPath store)))
+        (esc (readOr (cd/escalationsPath store)))
+        (_ (pf/cleanup root))
+        (stubGone (fr/stubRemove!))]
+    (do (assert (and (not (stringEmpty? repo)) (not (cd/held? a1)) (not (cd/held? a2))) (str "the first two refusals are no hold: " a1.st " " a2.st))
+        (assert (and (cd/held? a3) (stringStartsWith? a3.sig "hold: repeatCap: 3x")) (str "the third refusal for the same reason holds: " a3.st " " a3.await " " a3.sig))
+        (assert (= (count journal "(:witness :unit \"A1\" :kind repeatCap :stage \"review\" :n 3") 1) (str "one witness row for A1: " journal))
+        (assert (and (stringContains? esc "(:escalate :unit \"A1\"") (not (stringContains? (cd/lastTiers (stringLines esc) "A1") "strong"))) (str "the escalate row offers claude only: " esc))
+        (assert (and (= offered 0) (cd/held? a4)) (str "offerStrong! leaves the hold alone: " (stringFromInt64 offered)))
+        (assert (not (cd/held? b3)) "reasons that alternate are no run")
+        (assert (and (not (cd/held? c2)) (not (cd/held? c5)) (= (count journal "(:repeatReset :unit \"C1\" :stage \"review\"") 1)) (str "a pass clears the run: " c3.st " " c5.st " " c5.sig))
+        (assert (and (not (cd/held? d3)) (= (count journal "(:repeatSig :unit \"D1\"") 0)) "infrastructure errors never count")
+        (assert stubGone "the stand-in host dir of this run is removed")
+        true))
+
+fn ! wireCase name: String move: Bool -> String
+  (let [(dir (scratch name))
+        (_ (cleanup dir))
+        (repo (pf/repoIn dir))
+        (_ (fileWrite (str dir "/repo.path") (str repo "\n")))
+        (ctx (ctxIn dir))
+        (_ (st/put! dir (pf/unitIn "W1" "true")))
+        (s (stopSig "gateIntegrity" 1))
+        (a3 (fire ctx (fire ctx (fire ctx (unitOn "W1" "writing") s) s) s))
+        (_ (if move (bump! repo "two") true))
+        (_ (cd/retryBlocked! ctx (resultOr (st/readUnits! dir) (list))))
+        (now (cur ctx "W1"))
+        (j (readOr (str dir "/journal.asn")))
+        (_ (cleanup dir))]
+    (str now.st "/" (stringFromInt64 (count j "(:repeatSig :unit \"W1\"")) "/" (stringFromInt64 (count j "(:witness :unit \"W1\"")) "/" (stringFromInt64 (count j "(:holdReleased :unit \"W1\""))))
+
+; (:m :ref V7-REPEAT :do "the wiring, by behaviour on a fixture store: three write stops leave three repeatSig rows and one witness row and a hold; the blocked-unit pass keeps the hold on the same head and releases it on a new head with one holdReleased row; a model escalation park and the hold verbs go through the same rows")
+fn ! testWiring -> Bool
+  (let [(same (wireCase "d" false))
+        (moved (wireCase "e" true))
+        (dir (scratch "f"))
+        (_ (cleanup dir))
+        (_ (dirCreate dir))
+        (ctx (ctxIn dir))
+        (m3 (park! ctx "M1" "modelEscalated: cannot see the test"))
+        (m3b (park! ctx "M1" "modelEscalated: cannot see the test"))
+        (m3c (park! ctx "M1" "modelEscalated: cannot see the test"))
+        (j (readOr (str dir "/journal.asn")))
+        (_ (cleanup dir))]
+    (do (assert (= same "blocked/3/1/0") (str "the same head keeps the hold: " same))
+        (assert (= moved "ready/3/1/1") (str "a new head returns the unit: " moved))
+        (assert (and (cd/held? m3c) (= (count j "(:repeatSig :unit \"M1\" :stage \"write\"") 3) (= (count j "(:witness :unit \"M1\" :kind repeatCap") 1)) (str "the model escalation park feeds the same cap: " m3c.sig))
+        true))
+
+fn ! runTests -> Bool
+  (do (assert (testCap) "repeatCap holds the third equal signature and a head move releases it")
+      (assert (testOperator) "operator hold and release")
+      (assert (testWrite) "the write kind")
+      (assert (testReview) "the review kind")
+      (assert (testWiring) "the park and the blocked-unit pass drive the rows")
+      true)

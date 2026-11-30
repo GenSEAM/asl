@@ -1159,6 +1159,10 @@ fn ! researchAudit! st: srch/HubState facts: (List j/Json) byUrl: j/Json entries
 fn auditBatchChars -> Int64
   60000
 
+; (:m :ref RESEARCH-ANTHROPIC-ACCEPT :do "adopted 2026-11-29 from the WIP import 583eccd5c: the most facts one audit batch holds; the char cap bounds the auditor's input, this bounds its reply (one verdict per fact), so many short facts never ask for hundreds of verdicts in one answer")
+fn auditBatchFacts -> Int64
+  25
+
 fn ! auditFactChars! f: j/Json byUrl: j/Json -> (Result Int64 pt/PyErr)
   (match (researchAuditPrompt (list f) byUrl)
     ((err e) (err e))
@@ -1171,7 +1175,7 @@ fn ! auditBatchesLoop! rest: (List j/Json) byUrl: j/Json cur: (List j/Json) curL
       (match (auditFactChars! f byUrl)
         ((err e) (err e))
         ((ok n)
-          (if (and (not (listEmpty? cur)) (> (+ curLen n) (auditBatchChars)))
+          (if (and (not (listEmpty? cur)) (or (> (+ curLen n) (auditBatchChars)) (>= (listLength cur) (auditBatchFacts))))
             (auditBatchesLoop! rest byUrl (list) 0 (cons (listReverse cur) done))
             (auditBatchesLoop! (optionOr (listTail rest) (list)) byUrl (cons f cur) (+ curLen n) done))))))
 
@@ -1502,11 +1506,17 @@ fn modeAtom p: j/Json k: String d: String -> j/Json
   (j/jstr (lstripColon (asnText (propGet p k (j/jstr d)))))
 
 ; (:m :ref RESEARCH-ENGINE-FIX :do "an optional :auditWallSeconds N keeps N seconds of the wall back for the audit stage; absent, nothing is kept back (the package table sets it per depth, adopted 2026-11-28 at a quarter of :wallSeconds, so one audit call can still run after the extraction stages spent their share)")
-fn auditWallKey p: j/Json m: j/Json id: String -> (Result j/Json pt/PyErr)
-  (match (asnScalar (propGet p "auditWallSeconds" (j/jnull)))
+fn optionalIntKey p: j/Json m: j/Json id: String k: String -> (Result j/Json pt/PyErr)
+  (match (asnScalar (propGet p k (j/jnull)))
     ((j/jnull) (ok m))
-    ((j/jint v) (if (>= v 0) (ok (pt/jset m "auditWallSeconds" (j/jint v))) (err (valueErr (str "research mode " id " has a negative :auditWallSeconds")))))
-    (_ (err (valueErr (str "research mode " id " has a non-integer :auditWallSeconds")))))
+    ((j/jint v) (if (>= v 0) (ok (pt/jset m k (j/jint v))) (err (valueErr (str "research mode " id " has a negative :" k)))))
+    (_ (err (valueErr (str "research mode " id " has a non-integer :" k)))))
+
+; (:m :ref RESEARCH-ANTHROPIC-FINAL :do "an optional :stageTimeoutSec N caps one extraction or decompose call at N seconds, so a slow route with a 900 s model timeout cannot eat the wall in one call; absent or 0, the call may take what the stage has left")
+fn auditWallKey p: j/Json m: j/Json id: String -> (Result j/Json pt/PyErr)
+  (match (optionalIntKey p m id "auditWallSeconds")
+    ((err e) (err e))
+    ((ok m1) (optionalIntKey p m1 id "stageTimeoutSec")))
 
 fn auditReserveMs mode: j/Json -> Int64
   (match (pt/jget mode "auditWallSeconds")
@@ -1663,6 +1673,11 @@ fn wallLeftMs mode: j/Json startMs: Int64 clock: (fn [Int64] -> Int64) -> Int64
 fn stageLeftMs mode: j/Json reserve: Int64 startMs: Int64 clock: (fn [Int64] -> Int64) -> Int64
   (- (wallLeftMs mode startMs clock) (if (> reserve 0) (auditReserveMs mode) 0))
 
+fn stageCallLeftMs mode: j/Json reserve: Int64 startMs: Int64 clock: (fn [Int64] -> Int64) -> Int64
+  (let [(left (stageLeftMs mode reserve startMs clock))
+        (capMs (* 1000 (match (pt/jget mode "stageTimeoutSec") ((some (j/jint v)) v) (_ 0))))]
+    (if (and (> capMs 0) (> left capMs)) capMs left))
+
 ; (:m :ref RESEARCH-ENGINE-FIX :do "the wall a CLI model call may use: an audit prompt takes the whole wall left, any other prompt of a run with an audit pending leaves the audit's seconds back, the same cut an HTTP route gets from stageLeftMs")
 fn stageLeftFor mode: j/Json pending: Bool prompt: String startMs: Int64 clock: (fn [Int64] -> Int64) -> Int64
   (if (and pending (not (stringStartsWith? prompt "AUDIT.")))
@@ -1778,6 +1793,7 @@ fn ! unit! ps: PlanState mode: j/Json sub: j/Json queries: (List (Pair Bool Stri
       (else
         (let [(mstop (budgetStop ps mode true reserve startMs clock))
               (leftMs (fn [(u Int64)] -> Int64 (stageLeftMs mode reserve startMs clock)))
+              (callLeftMs (fn [(u Int64)] -> Int64 (stageCallLeftMs mode reserve startMs clock)))
               (n (min room (- (modeInt mode "maxFetches") ps.fetches)))]
           (cond
             ((not (stringEmpty? mstop)) (pair (ok (setStop sub "budget")) (noteStop ps mstop)))
@@ -1791,7 +1807,7 @@ fn ! unit! ps: PlanState mode: j/Json sub: j/Json queries: (List (Pair Bool Stri
                     (match (buildEvidence batch crawled (subList sub "evidence"))
                       ((err e) (pair (err e) ps))
                       ((ok evidence)
-                        (let [(xp (batchFacts! (psSeen (psFetched ps (listLength batch)) (map (fn [(b (Pair Bool j/Json))] -> j/Json (optionOr (pt/jget (pairSecond b) "url") (j/jnull))) batch)) mode (pt/jset sub "evidence" (j/jarr evidence)) (listDrop evidence sources) entries triage up dispatch leftMs))
+                        (let [(xp (batchFacts! (psSeen (psFetched ps (listLength batch)) (map (fn [(b (Pair Bool j/Json))] -> j/Json (optionOr (pt/jget (pairSecond b) "url") (j/jnull))) batch)) mode (pt/jset sub "evidence" (j/jarr evidence)) (listDrop evidence sources) entries triage up dispatch callLeftMs))
                               (ps1 (pairSecond xp))]
                           (match (pairFirst xp)
                             ((err e) (pair (err e) ps1))
@@ -1937,7 +1953,7 @@ fn ! decompose! ps: PlanState mode: j/Json topic: String entries: (List j/Json) 
       ((or (not (= (modeStr mode "decompose") "model")) (< cap 2) (not (stringEmpty? (budgetStop ps mode true reserve startMs clock))))
         (pair (ok (pair (pair "none" "") (subsOf (list topic) ""))) ps))
       (else
-        (let [(ap (attemptJson (chainUntil! entries ps.st (list) (decomposePrompt topic cap) up dispatch (fn [(text j/Json)] -> (Result j/Json String) (parseSubQuestions text cap)) (fn [(u Int64)] -> Int64 (stageLeftMs mode reserve startMs clock))) (list "alias" "model" "questions")))
+        (let [(ap (attemptJson (chainUntil! entries ps.st (list) (decomposePrompt topic cap) up dispatch (fn [(text j/Json)] -> (Result j/Json String) (parseSubQuestions text cap)) (fn [(u Int64)] -> Int64 (stageCallLeftMs mode reserve startMs clock))) (list "alias" "model" "questions")))
               (ps1 (psModelCall ps (pairSecond ap)))]
           (match (pairFirst ap)
             ((err e) (pair (err e) ps1))
@@ -2142,8 +2158,12 @@ fn researchLabelMatches entry: j/Json model: String -> Bool
   (or (stringContains? (pt/pyStr (optionOr (pt/jget entry "alias") (j/jstr ""))) model)
       (stringContains? (pt/pyStr (optionOr (pt/jget entry "dispatch") (j/jstr ""))) model))
 
+; (:m :ref RESEARCH-ANTHROPIC-FINAL :do "with no profile named, a (:use :for research) row picks the research profile, through the same X-ASL-Use selection an HTTP caller gets; a named profile always wins")
+fn researchUseHeaders table: cfg/GatewayTable profile: (Option String) -> (List (Pair String String))
+  (if (and (stringEmpty? (stringTrim (optionOr profile ""))) (mapHas? table.uses "research")) (list (pair "X-ASL-Use" "research")) (list))
+
 fn researchRoutesFor! table: cfg/GatewayTable profile: (Option String) intent: String model: String -> (Result (Pair String (List j/Json)) pt/PyErr)
-  (match (cfg/gatewayRouteEntries! table (list) profile intent)
+  (match (cfg/gatewayRouteEntries! table (researchUseHeaders table profile) profile intent)
     ((err message) (err (pt/pyErr "ValueError" message)))
     ((ok routes)
       (match (resolvedResearchEntries routes.table routes.entries)

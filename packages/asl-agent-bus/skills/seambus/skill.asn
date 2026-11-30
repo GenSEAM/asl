@@ -2,7 +2,23 @@
  :name "seambus"
  :version "1.0.0"
  :guide "SKILL.md"
- :use "use.md"
  :spec "asl/docs/agenticProtocol.md"
  :status :design
- :description "Design reference for the AgentSlang agent-to-agent session layer (SkyLoom in the specification, SeamBus being this skill's alias for it) and a map of the wire code that exists today. Use when designing or reviewing inter-agent frames, handoff and yield contracts or the error codes 1001-1010, or when changing the wire, transport, ndAsn, presence or mesh modules of asl/packages/asl-agent-bus. It sends nothing, and there is no bus daemon or CLI.")
+ :description "Pointer for the AgentSlang agent-to-agent session layer (SkyLoom in the specification, SeamBus being this skill's name for it): a design with no code behind it, and the wire code that exists today. It sends nothing, and there is no bus daemon or CLI."
+ :use [
+   (:use :text "The design is asl/docs/agenticProtocol.md and nothing implements it; where this skill and that document differ, the document wins."
+         :ref ["asl/docs/agenticProtocol.md"])
+   (:use :text "The nearest implemented neighbours are proposeTask, acceptTask and declineTask in presence.asl and delegateContract in mesh.asl; the implemented wire is the five-string-field CanonicalWireFrame declared in asl/grammar/wire.asn."
+         :ref ["asl/packages/asl-agent-bus/src/presence.asl#proposeTask" "asl/packages/asl-agent-bus/src/mesh.asl#delegateContract" "asl/grammar/wire.asn#CanonicalWireFrame"])
+ ]
+ :limit [
+   (:limit :text "No CLI, op, daemon, socket listener, mailbox, Wasm SDK or dialect negotiator exists: never tell a user a message was sent, queued or delivered through them."
+           :fails "ERR_UNKNOWN_COMMAND for asl bus, asl sb and asl loom; ERR_UNIMPLEMENTED for (:handoff)"
+           :ref ["asl/docs/agenticProtocol.md"])
+   (:limit :text "The specification's names LoomFrame, FrameType, encodeFrame and AsymmetricNegotiator occur nowhere in code."
+           :fails "ERR_UNKNOWN_SYMBOL when imported"
+           :ref ["asl/docs/agenticProtocol.md#LoomFrame"])
+ ]
+ :tools [
+   (:tool :name "seambus-wire-test" :command "./bin/asl test asl/packages/asl-agent-bus/tests/wireTest.asl" :purpose "Run the canonical wire frame suite")
+ ])

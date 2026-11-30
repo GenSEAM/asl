@@ -1,5 +1,5 @@
 (module asl-target-sh/guides
-  :x [GRow GTool Guide guideOf skillDirs! renderGuide renderGuideIndex indexLink firstSentence
+  :x [GRow GTool Guide cardProblems cardRestates? guideOf skillDirs! renderGuide renderGuideIndex indexLink firstSentence
       symbolDefined? guideProblems hasIsoDate? measuredCost?]
   :i [(asl-syntax/asl/asn :a asn)])
 
@@ -11,14 +11,14 @@
   (:f name String)
   (:f desc String)
   (:f guide String)
-  (:f use String)
+  (:f uses (List GRow))
   (:f rules (List String))
   (:f prefer (List GRow))
   (:f fast (List GRow))
   (:f limits (List GRow))
   (:f tools (List GTool)))
 
-; (:m :ref PKG-USAGE-GUIDES :do "one skill.asn is one ASN form (:skill :name :desc :guide [:use FILE] :rules [(:rule :type :text)] :prefer [(:prefer :do :over and the why key, :ref [PATH#SYMBOL])] :fast [(:fast :do :cost :ref [..])] :limit [(:limit :text :fails :ref [..])] :tools [(:tool :name :command :purpose)]); :description is read when :desc is absent")
+; (:m :ref PKG-USAGE-GUIDES :do "one skill.asn is one ASN form (:skill :name :desc :guide :use [(:use :text :ref [PATH#SYMBOL])] :rules [(:rule :type :text)] :prefer [(:prefer :do :over and the why key, :ref [PATH#SYMBOL])] :fast [(:fast :do :cost :ref [..])] :limit [(:limit :text :fails :ref [..])] :tools [(:tool :name :command :purpose)]); :description is read when :desc is absent")
 fn fieldOf fs: (List asn/AsnField) key: String -> (Option asn/AsnValue)
   (match (listFind (fn [(f asn/AsnField)] -> Bool (= f.key key)) fs)
     ((some f) (some f.val))
@@ -65,7 +65,7 @@ fn guideOf text: String -> (Result Guide String)
               :name (textOf fs ":name")
               :desc (if (stringEmpty? (textOf fs ":desc")) (textOf fs ":description") (textOf fs ":desc"))
               :guide (if (stringEmpty? (textOf fs ":guide")) "SKILL.md" (textOf fs ":guide"))
-              :use (textOf fs ":use")
+              :uses (map (fn [(r (List asn/AsnField))] -> GRow (rowOf r ":text" "" "")) (formsOf fs ":use"))
               :rules (map (fn [(r (List asn/AsnField))] -> String (str (textOf r ":type") ": " (textOf r ":text"))) (formsOf fs ":rules"))
               :prefer (map (fn [(r (List asn/AsnField))] -> GRow (rowOf r ":do" ":over" ":why")) (formsOf fs ":prefer"))
               :fast (map (fn [(r (List asn/AsnField))] -> GRow (rowOf r ":do" ":cost" "")) (formsOf fs ":fast"))
@@ -89,7 +89,7 @@ fn isFilePath? path: String -> Bool
     ((ok st) st.isFile)
     ((err _) false))
 
-; (:m :ref PKG-USAGE-GUIDES :do "every skill.asn under asl/packages/PKG/skills/NAME and asl/tools/fleet/skills/NAME, as a sorted list of workspace-relative directories; asl/skills/asl-toolbelt is generated from tools.asn and is not listed")
+; (:m :ref PKG-USAGE-GUIDES :do "every skill.asn under asl/packages/PKG/skills/NAME as a sorted list of workspace-relative directories; asl/skills/asl-toolbelt is generated from tools.asn and is not listed")
 fn skillDirsUnder! root: String base: String -> (List String)
   (fold (fn [(acc (List String)) (n String)] -> (List String)
           (let [(d (str base "/skills/" n))]
@@ -99,7 +99,7 @@ fn skillDirsUnder! root: String base: String -> (List String)
 fn skillDirs! root: String -> (List String)
   (let [(pkgs (map (fn [(n String)] -> String (str "asl/packages/" n)) (sortedNames (str root "/asl/packages"))))]
     (fold (fn [(acc (List String)) (b String)] -> (List String) (listAppend acc (skillDirsUnder! root b)))
-          (list) (listAppend pkgs (list "asl/tools/fleet"))))
+          (list) pkgs))
 
 fn yamlQuote s: String -> String
   (str "\"" (stringReplace (stringReplace s "\\" "\\\\") "\"" "\\\"") "\"")
@@ -122,11 +122,11 @@ fn limitLine r: GRow -> String
 fn toolLine t: GTool -> String
   (str "- " t.name ": `" t.command "` - " t.purpose)
 
-; (:m :ref PKG-USAGE-GUIDES :do "SKILL.md is a pure function of skill.asn and the optional :use file: frontmatter, # name, then the sections Use, Prefer, Fast, Limits and Tools, an empty section left out, so the same inputs give the same bytes")
-fn renderGuide g: Guide useText: String -> String
+; (:m :ref PKG-USAGE-GUIDES :do "SKILL.md is a pure function of skill.asn and its rows: frontmatter, # name, then the sections Use, Prefer, Fast, Limits and Tools, an empty section left out, so the same inputs give the same bytes")
+fn renderGuide g: Guide -> String
   (let [(head (list "---" (str "name: " g.name) (str "description: " (yamlQuote g.desc)) "---" "" (str "# " g.name) "" "## Use" "" g.desc))
         (rules (if (listEmpty? g.rules) (list) (cons "" (map (fn [(r String)] -> String (str "- " r)) g.rules))))
-        (use (if (stringEmpty? useText) (list) (list "" (stringTrim useText))))
+        (use (if (listEmpty? g.uses) (list) (cons "" (map (fn [(r GRow)] -> String (str "- " r.a (refTail r.refs))) g.uses))))
         (parts (listAppend (listAppend (listAppend head rules) use)
                  (listAppend (listAppend (section "Prefer" (map preferLine g.prefer)) (section "Fast" (map fastLine g.fast)))
                              (listAppend (section "Limits" (map limitLine g.limits)) (section "Tools" (map toolLine g.tools))))))]
@@ -256,8 +256,48 @@ fn toolProblems lookup: (fn [String] -> (Option String)) tools: (List GTool) -> 
                                  (commandPaths t.command)))))
         (list) tools)
 
+fn useProblems lookup: (fn [String] -> (Option String)) rows: (List GRow) -> (List String)
+  (fold (fn [(acc (List String)) (r GRow)] -> (List String)
+          (listAppend acc (listAppend
+                            (if (stringEmpty? r.a) (list "use: a row has no text") (list))
+                            (refProblems lookup (str "use " r.a) r.refs))))
+        (list) rows)
+
 fn guideProblems lookup: (fn [String] -> (Option String)) g: Guide -> (List String)
   (listAppend
-    (listAppend (if (stringEmpty? g.name) (list "skill has no name") (list)) (if (stringEmpty? g.desc) (list "skill has no desc") (list)))
+    (listAppend (if (stringEmpty? g.name) (list "skill has no name") (list)) (listAppend (if (stringEmpty? g.desc) (list "skill has no desc") (list)) (useProblems lookup g.uses)))
     (listAppend (listAppend (preferProblems lookup g.prefer) (fastProblems lookup g.fast))
                 (listAppend (limitProblems lookup g.limits) (toolProblems lookup g.tools))))
+
+fn punctChar? c: String -> Bool
+  (stringContains? ",.;:()[]`\"'*|-" c)
+
+fn stripPunct s: String -> String
+  (let [(n (stringLength s))]
+    (cond
+      ((= n 0) s)
+      ((punctChar? (optionOr (stringSlice s 0 1) "")) (stripPunct (optionOr (stringSlice s 1 n) "")))
+      ((punctChar? (optionOr (stringSlice s (- n 1) n) "")) (stripPunct (optionOr (stringSlice s 0 (- n 1)) "")))
+      (else s)))
+
+; (:m :ref PKG-USAGE-GUIDES :do "a sentence restates the code card when it holds a whole signature string of the card, or when fewer than four of its words are not exported names: a name list says nothing the card does not")
+fn cardRestates? text: String names: (List String) sigs: (List String) -> Bool
+  (or (listAny? (fn [(s String)] -> Bool (and (> (stringLength s) 12) (stringContains? text s))) sigs)
+      (< (listLength (filter (fn [(w String)] -> Bool (let [(b (stripPunct w))] (and (not (stringEmpty? b)) (not (listContains? names b)))))
+                             (stringSplit (stringReplace text "\n" " ") " ")))
+         4))
+
+fn cardRowProblem label: String text: String names: (List String) sigs: (List String) -> (List String)
+  (if (cardRestates? text names sigs)
+    (list (str label " " text ": restates a code card fact, say how to call it or what limits it"))
+    (list))
+
+; (:m :ref PKG-USAGE-GUIDES :do "problems of the rows whose text only restates what the knowledge card derives from code: use, prefer, fast and limit rows")
+fn cardProblems g: Guide names: (List String) sigs: (List String) -> (List String)
+  (fold (fn [(acc (List String)) (p (Pair String String))] -> (List String)
+          (listAppend acc (cardRowProblem (pairFirst p) (pairSecond p) names sigs)))
+        (list)
+        (listAppend (listAppend (map (fn [(r GRow)] -> (Pair String String) (pair "use" r.a)) g.uses)
+                                (map (fn [(r GRow)] -> (Pair String String) (pair "prefer" r.a)) g.prefer))
+                    (listAppend (map (fn [(r GRow)] -> (Pair String String) (pair "fast" r.a)) g.fast)
+                                (map (fn [(r GRow)] -> (Pair String String) (pair "limit" r.a)) g.limits))))

@@ -1,4 +1,4 @@
-(:fleet :v 1 :date "2026-10-09" :rule fleet :skill asex-fleet :src (FLEET-TOOLS FLEET-COMPARE-TOOL FLEET-REDBEFORE-TOOL FLEET-BRIEF-CHECKLIST)
+(:fleet :v 1 :date "2026-10-09" :rule fleet :entry tools/fleet/queue.asl :src (FLEET-TOOLS FLEET-COMPARE-TOOL FLEET-REDBEFORE-TOOL FLEET-BRIEF-CHECKLIST)
   :teleology (:objective (minimise criticalPathWall modelTokens fixRounds)
               :subjectTo "every claim is verified by a tool result: an exit code and an executed-assertion count, not prose"
               :valueOrder (principalAuthority invariants statedIntent falsifiableEvidence minimalCausalSurface signalOverNoise velocity)

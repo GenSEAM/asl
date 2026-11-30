@@ -1,5 +1,5 @@
 (module asl-tools/coord/reviewStage
-  :x [sigOf blockedSig builtinNames LaneRow RevOut tableFor writerAliasFor profileChain modelNames modelRows costRows usageCost laneTable laneRowsOf unknownOf paceAllowance lanesFor startupProblems usageSum tokenSum tokensFilled callModelFor! reviewUnit! allowanceMap risingLanes reviewTask CiteCtx citeCtx cites? citeCall]
+  :x [reviewRowOf sigOf blockedSig builtinNames LaneRow RevOut tableFor writerAliasFor profileChain modelNames modelRows costRows usageCost laneTable laneRowsOf unknownOf paceAllowance lanesFor startupProblems usageSum tokenSum tokensFilled callModelFor! reviewUnit! allowanceMap risingLanes reviewTask CiteCtx citeCtx cites? citeCall]
   :i [(asl-tools/coord/ladder :a l) (asl-tools/fleet/model :a fm) (aslGateway/subPace :a sp) (asl-parser/reader :a rd) (aslAgent/providers :a prov) (asl-json/json :a j)])
 
 ; (:m :ref COND3 :do "the conductor's real review stage over the COND2 ladder: lanes come from the lane table (alias, tier, quality, default allowance) with the allowance of subscription-backed aliases taken from subPace, the model call is the in-process gateway call Leon's provider uses, and the verdict goes back as a plain RevOut so the conductor owns the state machine")
@@ -105,12 +105,26 @@ fn laneRowsOf text: String -> (List LaneRow)
                     :allowance (optionOr (fm/intOf (fm/kvGet items ":allowance")) 0))))
        (laneTable text))
 
+; (:m :ref REVIEW-FAMILY-WIRE :do "the (:review :minFamilies N) row of the lane file, written either as a child row (:review :minFamilies N) or as :review (:minFamilies N) of the lane form, becomes the table row ladder.minFamiliesIn reads; it comes before :familyExtra so the lane file's own row wins over one inside the extra text; no row gives the empty string and the ladder default of two families")
+fn reviewRowOf lanesText: String -> String
+  (match (fm/parseForms lanesText)
+    ((err _) "")
+    ((ok forms)
+      (match (listHead forms)
+        ((none) "")
+        ((some form)
+          (match (listFind (fn [(r rd/SExpr)] -> Bool (not (stringEmpty? (fm/textOf (optionOr (fm/kvGet (fm/itemsOf r) ":minFamilies") (fm/makeEmpty)))))) (fm/itemsOf form))
+            ((some r) (str "(:review :minFamilies " (fm/textOf (optionOr (fm/kvGet (fm/itemsOf r) ":minFamilies") (fm/makeEmpty))) ")"))
+            ((none) ""))))))
+
 ; (:m :ref COND3 :do "the family table of the ladder plus the lane file's :familyExtra rows, so a new alias family needs a lane-file row, not an edit of ladder.asl")
 fn tableFor lanesText: String -> String
   (let [(base (l/familyTableAsn))
-        (extra (match (fm/parseForms lanesText)
+        (extra0 (match (fm/parseForms lanesText)
                  ((err _) "")
-                 ((ok forms) (match (listHead forms) ((none) "") ((some form) (fm/textOf (optionOr (fm/kvGet (fm/itemsOf form) ":familyExtra") (fm/makeEmpty))))))))]
+                 ((ok forms) (match (listHead forms) ((none) "") ((some form) (fm/textOf (optionOr (fm/kvGet (fm/itemsOf form) ":familyExtra") (fm/makeEmpty))))))))
+        (review (reviewRowOf lanesText))
+        (extra (stringTrim (str review " " extra0)))]
     (if (stringEmpty? extra) base
       (str (optionOr (stringSlice base 0 (- (stringLength base) 1)) base) " " extra ")")))
 

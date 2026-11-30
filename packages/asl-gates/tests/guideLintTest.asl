@@ -53,9 +53,17 @@ fn testRealTree -> Bool
             (assert (> (listLength checks) 8) "coverage, ledger and every skill are checked")
             true))))
 
+fn testCards -> Bool
+  (let [(card "(:card \"p\" :purpose \"x\")\n(:sym \"BlockContext\" :mod \"m\" :kind type :sig \"(schema BlockContext (:f sender Str))\" :pit (record))\n(:sym \"isValid\" :mod \"m\" :kind fn :sig \"isValid addr: Str -> Bool\")\n")]
+    (do (assert (= (gl/cardNames card) (list "BlockContext" "isValid")) "card symbol names")
+        (assert (= (gl/cardSigs card) (list "(schema BlockContext (:f sender Str))" "isValid addr: Str -> Bool")) "card signatures")
+        (assert (= (gl/cardNames "") (list)) "no card, no names")
+        true))
+
 fn runTests -> Bool
   (do (assert (testParsers) "testParsers")
       (assert (testCoverage) "testCoverage")
       (assert (testDebtLedger) "testDebtLedger")
       (assert (testRealTree) "testRealTree")
+      (assert (testCards) "testCards")
       true)

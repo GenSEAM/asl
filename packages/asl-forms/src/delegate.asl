@@ -379,7 +379,7 @@ fn researchCliArgvAt! cli: String model: j/Json effort: j/Json prompt: String pr
     (cond
       ((= cli "codex") (listAppend (list bin "exec" "-C" workspace "-" "--json" "--ephemeral" "--skip-git-repo-check" "-c" (str "model_instructions_file=" promptFile) "-c" "project_doc_max_bytes=0") (listAppend effortFlag modelFlag)))
       ((= cli "claude") (listAppend (list bin "-p" "--output-format" "json" "--no-session-persistence" "--system-prompt-file" promptFile "--tools" "" "--strict-mcp-config" "--disable-slash-commands" "--setting-sources" "") (listAppend modelFlag (if (listContains? (list "low" "medium" "high" "xhigh" "max") eff) (list "--effort" eff) (list)))))
-      ((= cli "agy") (list bin "--output-format" "json" "--model" name "--effort" (if (stringEmpty? eff) "low" eff) "--agent" "aslGateway" "--add-dir" promptDir "--add-dir" workspace "-p" "Answer the last turn of the conversation in your system prompt."))
+      ((= cli "agy") (listAppend (list bin "--output-format" "json" "--model" name) (listAppend (if (stringStartsWith? name "claude-") (list) (list "--effort" (if (stringEmpty? eff) "low" eff))) (list "--agent" "aslGateway" "--add-dir" promptDir "--add-dir" workspace "-p" "Answer the last turn of the conversation in your system prompt."))))
       (else (list))))
 
 fn codexTextFromLines lines: (List String) found: String -> String

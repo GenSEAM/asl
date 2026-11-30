@@ -135,11 +135,14 @@ fn ! testAuditBatching! -> Bool
         (st0 (srch/newHubState (mapEmpty) 0 0 (mapEmpty) (mapEmpty)))
         (rOk (rs/researchAudit! st0 facts byUrl (list (cliEntry "A" "m-aud")) noUp okDisp))
         (rFail (rs/researchAudit! st0 facts byUrl (list (cliEntry "A" "m-aud")) noUp failSecondDisp))
-        (prompts (map (fn [(c j/Json)] -> Int64 (stringLength (pt/pyStr (optionOr (pt/jget c "prompt") (j/jstr ""))))) (pairSecond rOk).cliCalls))]
+        (prompts (map (fn [(c j/Json)] -> Int64 (stringLength (pt/pyStr (optionOr (pt/jget c "prompt") (j/jstr ""))))) (pairSecond rOk).cliCalls))
+        (longClaim (pt/treeJoin (map (fn [(i Int64)] -> String "abcdefghij") (range 1 2001))))
+        (rHuge (rs/researchAudit! st0 (map (fn [(k Int64)] -> j/Json (pt/jset (factItem k) "claim" (j/jstr longClaim))) (range 1 11)) byUrl (list (cliEntry "A" "m-aud")) noUp okDisp))]
     (do
       (assert (> (listLength (pairSecond rOk).cliCalls) 1)
         "120 facts with 1500-char sources are audited in several batches instead of one prompt")
       (assert (listAll? (fn [(n Int64)] -> Bool (< n 61000)) prompts) "no audit prompt is longer than the 60000-char batch bound plus its header")
+      (assert (> (listLength (pairSecond rHuge).cliCalls) 1) "10 facts with 20000-char claims (the source text is cut at 1200), under the 25-fact cap, still split by the char cap")
       (assert (match (pairFirst rOk)
                 ((ok obj) (match (pt/jget obj "verdicts")
                             ((some (j/jobj kvs)) (= (listLength kvs) 120))

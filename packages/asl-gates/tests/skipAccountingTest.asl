@@ -166,11 +166,11 @@ fn ! testRecord! dir: String -> Bool
         (assert (stringContains? text ":suites 2 :skipped 1 ") (str "a fullGreen record with a skipped suite says :skipped 1: " text))
         true))
 
-; (:m :ref SKIP-ALLOWLIST-PIN :do "the tracked allowlist is exactly the two e2e suites and linuxLayoutGateTest (N2-LINUXLAYOUT-DOCKER, needs docker), growth means editing this test in plain view")
+; (:m :ref SKIP-ALLOWLIST-PIN :do "the tracked allowlist is exactly the two e2e suites, linuxLayoutGateTest (N2-LINUXLAYOUT-DOCKER, needs docker) and foreignCheckTest (needs tsc, INT-1127D), growth means editing this test in plain view")
 fn ! testPin! -> Bool
   (let [(text (resultOr (fileReadString ".asl/mem/skipAllowed.asn") "MISSING"))
         (paths (listSort (sr/skipAllowedPaths text)))]
-    (do (assert (= paths (list "asl/packages/asl-target-llvm/tests/linuxLayoutGateTest.asl" "asl/tools/coord/tests/e2eSmokeTest.asl" "tools/remote/tests/vpsE2eTest.asl")) (str "skipAllowed.asn lists exactly linuxLayoutGateTest, e2eSmokeTest and vpsE2eTest: " (stringJoin paths " ")))
+    (do (assert (= paths (list "asl/packages/asl-forms/tests/foreignCheckTest.asl" "asl/packages/asl-target-llvm/tests/linuxLayoutGateTest.asl" "asl/tools/coord/tests/e2eSmokeTest.asl" "tools/remote/tests/vpsE2eTest.asl")) (str "skipAllowed.asn lists exactly foreignCheckTest, linuxLayoutGateTest, e2eSmokeTest and vpsE2eTest: " (stringJoin paths " ")))
         true))
 
 fn ! runTests -> Bool

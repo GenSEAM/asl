@@ -1,7 +1,6 @@
 (module asl-cli/nativeBuildFailMemoIoTest :x [runTests] :i [(asl/packages/asl-cli/src/nativeBuild :a nb) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/system :a sys) (asl-tools/fleet/run :a run)])
 
 ; (:m :ref NATIVE-FAILMEMO-IO :do "a build environment failure (the tmp slot dir vanished or was reused: ERR_IO cannot write, ld cannot open output, clang no such file) was memoized under the asl1 key and replayed to every later build as ERR_NATIVE_STALE, 2026-11-28 node2. Each scenario runs stage! twice over a fake compiler that exits 1 with a given text: an environment text leaves no .failed marker and the second call reruns the compiler (its run counter reaches 2), a source diagnostic leaves the marker and the second call replays it with a (:replay ...) row naming key, time and the clear command. Slot claims are exercised directly: two claims of one pid give two dirs and dropSlots! removes them")
-
 fn ! sh! root: String argv: (List String) -> run/Done
   (run/runOneLimited (run/job argv root (run/childEnv (list))) (run/limits 30 8))
 

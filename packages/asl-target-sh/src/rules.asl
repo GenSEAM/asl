@@ -523,45 +523,43 @@ fn outputStep! ctx: Ctx rep: Report row: (List String) -> Report
         ((ok _) (say rep2 (str "  rendered " name)))
         ((err e) (fail rep2 (str "  DRIFT " name " (" f ": " e ")"))))))
 
-; (:m :ref PKG-USAGE-GUIDES :do "a guide is read from its skill.asn and its optional :use file; a missing :use file is an error, never an empty section")
-fn guideInput! root: String dir: String -> (Result (Pair gd/Guide String) String)
+; (:m :ref PKG-USAGE-GUIDES :do "a guide is read from its skill.asn alone; every SKILL.md is render output, there is no prose file beside it")
+fn guideInput! root: String dir: String -> (Result gd/Guide String)
   (match (dist/readText! (str root "/" dir "/skill.asn"))
     ((err e) (err (str dir ": " e)))
     ((ok text)
       (match (gd/guideOf text)
         ((err e) (err (str dir ": " e)))
-        ((ok g)
-          (if (stringEmpty? g.use)
-            (ok (pair g ""))
-            (match (dist/readText! (str root "/" dir "/" g.use))
-              ((err e) (err (str dir ": :use file " g.use " unreadable: " e)))
-              ((ok useText) (ok (pair g useText)))))))))
+        ((ok g) (ok g)))))
 
 fn guideFile! ctx: Ctx rep: Report name: String f: String body: String -> Report
-  (let [(leaks (privateLeaks body ctx.home))
-        (rep1 (if (listEmpty? leaks) rep (fail rep (leakLine name leaks))))]
+  (let [(leaks (privateLeaks body ctx.home))]
+    (outFile! ctx (if (listEmpty? leaks) rep (fail rep (leakLine name leaks))) name f body))
+
+; (:m :ref PKG-USAGE-GUIDES :do "write or compare one rendered file with no leak scan: a local, git-ignored workspace skill names this workspace by design and is never published")
+fn outFile! ctx: Ctx rep1: Report name: String f: String body: String -> Report
     (if (= ctx.mode "check")
       (if (= (dist/readText! f) (ok body)) (say rep1 (str "  ok   " name)) (fail rep1 (str "  DRIFT " name " (" f ")")))
       (match (writeAtomic! f body)
         ((ok _) (say rep1 (str "  rendered " name)))
-        ((err e) (fail rep1 (str "  DRIFT " name " (" f ": " e ")"))))))
+        ((err e) (fail rep1 (str "  DRIFT " name " (" f ": " e ")")))))
 
 ; (:m :ref PKG-USAGE-GUIDES :do "every skill.asn renders its SKILL.md and asl/grammar/packageGuides.md lists them, one line per guide; render writes, check compares, so drift fails --check-rules")
 fn guideSteps! ctx: Ctx rep: Report -> Report
   (let [(dirs (gd/skillDirs! ctx.root))
-        (loaded (map (fn [(d String)] -> (Pair String (Result (Pair gd/Guide String) String)) (pair d (guideInput! ctx.root d))) dirs))
-        (rep1 (fold (fn [(r Report) (row (Pair String (Result (Pair gd/Guide String) String)))] -> Report
+        (loaded (map (fn [(d String)] -> (Pair String (Result gd/Guide String)) (pair d (guideInput! ctx.root d))) dirs))
+        (rep1 (fold (fn [(r Report) (row (Pair String (Result gd/Guide String)))] -> Report
                       (match (pairSecond row)
                         ((err e) (fail r (str "  DRIFT guide " e)))
-                        ((ok gu) (let [(g (pairFirst gu))]
-                                   (guideFile! ctx r (str "guide " g.name) (str ctx.root "/" (pairFirst row) "/" g.guide) (gd/renderGuide g (pairSecond gu)))))))
+                        ((ok g) (guideFile! ctx r (str "guide " g.name) (str ctx.root "/" (pairFirst row) "/" g.guide) (gd/renderGuide g)))))
                     rep loaded))
-        (rows (fold (fn [(acc (List (Pair String gd/Guide))) (row (Pair String (Result (Pair gd/Guide String) String)))] -> (List (Pair String gd/Guide))
+        (rows (fold (fn [(acc (List (Pair String gd/Guide))) (row (Pair String (Result gd/Guide String)))] -> (List (Pair String gd/Guide))
                       (match (pairSecond row)
-                        ((ok gu) (listAppend acc (list (pair (pairFirst row) (pairFirst gu)))))
+                        ((ok g) (listAppend acc (list (pair (pairFirst row) g))))
                         ((err _) acc)))
                     (list) loaded))]
     (if (listEmpty? dirs) rep (guideFile! ctx rep1 "package-guides-index" (str ctx.root "/asl/grammar/packageGuides.md") (gd/renderGuideIndex rows))))
+
 
 fn installerCopies ctx: Ctx -> (List String)
   (let [(r ctx.root)]

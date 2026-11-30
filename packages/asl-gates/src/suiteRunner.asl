@@ -1038,7 +1038,7 @@ fn heavySuite? suite: String -> Bool
 fn staticLimitS suite: String -> (Option Int64)
   (match (slowSuiteTimeoutS suite)
     ((some s) (some s))
-    ((none) (none)))
+    ((none) (if (heavySuite? suite) (some 1800) (none))))
 
 fn suiteLimitS suite: String baseS: Int64 rows: (Map String st/SuiteTime) -> Int64
   (match (staticLimitS suite)

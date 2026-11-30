@@ -1,5 +1,5 @@
 (module asl-gates/guideLint
-  :x [cmdGuides! guideChecks! depsOf pkgNameOf debtNames requiredWithoutGuide debtProblems PkgInfo]
+  :x [cmdGuides! cardNames cardSigs guideChecks! depsOf pkgNameOf debtNames requiredWithoutGuide debtProblems PkgInfo]
   :i [(asl-gates/auditGates :a ag) (asl-target-sh/guides :a gd)])
 
 (schema PkgInfo (:f dir String) (:f name String) (:f public Bool) (:f deps (List String)))
@@ -80,6 +80,22 @@ fn debtProblems infos: (List PkgInfo) skillDirs: (List String) debt: (List Strin
 fn lookupIn root: String path: String -> (Option String)
   (ag/readText! (str root "/" path))
 
+; (:m :ref PKG-USAGE-GUIDES :do "the knowledge card of the package a skill sits in, empty for a skill outside asl/packages or a package without a card")
+fn cardOf root: String dir: String -> String
+  (let [(parts (stringSplit dir "/"))]
+    (if (and (= (optionOr (listGet parts 1) "") "packages") (= (optionOr (listGet parts 0) "") "asl"))
+      (optionOr (ag/readText! (str root "/asl/packages/asl-know/cards/" (optionOr (listGet parts 2) "") ".asn")) "")
+      ""))
+
+fn symLines card: String -> (List String)
+  (filter (fn [(l String)] -> Bool (stringStartsWith? l "(:sym ")) (stringSplit card "\n"))
+
+fn cardNames card: String -> (List String)
+  (map (fn [(l String)] -> String (firstQuotedAfter l "(:sym \"")) (symLines card))
+
+fn cardSigs card: String -> (List String)
+  (filter (fn [(s String)] -> Bool (not (stringEmpty? s))) (map (fn [(l String)] -> String (firstQuotedAfter l ":sig \"")) (symLines card)))
+
 fn guideCheck! root: String dir: String -> ag/Check
   (let [(id (str "guide:" dir))]
     (match (ag/readText! (str root "/" dir "/skill.asn"))
@@ -88,7 +104,9 @@ fn guideCheck! root: String dir: String -> ag/Check
         (match (gd/guideOf text)
           ((err e) (ag/failCheck id "ERR_GUIDE_PARSE" e (none) (none)))
           ((ok g)
-            (let [(problems (gd/guideProblems (fn [(p String)] -> (Option String) (lookupIn root p)) g))]
+            (let [(card (cardOf root dir))
+                  (problems (listAppend (gd/guideProblems (fn [(p String)] -> (Option String) (lookupIn root p)) g)
+                                        (gd/cardProblems g (cardNames card) (cardSigs card))))]
               (if (listEmpty? problems)
                 (ag/passCheck id (some (+ (listLength g.prefer) (+ (listLength g.fast) (listLength g.limits)))) (none))
                 (ag/failCheck id "ERR_GUIDE_CLAIM" (stringJoin problems "; ") (none) (none)))))))))

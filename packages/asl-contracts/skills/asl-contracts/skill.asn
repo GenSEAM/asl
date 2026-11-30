@@ -1,15 +1,20 @@
 (:skill
-  :name "asl-contracts"
-  :guide "SKILL.md"
- :use "use.md"
-  :desc "Map of asl/packages/asl-contracts, an experimental pure AgentSlang package of contract records and validation functions (a smart-contract state-transition sketch, pipeline stage contracts, and tool descriptors with scopes and secret masking). Use when reading, changing or testing those modules. It has no SMT or Z3 proofs, no Wasm Stylus or CosmWasm ABI and no chain connection; those are named in its manifest description only."
-  :rules [
-    (:rule :type "mandatory" :text "Transitions are pure functions returning a TransitionResult record (success, events, errorMsg) built by transitionSuccess or transitionRevert in src/spec.asl.")
-    (:rule :type "mandatory" :text "Amounts are I64; validateNonNegativeBalance rejects a negative amount. Nothing proves balance conservation.")
-    (:rule :type "mandatory" :text "SMT-LIB2 proofs and a Wasm Stylus ABI are plans named in manifest.asn; no code in the package implements them.")
-  ]
-  :tools [
-    (:tool :name "asl-contracts-spec-test" :command "asl/host/out/asl-host test asl/packages/asl-contracts/tests/specTest.asl" :purpose "Run the state-transition sketch suite from the workspace root")
-    (:tool :name "asl-contracts-stage-test" :command "asl/host/out/asl-host test asl/packages/asl-contracts/tests/stageTest.asl" :purpose "Run the pipeline stage contract suite from the workspace root")
-    (:tool :name "asl-contracts-toolplane-test" :command "asl/host/out/asl-host test asl/packages/asl-contracts/tests/toolPlaneTest.asl" :purpose "Run the tool descriptor suite from the workspace root")
-  ])
+ :name "asl-contracts"
+ :guide "SKILL.md"
+ :desc "Usage notes for asl/packages/asl-contracts, an experimental pure AgentSlang package of contract records and validation functions (a state-transition sketch, pipeline stage contracts, and tool descriptors with scopes and secret masking). It has no SMT or Z3 proofs, no Wasm Stylus or CosmWasm ABI and no chain connection."
+ :use [
+   (:use :text "Transitions are pure functions returning a TransitionResult built by transitionSuccess or transitionRevert."
+         :ref ["asl/packages/asl-contracts/src/spec.asl#transitionSuccess" "asl/packages/asl-contracts/src/spec.asl#transitionRevert"])
+   (:use :text "Amounts are I64 and validateNonNegativeBalance only rejects a negative amount; nothing proves balance conservation."
+         :ref ["asl/packages/asl-contracts/src/spec.asl#validateNonNegativeBalance"])
+ ]
+ :limit [
+   (:limit :text "SMT-LIB2 proofs and a Wasm Stylus or CosmWasm ABI are plans named in manifest.asn; no code in the package implements them."
+           :fails "no error: nothing is emitted or proved"
+           :ref ["asl/packages/asl-contracts/manifest.asn"])
+ ]
+ :tools [
+   (:tool :name "asl-contracts-spec-test" :command "./bin/asl test asl/packages/asl-contracts/tests/specTest.asl" :purpose "Run the state-transition sketch suite from the workspace root")
+   (:tool :name "asl-contracts-stage-test" :command "./bin/asl test asl/packages/asl-contracts/tests/stageTest.asl" :purpose "Run the pipeline stage contract suite")
+   (:tool :name "asl-contracts-toolplane-test" :command "./bin/asl test asl/packages/asl-contracts/tests/toolPlaneTest.asl" :purpose "Run the tool descriptor suite")
+ ])

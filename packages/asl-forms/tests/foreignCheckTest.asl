@@ -152,13 +152,19 @@ fn testCssCheck -> Bool
       (assert (= i2.status "error") "css invalid2 is error")
       true))
 
+; (:m :ref FOREIGNCHECK-TSC-SKIP :do "each run writes its probe under its own pid: base and head sides of a compare run this suite at once, and a shared /tmp name let one side read or delete the other's file")
+fn ! probePath ext: String -> String
+  (str (optionOr (envGet "TMPDIR") "/tmp") "/_fcheck_" (procSelf) "." ext)
+
 fn tscJsxValid! code: String -> Bool
-  (let [(cmd (str "cat << 'EOF' > /tmp/_fcheck_jsx.jsx\n" code "\nEOF\ntsc --noEmit --jsx preserve --allowJs /tmp/_fcheck_jsx.jsx >/dev/null 2>&1\nRC=$?\nrm -f /tmp/_fcheck_jsx.jsx\nexit $RC"))
+  (let [(p (probePath "jsx"))
+        (cmd (str "cat << 'EOF' > '" p "'\n" code "\nEOF\ntsc --noEmit --jsx preserve --allowJs '" p "' >/dev/null 2>&1\nRC=$?\nrm -f '" p "'\nexit $RC"))
         (res (processRun cmd))]
     (= res.exitCode 0))
 
 fn tscTsxValid! code: String -> Bool
-  (let [(cmd (str "cat << 'EOF' > /tmp/_fcheck_tsx.tsx\n" code "\nEOF\ntsc --noEmit --jsx preserve /tmp/_fcheck_tsx.tsx >/dev/null 2>&1\nRC=$?\nrm -f /tmp/_fcheck_tsx.tsx\nexit $RC"))
+  (let [(p (probePath "tsx"))
+        (cmd (str "cat << 'EOF' > '" p "'\n" code "\nEOF\ntsc --noEmit --jsx preserve '" p "' >/dev/null 2>&1\nRC=$?\nrm -f '" p "'\nexit $RC"))
         (res (processRun cmd))]
     (= res.exitCode 0))
 

@@ -2,5 +2,23 @@
  :name "agent-bus"
  :version "1.0.0"
  :guide "SKILL.md"
- :use "use.md"
- :description "Map of asl/packages/asl-agent-bus, the pure AgentSlang library of agent-bus values (message envelopes, SSE event text, priority queues, routing tables, swarm presence, task contracts, canonical wire frames and newline-delimited ASN). Use when reading, changing or testing those modules. The package performs no I/O, so it cannot by itself send a message between running agents, and there is no bus daemon or CLI.")
+ :description "Usage notes for asl/packages/asl-agent-bus, the pure AgentSlang library of agent-bus values (message envelopes, SSE event text, priority queues, routing tables, swarm presence, task contracts, canonical wire frames and newline-delimited ASN). The package performs no I/O, so it cannot by itself send a message between running agents, and there is no bus daemon or CLI."
+ :use [
+   (:use :text "Every module is pure: its functions build, validate, encode and filter values, and none opens a socket, starts a server or touches shared memory. dispatchBusEvent only returns a receipt record, and the transport names (Unix socket, SSE, stdio, HTTP) name text encodings, not live connections."
+         :ref ["asl/packages/asl-agent-bus/src/bus.asl#dispatchBusEvent" "asl/packages/asl-agent-bus/src/wire.asl#validateWireFrame"])
+ ]
+ :limit [
+   (:limit :text "There is no asl bus or asl sb command and no bus op in (:tools); asl mesh is a different tool."
+           :fails "ERR_UNKNOWN_COMMAND"
+           :ref ["asl/tools/mesh/cmd.asl" "asl/packages/asl-agent-bus/manifest.asn"])
+   (:limit :text "The session-layer protocol (dialects, handoff frames, error codes 1001 to 1010) is a design with no code behind it."
+           :fails "no error: the names exist only in the specification"
+           :ref ["asl/docs/agenticProtocol.md"])
+   (:limit :text "asnlRingTest.asl shells out to ./bin/asl check, so it fails on a checkout that has no bin/asl (seen 2026-10-14)."
+           :fails "ERR_ASSERT"
+           :ref ["asl/packages/asl-agent-bus/tests/asnlRingTest.asl"])
+ ]
+ :tools [
+   (:tool :name "agent-bus-test" :command "./bin/asl test asl/packages/asl-agent-bus/tests/busTest.asl" :purpose "Run the bus value suite from the workspace root")
+   (:tool :name "agent-bus-wire-test" :command "./bin/asl test asl/packages/asl-agent-bus/tests/wireTest.asl" :purpose "Run the canonical wire frame suite")
+ ])
