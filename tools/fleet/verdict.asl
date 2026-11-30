@@ -299,11 +299,11 @@ fn ! probeToolchain! -> Toolchain
 fn toolchainHeader t: Toolchain -> String
   (str t.triple "\t" t.libc "\t" t.clang "\t" t.digest)
 
-; (:m :ref FK-CACHEKEY :do "a verdict is only valid for the toolchain that produced it: target triple, libc, clang version and a digest of the clang binary are folded into the key, so a verdict computed on another triple or compiler can never hit a local key")
+; (:m :ref VERDICT-ONE-MODEL :do "a verdict is only valid for the toolchain that produced it: target triple, libc, clang version and a digest of the clang binary are folded into the key, so a verdict computed on another triple or compiler can never hit a local key")
 fn keyWithToolchain closureHash: String cliHash: String t: Toolchain -> String
   (bytesSha256 (stringToBytes (str closureHash "\n" cliHash "\n" t.triple "\n" t.libc "\n" t.clang "\n" t.digest)))
 
-; (:m :ref FK-CACHEKEY-PROBE-COST :do "cacheKey runs once per suite and the probe spawns a shell and clang, so the probed Toolchain is memoized one file per clang path under a cache dir, stamped with that clang's size and mtimeNs read by fileStat (no spawn); a changed stamp reprobes and overwrites the same file, so the dir holds one file per clang path and nothing is keyed by pid; the probe is a closure so a test can count calls")
+; (:m :ref VERDICT-ONE-MODEL :do "cacheKey runs once per suite and the probe spawns a shell and clang, so the probed Toolchain is memoized one file per clang path under a cache dir, stamped with that clang's size and mtimeNs read by fileStat (no spawn); a changed stamp reprobes and overwrites the same file, so the dir holds one file per clang path and nothing is keyed by pid; the probe is a closure so a test can count calls")
 fn ! clangPath! -> String
   (optionOr (listHead (filter (fn [(p String)] -> Bool (fileExists? p))
                               (map (fn [(d String)] -> String (str d "/clang"))
@@ -318,7 +318,7 @@ fn ! clangStamp! path: String -> String
 fn ! toolchainMemoDir -> String
   (str (cacheDir) "/toolchain")
 
-; (:m :ref FLEETCACHE-REPROBE :do "file mtimes move in kernel ticks (node2 kernel 6.8: about 4 ms, two writes in one tick share mtimeNs), so size and mtime cannot see a same-size rewrite in the tick the memo was written; as git does for a racily clean index entry, a memo whose clang mtime is not older than the memo file itself also stores the clang content digest and is trusted only while that digest matches; a matching read rewrites the memo, which drops the digest once the tick has passed")
+; (:m :ref VERDICT-ONE-MODEL :do "file mtimes move in kernel ticks (node2 kernel 6.8: about 4 ms, two writes in one tick share mtimeNs), so size and mtime cannot see a same-size rewrite in the tick the memo was written; as git does for a racily clean index entry, a memo whose clang mtime is not older than the memo file itself also stores the clang content digest and is trusted only while that digest matches; a matching read rewrites the memo, which drops the digest once the tick has passed")
 fn ! racy? clang: String file: String -> Bool
   (match (fileStat clang)
     ((err _) false)
@@ -379,7 +379,7 @@ fn ! writeVerdictIn dir: String key: String v: Verdict -> Bool
     ((err _) false)
     ((ok _) (match (fileWrite (str dir "/" key) (serialize v)) ((ok _) true) ((err _) false))))
 
-; (:m :ref FK-CACHEKEY :do "verdicts travel between nodes as files named by key under an export dir, first line the producing toolchain header; the importing node copies only files whose header equals its own toolchain, so a foreign-triple verdict is never placed where readVerdict looks")
+; (:m :ref VERDICT-ONE-MODEL :do "verdicts travel between nodes as files named by key under an export dir, first line the producing toolchain header; the importing node copies only files whose header equals its own toolchain, so a foreign-triple verdict is never placed where readVerdict looks")
 fn ! exportVerdict! exportDir: String key: String t: Toolchain v: Verdict -> Bool
   (match (dirCreate exportDir)
     ((err _) false)
@@ -477,18 +477,18 @@ fn reusable? v: Verdict -> Bool
 fn ! flakyListed? dir: String path: String -> Bool
   (listAny? (fn [(l String)] -> Bool (stringEndsWith? (stringTrim l) (str " " path))) (stringLines (resultOr (fileReadString (str dir "/flakyCounts")) "")))
 
-; (:m :ref TEST-VERDICT-REUSE :do "asl test of an unchanged suite reuses a pass: a hit is a verdict under the key that is green by the train's rule (exit 0, executed above 0), has no error line and whose path is not in the dir's flakyCounts; a hit touches the entry for the LRU; anything else runs, and only a green run is written, so a fail is never stored as a pass and never replaces one")
+; (:m :ref VERDICT-ONE-MODEL :do "asl test of an unchanged suite reuses a pass: a hit is a verdict under the key that is green by the train's rule (exit 0, executed above 0), has no error line and whose path is not in the dir's flakyCounts; a hit touches the entry for the LRU; anything else runs, and only a green run is written, so a fail is never stored as a pass and never replaces one")
 fn ! reuseVerdictIn! dir: String key: String path: String -> (Option Verdict)
   (if (flakyListed? dir path) (none)
     (match (readVerdictIn dir key)
       ((none) (none))
       ((some v) (if (reusable? v) (do (touchVerdictIn! dir key) (some v)) (none)))))
 
-; (:m :ref TEST-VERDICT-REUSE :do "key of a suite run: sourceDigest names what the suite binary was built from and read at run time, the salt is the full CLI identity when the suite can start a process and empty otherwise, the toolchain half is cacheKey's")
+; (:m :ref VERDICT-ONE-MODEL :do "key of a suite run: sourceDigest names what the suite binary was built from and read at run time, the salt is the full CLI identity when the suite can start a process and empty otherwise, the toolchain half is cacheKey's")
 fn ! testKey sourceDigest: String salt: String -> String
   (cacheKey (bytesSha256 (stringToBytes (str "test\n" sourceDigest))) salt)
 
-; (:m :ref TEST-VERDICT-REUSE :do "a cached pass prints the line a run prints, assertions and refutations apart, so the verdict header carries the refutation count as a third tab field; deserialize reads the first two fields and ignores the rest, so every other reader of the dir is unaffected")
+; (:m :ref VERDICT-ONE-MODEL :do "a cached pass prints the line a run prints, assertions and refutations apart, so the verdict header carries the refutation count as a third tab field; deserialize reads the first two fields and ignores the rest, so every other reader of the dir is unaffected")
 fn ! writeRefutesIn! dir: String key: String executed: Int64 refutes: Int64 -> Bool
   (match (dirCreate dir)
     ((err _) false)
@@ -498,7 +498,7 @@ fn ! refutesIn dir: String key: String -> Int64
   (let [(head (optionOr (listHead (stringLines (resultOr (fileReadString (str dir "/" key)) ""))) ""))]
     (optionOr (stringToInt64 (optionOr (listGet (stringSplit head "\t") 2) "0")) 0))
 
-; (:m :ref TEST-VERDICT-REUSE :do "a suite that scans the tree or starts a process reads inputs no closure digest names (testScratchHomeLintTest lists git ls-files, so an edit of any unrelated tracked file can turn it red); such a suite is never reused: its compiled files, or an unreadable .asl among them, carry a spawn or a scan atom")
+; (:m :ref VERDICT-ONE-MODEL :do "a suite that scans the tree or starts a process reads inputs no closure digest names (testScratchHomeLintTest lists git ls-files, so an edit of any unrelated tracked file can turn it red); such a suite is never reused: its compiled files, or an unreadable .asl among them, carry a spawn or a scan atom")
 fn scanAtoms -> (List String)
   (list "ls-files" "gitRun" "fileList" "dirList" "shellOut" "runShell" "walkDir" "findFiles")
 
@@ -508,7 +508,7 @@ fn scansText? text: String -> Bool
 fn ! reusableFiles? files: (List String) -> Bool
   (not (listAny? (fn [(p String)] -> Bool (match (fileReadString p) ((ok t) (scansText? t)) ((err _) true))) files))
 
-; (:m :ref TEST-VERDICT-REUSE :do "a run that is not a pass removes the stored verdict for its key, so a stale green never outlives a fresh red")
+; (:m :ref VERDICT-ONE-MODEL :do "a run that is not a pass removes the stored verdict for its key, so a stale green never outlives a fresh red")
 fn ! evictVerdictIn! dir: String key: String -> Bool
   (if (stringEmpty? key) false (ok? (pathRemove (str dir "/" key))))
 
