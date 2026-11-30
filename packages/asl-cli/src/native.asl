@@ -1403,8 +1403,12 @@ fn humanStripped args: (List String) -> (List String)
     (humanStripped (rest args))
     args)
 
+; (:m :ref FOREIGN-GROWTH-MAIN :do "a leading --fresh is the launcher's force flag: bin/asl passes it to aslNativeBuild refresh, which never pins such an argv, and on to this CLI, which drops it before gating")
+fn freshStripped args: (List String) -> (List String)
+  (if (= (first args) "--fresh") (rest args) args)
+
 fn ! main argv: (List String) -> (Result Int64 String)
-  (let [(args (humanStripped argv))]
+  (let [(args (humanStripped (freshStripped argv)))]
     (mainRun! args))
 
 fn ! mainRun! args: (List String) -> (Result Int64 String)

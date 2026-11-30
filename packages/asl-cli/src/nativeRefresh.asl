@@ -143,14 +143,14 @@ fn pinKey dir: String -> String
         (bare (if (stringStartsWith? name "cli-") (optionOr (stringSlice name 4 (stringLength name)) "") name))]
     (optionOr (stringSlice bare 0 12) bare))
 
-; (:m :ref FORMS-PINNED-CLI :do "a forms-only argv whose head is stale because the toolchain moved is served by that last known-good CLI: one detached rebuild is started (single flight by the build lock, not again while a failed mark is newer than every dep of the head), one stderr row says why, and the exit code 97 tells bin/asl to run the head; a content hit still wins, and every other verb takes refreshLocked! and waits or fails as before")
+; (:m :ref FORMS-PINNED-CLI :do "a forms-only argv whose head is stale because the toolchain moved is served by that last known-good CLI: one detached rebuild is started (single flight by the build lock, not again while a failed mark is newer than every dep of the head), one stderr row says why, and exit 0 leaves the head on that CLI so bin/asl runs it (FOREIGN-GROWTH-MAIN: no launcher exit code to decode); a content hit still wins, and every other verb takes refreshLocked! and waits or fails as before")
 fn ! pinFallback! root: String cache: String cmd: (List String) -> Int64
   (let [(dir (headDir cache root))
         (mark (failMark cache root))
         (deps (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (stringLines (resultOr (fileReadString (str dir "/deps")) ""))))
         (failed (and (fileExists? mark) (not (depSuspect? root (mtime mark) deps 0))))
         (_ (if failed "" (nc/startBuild! (sys/Context :root root :scriptDir "" :argv0 "" :hostBin "") cache 2 "")))]
-    (do (eprintln (str "(:cli :pinned " (pinKey dir) " :why \"sources mid-edit: " (if failed "rebuild failed" "building") "\" :fresh false)")) 97))
+    (do (eprintln (str "(:cli :pinned " (pinKey dir) " :why \"sources mid-edit: " (if failed "rebuild failed" "building") "\" :fresh false)")) 0))
 
 fn ! refreshKeyed! root: String cache: String cmd: (List String) lookup: (fn [String String] -> (Pair String String)) build: (fn [String String] -> Int64) -> Int64
   (if (and (not (nc/kept? root (headDir cache root) (nc/headPath cache root) cmd))
