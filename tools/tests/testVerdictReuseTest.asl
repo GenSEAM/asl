@@ -12,7 +12,8 @@ fn ! sh cmd: String -> Bool
 fn ! gitRepo root: String -> Bool
   (and (sh (str "/bin/rm -rf " root " && mkdir -p " root "/t"))
        (and (ok? (fileWrite (str root "/t/aTest.asl") "fn x -> Int64 1\n"))
-            (sh (str "cd " root " && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -q -m x"))))
+            (and (ok? (fileWrite (str root ".stream") (stringJoin (list "commit refs/heads/main\ncommitter t <t@t> 0 +0000\ndata 1\nx\nM 100644 inline t/aTest.asl\ndata 16\nfn x -> Int64 1\n\ndone\n") "")))
+                 (sh (str "cd " root " && git init -q -b main && git fast-import --quiet --done < " root ".stream && git read-tree HEAD")))))
 
 fn text r: (Option (Pair Int64 String)) -> String
   (match r ((some p) (str (stringFromInt64 (pairFirst p)) "|" (pairSecond p))) ((none) "none"))
