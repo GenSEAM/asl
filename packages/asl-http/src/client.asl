@@ -1,5 +1,5 @@
 (module asl-http/client
-  :x [httpRequest! httpRequestAllowFile! httpWritePrivate! httpHeaderFileText httpRequestArgv httpReplyFromCurl httpRedact httpCurlError]
+  :x [httpRequest! httpRequestBodyFile! httpRequestAllowFile! httpWritePrivate! httpHeaderFileText httpRequestArgv httpReplyFromCurl httpRedact httpCurlError]
   :i [(asl-proc/process :a proc) (asl-http/http11 :a h) (asl-http/httpResponse :a hr) (asl-http/download :a d)])
 
 ; (:m :ref HTTP-CLIENT-INTERIM :do "interim HTTP client over curl until native TCP and TLS land (NET-DNS-TCP, NET-TLS) or libcurl is bound (EXTERN-02); retire this module then. Not for wasm targets. Every failure is an err text starting ERR_HTTP_; no secret from a header value or a URL userinfo is ever put in an err")
@@ -122,12 +122,13 @@ fn finishCurl! method: String url: String headers: (List (Pair String String)) a
 fn noBody? method: String -> Bool
   (or (= method "GET") (= method "HEAD"))
 
-fn requestCore! allowFile: Bool method: String url: String headers: (List (Pair String String)) body: (Option String) connectMs: Int64 totalMs: Int64 -> (Result h/HttpResponse String)
+fn requestCore! allowFile: Bool method: String url: String headers: (List (Pair String String)) body: (Option String) bodyFile: (Option String) connectMs: Int64 totalMs: Int64 -> (Result h/HttpResponse String)
   (cond
     ((not (methodOk? method)) (err "ERR_HTTP_ARGUMENT: method must be uppercase letters"))
     ((or (stringEmpty? url) (badChars? url)) (err "ERR_HTTP_ARGUMENT: url is empty or holds a control character"))
     ((and (fileUrl? url) (not allowFile)) (err "ERR_HTTP_ARGUMENT: file:// is not allowed here"))
     ((not (listAll? headerOk? headers)) (err "ERR_HTTP_ARGUMENT: header name or value is malformed"))
+    ((and (match bodyFile ((some _) true) ((none) false)) (match body ((some _) true) ((none) false))) (err "ERR_HTTP_ARGUMENT: a body and a body file are exclusive"))
     ((and (noBody? method) (match body ((some _) true) ((none) false))) (err "ERR_HTTP_ARGUMENT: GET and HEAD take no body"))
     ((or (<= connectMs 0) (<= totalMs 0)) (err "ERR_TIMEOUT_RANGE"))
     (else
@@ -138,7 +139,7 @@ fn requestCore! allowFile: Bool method: String url: String headers: (List (Pair 
             (opath (str stem ".resb"))]
         (let [(r (match (if (listEmpty? headers) (ok hpath) (httpWritePrivate! hpath (httpHeaderFileText headers)))
                    ((err e) (err (str "ERR_HTTP_HEADER_FILE: " e)))
-                   ((ok _) (match (match body ((some text) (match (httpWritePrivate! bpath text) ((ok p) (ok (some p))) ((err e) (err e)))) ((none) (ok (none))))
+                   ((ok _) (match (match bodyFile ((some f) (ok (some f))) ((none) (match body ((some text) (match (httpWritePrivate! bpath text) ((ok p) (ok (some p))) ((err e) (err e)))) ((none) (ok (none))))))
                      ((err e) (err (str "ERR_HTTP_BODY_FILE: " e)))
                      ((ok bp) (match (httpWritePrivate! dpath "")
                        ((err e) (err (str "ERR_HTTP_HEADERS: " e)))
@@ -149,8 +150,12 @@ fn requestCore! allowFile: Bool method: String url: String headers: (List (Pair 
 
 ; (:m :ref HTTP-CLIENT-INTERIM :do "any method, headers as name value pairs, an optional body (GET and HEAD take none), connect and total timeouts in milliseconds; ok is the final response (statusCode, reasonPhrase, headers of the last hop, body), an HTTP error status is still ok; err is ERR_HTTP_ARGUMENT, ERR_TIMEOUT_RANGE, ERR_HTTP_CURL_<code>, ERR_HTTP_TIMEOUT or ERR_CURL_SPAWN, never an exception; only http and https; request and response headers and bodies pass through 0600 O_EXCL temp files removed on every path; a URL userinfo is visible in ps while curl runs, so send credentials as headers")
 fn ! httpRequest! method: String url: String headers: (List (Pair String String)) body: (Option String) connectMs: Int64 totalMs: Int64 -> (Result h/HttpResponse String)
-  (requestCore! false method url headers body connectMs totalMs)
+  (requestCore! false method url headers body (none) connectMs totalMs)
 
 ; (:m :ref HTTP-CLIENT-INTERIM :do "httpRequest! that also accepts file:// URLs, for tests that need a real curl without a network")
 fn ! httpRequestAllowFile! method: String url: String headers: (List (Pair String String)) body: (Option String) connectMs: Int64 totalMs: Int64 -> (Result h/HttpResponse String)
-  (requestCore! true method url headers body connectMs totalMs)
+  (requestCore! true method url headers body (none) connectMs totalMs)
+
+; (:m :ref HTTP-RESUMABLE-UPLOAD :do "httpRequest! whose request body is the existing file bodyPath, sent byte for byte by curl --data-binary @bodyPath, so a binary body never passes through a String; the file is the caller's and is never removed here")
+fn ! httpRequestBodyFile! method: String url: String headers: (List (Pair String String)) bodyPath: String connectMs: Int64 totalMs: Int64 -> (Result h/HttpResponse String)
+  (requestCore! false method url headers (none) (some bodyPath) connectMs totalMs)
