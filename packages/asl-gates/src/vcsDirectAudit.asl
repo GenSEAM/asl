@@ -436,11 +436,11 @@ fn receiptWith v: Verdict allowed: Int64 grown: (List String) extra: String -> S
 fn receiptOf v: Verdict allowed: Int64 -> String
   (receiptWith v allowed (list) "")
 
-; (:m :do "tracked .asl paths from git ls-files in root, a failed listing is an error, never an empty tree")
+; (:m :do "tracked .asl paths from git ls-files in root, a failed listing is an error, never an empty tree; .asl/mem/ is workspace memory whose notes quote commands and code, so it is outside this audit")
 fn ! trackedAsl! root: String -> (Result (List String) String)
   (match (sr/gitOut! root (list "ls-files" "--" "*.asl"))
     ((err e) (err e))
-    ((ok out) (ok (filter (fn [(p String)] -> Bool (not (stringEmpty? p))) (map stringTrim (stringLines out))))))
+    ((ok out) (ok (filter (fn [(p String)] -> Bool (not (or (stringEmpty? p) (stringStartsWith? p ".asl/mem/")))) (map stringTrim (stringLines out))))))
 
 fn readCause r: (Result String String) -> String
   (match r ((err e) e) ((ok _) ""))
