@@ -218,7 +218,7 @@ fn measureLiveRows -> (List InstrRow)
       (let [(rows (list
                     (InstrRow :name "shimCall" :instr (medianInstr 3 (envCmd (rowCmd "shimCall" scratch))))
                     (InstrRow :name "warmCheck" :instr (medianInstr 3 (envCmd (rowCmd "warmCheck" scratch))))
-                    (InstrRow :name "warmBuild" :instr (medianInstr 1 (envCmd (rowCmd "warmBuild" scratch))))))]
+                    (InstrRow :name "warmBuild" :instr (medianInstr 3 (envCmd (rowCmd "warmBuild" scratch))))))]
         (do (shOut (str "rm -rf " scratch)) rows))))
 
 fn coldCheckInstr nonce: Str -> I64

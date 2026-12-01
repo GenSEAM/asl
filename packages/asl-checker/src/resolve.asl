@@ -1,4 +1,4 @@
-(module asl-checker/resolve :x [loadModuleDepsAliased! importPairs ensureIndex! withOverride packagePure! IdxMod installedModule FunSummary SchemaSummary EnumSummary CaseSummary FieldSummary ModuleSummary emptyModuleSummary bodyPosAt placeDiags cleanNumSign collectSummary checkTypeTree dottedTypeTree listToSet firstCharStr firstExprEmpty firstExprUnit firstExprVect firstHeadIdent firstVectItems isLiteralAtom? listAppendOne loadModuleDeps! loadModuleDepsIx! loadModuleDepsFrom! loadModuleClosure! parentDirOf resolveImport! emptyModIndex ModIndex Resolution ResStatus ModuleClosure mapValuesList modEnum modFun modImport matchFamily ctorPatternAtom? unreachableArmDiags bareCaseOwners preludeShadows? preludeUnionForTag modSchema builtinSchemaFieldTypes builtinRecordNames builtinFieldNameList resolveDepTarget resolveDepIn depCandidates depIndexOf depScanOf DepIndex resolveModule resolveModuleIn safeTail secondExprEmpty sexprToList sliceFrom withImports unexportedCaseModule letrecDiags isEffectfulBuiltin? refineEffects] :i [(types :a ty) (ast :a a) (reader :a rd)])
+(module asl-checker/resolve :x [hdrFile! ensureIndexKeyed! loadModuleDepsAliased! importPairs ensureIndex! withOverride packagePure! IdxMod installedModule FunSummary SchemaSummary EnumSummary CaseSummary FieldSummary ModuleSummary emptyModuleSummary bodyPosAt placeDiags cleanNumSign collectSummary checkTypeTree dottedTypeTree listToSet firstCharStr firstExprEmpty firstExprUnit firstExprVect firstHeadIdent firstVectItems isLiteralAtom? listAppendOne loadModuleDeps! loadModuleDepsIx! loadModuleDepsFrom! loadModuleClosure! parentDirOf resolveImport! emptyModIndex ModIndex Resolution ResStatus ModuleClosure mapValuesList modEnum modFun modImport matchFamily ctorPatternAtom? unreachableArmDiags bareCaseOwners preludeShadows? preludeUnionForTag modSchema builtinSchemaFieldTypes builtinRecordNames builtinFieldNameList resolveDepTarget resolveDepIn depCandidates depIndexOf depScanOf DepIndex resolveModule resolveModuleIn safeTail secondExprEmpty sexprToList sliceFrom withImports unexportedCaseModule letrecDiags isEffectfulBuiltin? refineEffects] :i [(types :a ty) (ast :a a) (reader :a rd)])
 
 (schema FunSummary (:f name String) (:f params (List (Pair String String))) (:f ret String) (:f typevars (List String)) (:f hasDoc Bool) (:f effect Bool) (:f calls (List String)) (:f witness String))
 
@@ -132,7 +132,7 @@ fn modFun m: ModuleSummary name: String -> (Option FunSummary)
 (schema IdxPkg (:f name String) (:f base String) (:f dir String) (:f deps (List String)))
 
 ; (:m :ref TEST-MUTATE :do "overrides maps the real path of one module to the real path of a stand-in for this load only (asl mutate builds a test against a mutant copy); resolveImport! answers the stand-in wherever the module resolves, so the stand-in path, never the original one, enters every cache key downstream")
-(schema ModIndex (:f root String) (:f mods (List IdxMod)) (:f pkgs (List IdxPkg)) (:f skipped Int64) (:f skippedAt String) (:f workspaces (Map String String)) (:f importers (Map String ImporterCtx)) (:f overrides (Map String String)))
+(schema ModIndex (:f root String) (:f mods (List IdxMod)) (:f pkgs (List IdxPkg)) (:f skipped Int64) (:f skippedAt String) (:f workspaces (Map String String)) (:f importers (Map String ImporterCtx)) (:f overrides (Map String String)) (:f hdrOld (Map String String) :default (mapEmpty)) (:f hdrSeen (Map String String) :default (mapEmpty)) (:f hdrMisses Int64 :default 0))
 
 (schema Cand (:f path String) (:f name String))
 
@@ -300,6 +300,63 @@ fn ! indexManifest! dir: String path: String ix: ModIndex -> ModIndex
             (with ix :pkgs (cons (IdxPkg :name (nameItemText (itemAt kids 1)) :base (lastSegOf dir) :dir dir :deps (manifestDeps kids 2 (list))) ix.pkgs))
             ix)))))))
 
+; (:m :ref WARM-BUILD-OVERHEAD :do "every process re-read all 13,851 .asl files of the workspace to learn their module names (14,449 open and 26,870 lstat per warm build, 2026-12-01, DYLD interposer): the header answer is kept per root in HOME/.asl/cache/modIndex under 'path size mtimeNs name' and trusted while the walk's own lstat still reports that size and mtimeNs; a changed or new file is re-read, a deleted one drops out at the next write, a file modified within 2 s of now is never stored, and a damaged line is a miss. A size and mtime that survive a content edit are not seen, the trust every mtime scan in the toolchain already places in a file")
+fn ! hdrDir! -> String
+  (str (optionOr (envGet "HOME") ".") "/.asl/cache/modIndex")
+
+fn hdrRootId root: String -> String
+  (optionOr (stringSlice (bytesSha256 (stringToBytes root)) 0 16) "x")
+
+fn ! hdrFile! root: String readerKey: String -> String
+  (str (hdrDir!) "/" (hdrRootId root) "." (optionOr (stringSlice (bytesSha256 (stringToBytes readerKey)) 0 16) "x"))
+
+; (:m :ref WARM-BUILD-OVERHEAD :do "the cache file is named by root and reader key, the key being the launcher's cli-<sha256> build-input digest (empty keeps the cache off), so a rebuilt CLI (any change to how a header is read) never sees an older reader's answers; writing one file removes the same root's files of other keys, so rebuilds do not pile up megabytes")
+fn ! readerKey! -> String
+  (let [(id (optionOr (listLast (stringSplit (optionOr (envGet "ASL_NATIVE_CLI_DIR") "") "/")) ""))]
+    (if (and (stringStartsWith? id "cli-") (= (stringLength id) 68)) id ""))
+
+fn hdrLine l: String -> (Option (Pair String String))
+  (match (stringIndexOf l "\t")
+    ((none) (none))
+    ((some i) (some (pair (optionOr (stringSlice l 0 i) "") (sliceFrom l (+ i 1))))))
+
+fn ! loadHdrs! root: String readerKey: String -> (Map String String)
+  (if (stringEmpty? readerKey) (mapEmpty) (mapFromPairs (fold (fn [(acc (List (Pair String String))) (l String)] -> (List (Pair String String)) (match (hdrLine l) ((some p) (cons p acc)) ((none) acc)))
+                      (list)
+                      (stringLines (resultOr (fileReadString (hdrFile! root readerKey)) "")))))
+
+fn ! storeHdrs! root: String readerKey: String seen: (Map String String) -> Bool
+  (if (stringEmpty? readerKey) true (let [(made (dirCreate (hdrDir!)))
+        (file (hdrFile! root readerKey))
+        (part (str file ".part." (stringFromInt64 (procSelf))))
+        (text (stringJoin (map (fn [(p (Pair String String))] -> String (str (pairFirst p) "\t" (pairSecond p))) (mapPairs seen)) "\n"))]
+    (match (fileWrite part (str text "\n"))
+      ((err e) (do (eprintln (str "asl: cannot write " part ": " e)) false))
+      ((ok _) (match (pathRename part file)
+                ((err e) (do (eprintln (str "asl: cannot record " file ": " e)) (ok? (pathRemove part)) false))
+                ((ok _) (dropOtherKeys! root file)))))))
+
+fn ! dropOtherKeys! root: String keep: String -> Bool
+  (let [(prefix (str (hdrRootId root) "."))]
+    (do (map (fn [(n String)] -> Bool (if (and (stringStartsWith? n prefix) (not (stringContains? n ".part.")) (!= (str (hdrDir!) "/" n) keep)) (ok? (pathRemove (str (hdrDir!) "/" n))) true))
+             (resultOr (dirList (hdrDir!)) (list)))
+        true))
+
+fn addMod path: String found: (Option String) ix: ModIndex -> ModIndex
+  (match found
+    ((none) ix)
+    ((some n) (with ix :mods (cons (IdxMod :name n :path path) ix.mods))))
+
+fn ! indexAsl! path: String st: LinkStat ix: ModIndex -> ModIndex
+  (let [(key (str (stringFromInt64 st.size) " " (stringFromInt64 st.mtimeNs) " "))
+        (old (optionOr (mapGet ix.hdrOld path) ""))]
+    (if (and (not (stringEmpty? old)) (stringStartsWith? old key))
+      (let [(name (sliceFrom old (stringLength key)))]
+        (addMod path (if (= name "!") (none) (some name)) (with ix :hdrSeen (mapSet ix.hdrSeen path old))))
+      (let [(r (headerName! path))
+            (racy (>= st.mtimeNs (- (nowNs) 2000000000)))]
+        (addMod path r (with ix :hdrMisses (+ ix.hdrMisses 1) :hdrSeen (if racy ix.hdrSeen (mapSet ix.hdrSeen path (str key (optionOr r "!")))))))))
+
 ; (:m :ref PERF-REALPATH-CACHE :do "the walk starts at a real root and descends only through entries that are no symlink, so an entry's path is real exactly when the entry itself is no symlink: one lstat replaces a realpath (a lookup per path component) and a stat")
 fn ! walkEntry! dir: String name: String depth: Int64 ix: ModIndex -> ModIndex
   (let [(path (str dir "/" name))]
@@ -310,7 +367,7 @@ fn ! walkEntry! dir: String name: String depth: Int64 ix: ModIndex -> ModIndex
           (st.isSymlink ix)
           (st.isDir (walkDir! path (+ depth 1) ix))
           ((and st.isFile (and (> (stringLength name) 4) (stringEndsWith? name ".asl")))
-            (match (headerName! path) ((none) ix) ((some n) (with ix :mods (cons (IdxMod :name n :path path) ix.mods)))))
+            (indexAsl! path st ix))
           ((and st.isFile (= name "manifest.asn")) (indexManifest! dir path ix))
           (else ix))))))
 
@@ -322,8 +379,13 @@ fn ! walkDir! dir: String depth: Int64 ix: ModIndex -> ModIndex
     (match (dirList dir) ((err _) (skipPath dir ix)) ((ok names) (walkEntries! dir names depth ix))))
 
 fn ! ensureIndex! root: String ix: ModIndex -> ModIndex
+  (ensureIndexKeyed! root (readerKey!) ix)
+
+fn ! ensureIndexKeyed! root: String readerKey: String ix: ModIndex -> ModIndex
   (if (= ix.root root) ix
-    (let [(built (walkDir! root 0 (with ix :root root :mods (list) :pkgs (list) :skipped 0 :skippedAt "")))]
+    (let [(old (loadHdrs! root readerKey))
+          (built (walkDir! root 0 (with ix :root root :mods (list) :pkgs (list) :skipped 0 :skippedAt "" :hdrOld old :hdrSeen (mapEmpty) :hdrMisses 0)))
+          (_stored (if (or (> built.hdrMisses 0) (!= (mapSize built.hdrSeen) (mapSize old))) (storeHdrs! root readerKey built.hdrSeen) true))]
       (ModIndex :root root :mods (listReverse built.mods) :pkgs (listReverse built.pkgs) :skipped built.skipped :skippedAt built.skippedAt :workspaces built.workspaces :importers built.importers :overrides ix.overrides)))
 
 fn addCands c: (List Cand) more: (List Cand) -> (List Cand)
