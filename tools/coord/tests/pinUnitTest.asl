@@ -24,6 +24,12 @@ fn testDiff -> String
 fn srcDiff -> String
   (str (testDiff) "diff --git a/asl/tools/foo.asl b/asl/tools/foo.asl\n--- a/asl/tools/foo.asl\n+++ b/asl/tools/foo.asl\n+fn x -> Int64 1\n")
 
+fn gradesDiff -> String
+  (str (testDiff) "diff --git a/.asl/mem/grades.asn b/.asl/mem/grades.asn\n--- a/.asl/mem/grades.asn\n+++ b/.asl/mem/grades.asn\n+(:grade :unit U1 :verdict accept)\n")
+
+fn otherLedgerDiff -> String
+  (str (testDiff) "diff --git a/.asl/mem/intent.asn b/.asl/mem/intent.asn\n--- a/.asl/mem/intent.asn\n+++ b/.asl/mem/intent.asn\n+(:x 1)\n")
+
 fn noAssertDiff -> String
   "diff --git a/asl/tools/tests/fooTest.asl b/asl/tools/tests/fooTest.asl\n--- a/asl/tools/tests/fooTest.asl\n+++ b/asl/tools/tests/fooTest.asl\n+; note\n"
 
@@ -36,7 +42,11 @@ fn ! runTests -> Bool
         (b (runOnce (str dir "/b") (unitOf "plain task") (testDiff) green))
         (c (runOnce (str dir "/c") (unitOf pinTask) (srcDiff) green))
         (d (runOnce (str dir "/d") (unitOf pinTask) (noAssertDiff) green))
+        (e (runOnce (str dir "/e") (unitOf pinTask) (gradesDiff) green))
+        (f (runOnce (str dir "/f") (unitOf pinTask) (otherLedgerDiff) green))
         (na (calls (str dir "/a")))
+        (ne (calls (str dir "/e")))
+        (nf (calls (str dir "/f")))
         (nb (calls (str dir "/b")))
         (nc (calls (str dir "/c")))
         (nd (calls (str dir "/d")))
@@ -45,4 +55,6 @@ fn ! runTests -> Bool
         (assert (and (= b.action "fix") (= nb 0)) (str "non-pin green on base blocks: " b.action " " (stringFromInt64 nb)))
         (assert (and (= c.action "fix") (= nc 0)) (str "pin touching src blocks: " c.action " " (stringFromInt64 nc)))
         (assert (and (= d.action "fix") (= nd 0)) (str "pin with no added assert blocks: " d.action " " (stringFromInt64 nd)))
+        (assert (and (= e.action "merge") (> ne 0)) (str "the reviewer's grades.asn row in the diff does not unprove a pin: " e.action " " (stringFromInt64 ne)))
+        (assert (and (= f.action "fix") (= nf 0)) (str "any other ledger path still blocks a pin: " f.action " " (stringFromInt64 nf)))
         true))

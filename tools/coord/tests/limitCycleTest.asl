@@ -38,7 +38,7 @@ fn ! runTests -> Bool
         (swept (cd/limitCycleSweep! (ctxFor dHit)))
         (hit (unitOf! dHit))
         (again (cd/limitCycleSweep! (ctxFor dHit)))
-        (back (cd/repeatCapReturn! (ctxFor dHit) hit (stringLines (resultOr (fileReadString (cd/journalPath dHit)) "")) "otherHead"))
+        (back (cd/repeatCapReturn! (ctxFor dHit) (st/Task :id "L1" :owns (list "own/x.asl") :reads (list) :gate "true" :channel "free" :model "" :base "main" :after (list) :st "queued" :epoch 0 :receipt "") hit (stringLines (resultOr (fileReadString (cd/journalPath dHit)) "")) "otherHead"))
         (dTick (storeOf! root "tick" (threeEqual)))
         (_ (cd/tick! (ctxFor dTick)))
         (tickSt (unitOf! dTick))

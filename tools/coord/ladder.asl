@@ -296,6 +296,10 @@ fn diffPaths diff: String -> (List String)
   (map (fn [(l String)] -> String (optionOr (listLast (stringSplit l " b/")) ""))
        (filter (fn [(l String)] -> Bool (stringStartsWith? l "diff --git a/")) (stringLines diff)))
 
+; (:m :ref COND-TRACK :do "PIN-CHECK-GRADES-ROW: the review commit itself adds a row to .asl/mem/grades.asn, which is reviewer-owned and not the writer's change, so the pin diff check ignores it: DECLPARSE-PARAMS-PIN spent 8 writes incl. Opus on a finished branch refused for that row")
+fn reviewerOwnedPath? p: String -> Bool
+  (= p ".asl/mem/grades.asn")
+
 fn pinTestPath? p: String -> Bool
   (or (stringContains? (str "/" p) "/tests/") (stringContains? (str "/" p) "/fixtures/"))
 
@@ -304,7 +308,7 @@ fn addedAsserts diff: String -> Int64
 
 ; (:m :ref PIN-UNIT-PROVEN :do "a pin unit is proven by green gates with executed assertions, a diff that touches only test or fixture files (at least one) and at least one added assert line, never by red-before; a pin whose diff touches any other path, or adds no assert, is not proven")
 fn pinProven u: ReviewUnit diff: String gates: String -> Bool
-  (let [(paths (diffPaths diff))]
+  (let [(paths (filter (fn [(p String)] -> Bool (not (reviewerOwnedPath? p))) (diffPaths diff)))]
     (and (pinUnit? u)
          (and (gatesGreenWith gates false)
               (and (not (listEmpty? paths))

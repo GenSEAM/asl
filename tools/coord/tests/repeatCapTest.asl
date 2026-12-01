@@ -21,7 +21,10 @@ fn unitOn id: String state: String -> cd/CUnit
   (cd/CUnit :id id :st state :lane "paid" :fails 0 :sig "" :waited 0 :parked 0 :epoch 0 :branch "" :wt "" :model "" :tokens 0 :costMicro 0 :esc 0 :launched 1 :await "")
 
 fn ! bump! repo: String msg: String -> Bool
-  (= (fr/runOneLimited (fr/job (list "git" "-C" repo "-c" "user.name=t" "-c" "user.email=t@t" "commit" "-q" "--allow-empty" "-m" msg) repo (fr/childEnv (list))) (fr/limits 60 4)).exit 0)
+  (= (fr/runOneLimited (fr/job (list "git" "-C" repo "-c" "user.name=t" "-c" "user.email=t@t" "commit" "-q" "-a" "--allow-empty" "-m" msg) repo (fr/childEnv (list))) (fr/limits 60 4)).exit 0)
+
+fn taskOf id: String -> st/Task
+  (st/Task :id id :owns (list "a.txt") :reads (list) :gate "./bin/asl test own/xTest.asl" :channel "free" :model "" :base "main" :after (list) :st "queued" :epoch 0 :receipt "")
 
 fn ! cur ctx: cd/Ctx id: String -> cd/CUnit
   (optionOr (cd/cuOf (cd/readCUnits! ctx.dir) id) (unitOn id "absent"))
@@ -48,10 +51,15 @@ fn ! testCap -> Bool
         (j (readOr (str dir "/journal.asn")))
         (head0 (cd/repoHead! ctx))
         (jr (stringLines j))
-        (same (cd/repeatCapReturn! ctx a3 jr head0))
+        (same (cd/repeatCapReturn! ctx (taskOf "E1") a3 jr head0))
         (_ (bump! repo "moved"))
         (head1 (cd/repoHead! ctx))
-        (back (cd/repeatCapReturn! ctx a3 jr head1))
+        (bare (cd/repeatCapReturn! ctx (taskOf "E1") a3 jr head1))
+        (a3b (cur ctx "E1"))
+        (_ (fileWrite (str repo "/a.txt") "changed\n"))
+        (_ (bump! repo "own"))
+        (head2 (cd/repoHead! ctx))
+        (back (cd/repeatCapReturn! ctx (taskOf "E1") a3 jr head2))
         (a4 (cur ctx "E1"))
         (j2 (readOr (str dir "/journal.asn")))
         (_ (cleanup dir))]
@@ -61,7 +69,8 @@ fn ! testCap -> Bool
         (assert (not (stringContains? j "(:witness :unit \"E2\"")) "equal, equal, other: no witness")
         (assert (not (cd/held? b3)) "another signature resets the run")
         (assert (not same) "the head has not moved: the hold stays")
-        (assert (and back (= a4.st "ready") (stringContains? j2 "(:holdReleased :unit \"E1\" :by \"head ")) (str "a head move releases a repeatCap hold: " a4.st))
+        (assert (and (not bare) (cd/held? a3b)) (str "a head move that touches none of the unit's own files leaves the hold: " (if bare "t" "f") " " a3b.st))
+        (assert (and back (= a4.st "ready") (stringContains? j2 "(:holdReleased :unit \"E1\" :by \"head ")) (str "a head move that changes the unit's own owns file releases a repeatCap hold: " a4.st))
         (assert (= (cd/repeatRun (stringLines j2) "E1" "write" (cd/repeatKeyOf sa)) 0) "the release clears the run")
         true))
 
@@ -79,7 +88,7 @@ fn ! testOperator -> Bool
         (o2 (cur ctx "O2"))
         (_ (bump! repo "moved"))
         (jr (stringLines (readOr (str dir "/journal.asn"))))
-        (back (cd/repeatCapReturn! ctx o1 jr (cd/repoHead! ctx)))
+        (back (cd/repeatCapReturn! ctx (taskOf "O1") o1 jr (cd/repoHead! ctx)))
         (o1b (cur ctx "O1"))
         (_ (cd/requestRelease! dir (list "O1")))
         (n2 (cd/holdDrain! ctx))
@@ -87,8 +96,8 @@ fn ! testOperator -> Bool
         (j (readOr (str dir "/journal.asn")))
         (_ (cleanup dir))]
     (do (assert (and (= n1 1) (cd/held? o1) (stringStartsWith? o1.sig "hold: operator: waiting for a fix")) (str "the hold verb holds a ready unit: " n1 " " o1.st " " o1.sig))
-        (assert (= o2.st "writing") (str "a unit in flight is refused: " o2.st))
-        (assert (and (stringContains? j "(:holdRefused :unit \"O2\" :state \"writing\"") (stringContains? j "(:holdRefused :unit \"NOPE\"")) "refusals are rows")
+        (assert (= o2.st "writing") (str "a unit in flight is left running: " o2.st))
+        (assert (and (stringContains? j "(:holdPending :unit \"O2\"") (and (not (stringContains? j "(:holdRefused :unit \"O2\"")) (stringContains? j "(:holdRefused :unit \"NOPE\""))) "a hold on a unit in flight is a pending row, an unknown unit a refusal row")
         (assert (and (not back) (cd/held? o1b)) "an operator hold survives a head move")
         (assert (and (= n2 1) (= o1c.st "ready") (= o1c.await "")) (str "release frees it: " n2 " " o1c.st))
         true))
@@ -207,16 +216,16 @@ fn ! testReview -> Bool
         (assert stubGone "the stand-in host dir of this run is removed")
         true))
 
-fn ! wireCase name: String move: Bool -> String
+fn ! wireCase name: String move: String -> String
   (let [(dir (scratch name))
         (_ (cleanup dir))
         (repo (pf/repoIn dir))
         (_ (fileWrite (str dir "/repo.path") (str repo "\n")))
         (ctx (ctxIn dir))
-        (_ (st/put! dir (pf/unitIn "W1" "true")))
+        (_ (st/put! dir (with (pf/unitIn "W1" "true") :owns (list "a.txt"))))
         (s (stopSig "gateIntegrity" 1))
         (a3 (fire ctx (fire ctx (fire ctx (unitOn "W1" "writing") s) s) s))
-        (_ (if move (bump! repo "two") true))
+        (_ (cond ((= move "bare") (bump! repo "two")) ((= move "own") (let [(_ (fileWrite (str repo "/a.txt") "changed\n"))] (bump! repo "own"))) (else true)))
         (_ (cd/retryBlocked! ctx (resultOr (st/readUnits! dir) (list))))
         (now (cur ctx "W1"))
         (j (readOr (str dir "/journal.asn")))
@@ -225,8 +234,9 @@ fn ! wireCase name: String move: Bool -> String
 
 ; (:m :ref V7-REPEAT :do "the wiring, by behaviour on a fixture store: three write stops leave three repeatSig rows and one witness row and a hold; the blocked-unit pass keeps the hold on the same head and releases it on a new head with one holdReleased row; a model escalation park and the hold verbs go through the same rows")
 fn ! testWiring -> Bool
-  (let [(same (wireCase "d" false))
-        (moved (wireCase "e" true))
+  (let [(same (wireCase "d" "none"))
+        (bare (wireCase "g" "bare"))
+        (moved (wireCase "e" "own"))
         (dir (scratch "f"))
         (_ (cleanup dir))
         (_ (dirCreate dir))
@@ -237,7 +247,8 @@ fn ! testWiring -> Bool
         (j (readOr (str dir "/journal.asn")))
         (_ (cleanup dir))]
     (do (assert (= same "blocked/3/1/0") (str "the same head keeps the hold: " same))
-        (assert (= moved "ready/3/1/1") (str "a new head returns the unit: " moved))
+        (assert (= bare "blocked/3/1/0") (str "a new head that touches none of the unit's files keeps the hold: " bare))
+        (assert (= moved "ready/3/1/1") (str "a new head that changes the unit's owns file returns the unit: " moved))
         (assert (and (cd/held? m3c) (= (count j "(:repeatSig :unit \"M1\" :stage \"write\"") 3) (= (count j "(:witness :unit \"M1\" :kind repeatCap") 1)) (str "the model escalation park feeds the same cap: " m3c.sig))
         true))
 

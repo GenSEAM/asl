@@ -4,7 +4,7 @@
 
 ; (:m :ref REVIEW-DEFER :do "the fake write tree is a git repo of its own with one commit on main, so commit counts read it and not the worktree the test runs in")
 ; (:m :ref COND-AUDIT-FIX :do "the base commit names its git dir: when the test removes the store while a stage child is between init and commit, a bare git commit walked up to the enclosing worktree and left an empty commit base on the branch under test (seen 2026-11-19); with GIT_DIR naming the fresh .git it fails instead")
-; (:m :ref CONDUCTOR :do "the fixture stage child of conductorTest: write, review and merge are fakes steered by argv (--sleep MS, --claim 1, --verdict V, --tokens N, --cost MICRO, --failsig S, --die 1, --tiers T (review), --mergefail N: the first N merge starts fail with --failsig, --failwhile PATH: every merge fails with --failsig while PATH exists, --failunless PATH: while PATH is absent, --writefail N: only the first N write starts fail with --failsig, 0 = all), gates is the conductor's own gatesRes; every start is appended to <store>/starts.log")
+; (:m :ref CONDUCTOR :do "the fixture stage child of conductorTest: write, review and merge are fakes steered by argv (--sleep MS, --claim 1, --verdict V, --tokens N, --cost MICRO, --failsig S, --die 1, --tiers T (review), --mergefail N: the first N merge starts fail with --failsig, --failwhile PATH: every merge fails with --failsig while PATH exists, --failunless PATH: while PATH is absent, --holdwhile PATH: the start blocks while PATH exists, bounded at 120 s, no wall-time race, --writefail N: only the first N write starts fail with --failsig, 0 = all), gates is the conductor's own gatesRes; every start is appended to <store>/starts.log")
 fn res ok: Int64 wt: String branch: String model: String tokens: Int64 cost: Int64 claim: Int64 sig: String verdict: String -> cd/Res
   (cd/Res :tiers "" :ok ok :wt wt :branch branch :model model :tokens tokens :costMicro cost :claimedGreen claim :sig sig :ms 1 :exit 0 :asserts 0 :verdict verdict)
 
@@ -43,12 +43,17 @@ fn ! fakeRes args: (List String) dir: String stage: String id: String -> cd/Res
           (let [(_ (fileAppend (str dir "/merged.log") (str id "\n")))]
             (res 1 "" "" "" 0 0 0 "" ""))))))
 
+fn ! holdWhile path: String left: Int64 -> Bool
+  (if (or (stringEmpty? path) (or (<= left 0) (not (fileExists? path)))) true
+    (let [(_ (sleepMs 50))] (holdWhile path (- left 1))))
+
 fn ! main args: (List String) -> (Result Int64 String)
   (let [(stage (optionOr (listGet args 1) ""))
         (id (optionOr (listGet args 2) ""))
         (dir (st/opt args "store" ""))
         (_ (fileAppend (str dir "/starts.log") (str id " " stage "\n")))
-        (_ (sleepMs (st/intOpt args "sleep" 0)))]
+        (_ (sleepMs (st/intOpt args "sleep" 0)))
+        (_ (holdWhile (st/opt args "holdwhile" "") 2400))]
     (if (= (st/intOpt args "die" 0) 1) (ok 1)
       (match (cd/loadUnit! dir id)
         ((none) (ok 2))
