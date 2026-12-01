@@ -1,5 +1,5 @@
 (module asl-cli/nativeCli
-  :x [probeCommand kwPrev? plainArg? readOnly? readHeads toolchainMoved? kept? testPinned? testArgv? testPinOn? cacheDir! headPath toolchainRootPaths rootsText pinned? relayPinned? formsPinned? formsFallback? releaseTree? startBuild! formsOnly? formsPinOn? underRoot clangFacts! clangCommand! clangFor! clangCandidates clangPick configClang configNative nearestConfigText! clangOnPathIn! fresh? probe? alive? nsId! nsFromLink statRestOf statStartField statPpidField startOf! ancestorsOf! idText! idField lockStaleWhy lockStale! claimLock! dropStale! writeId! verbKind nativeGate! hostEntry! pruneEntries! pruneNativeCache! StoreEntry storeEntry! sweepEntries! sweepEntriesWith! treeBytes! headRoot! sweepNativeCache! entryStamp! treeStamp! leaseEntry! dropLeases! sharedFloorNs storeBytes dropEntry!]
+  :x [sameOrVerified? verifiedFile probeCommand kwPrev? plainArg? readOnly? readHeads toolchainMoved? kept? testPinned? testArgv? testPinOn? cacheDir! headPath toolchainRootPaths rootsText pinned? relayPinned? formsPinned? formsFallback? releaseTree? startBuild! formsOnly? formsPinOn? underRoot clangFacts! clangCommand! clangFor! clangCandidates clangPick configClang configNative nearestConfigText! clangOnPathIn! fresh? probe? alive? nsId! nsFromLink statRestOf statStartField statPpidField startOf! ancestorsOf! idText! idField lockStaleWhy lockStale! claimLock! dropStale! writeId! verbKind nativeGate! hostEntry! pruneEntries! pruneNativeCache! StoreEntry storeEntry! sweepEntries! sweepEntriesWith! treeBytes! headRoot! sweepNativeCache! entryStamp! treeStamp! leaseEntry! dropLeases! sharedFloorNs storeBytes dropEntry!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/cliClosure :a cc) (asl/packages/asl-remote/src/target :a rt) (asl-tools/fleet/run :a run) (asl-parser/reader :a rd)])
 
 fn ! cacheDir! -> String
@@ -42,6 +42,41 @@ fn ! allSame? root: String dir: String paths: (List String) -> Bool
   (match (listHead paths)
     ((none) true)
     ((some p) (if (sameBytes? (underRoot root p) (str dir "/src/" p)) (allSame? root dir (optionOr (listTail paths) (list))) false)))
+
+; (:m :ref BIN-ASL-FORKS :do "every warm call compared 280 dep files with their copies byte for byte (about 100e6 instructions of the 190e6 the CLI cost under the shim, measured 2026-12-01 with /usr/bin/time -l). A manifest of 'path size mtimeNs' per root, written beside the CLI after a full content match, answers the next call from 280 native stats; any difference, a missing manifest or an mtime within 2 s of the write falls back to the byte compare, so a changed size or mtime is never served from the manifest. An edit that keeps both size and mtime is not seen, which is the trust bin/asl's own mtime scan already places in a dep")
+fn ! statText path: String -> String
+  (match (fileStat path)
+    ((ok st) (str (stringFromInt64 st.size) " " (stringFromInt64 st.mtimeNs)))
+    ((err _) "absent"))
+
+fn ! rootStamps root: String dir: String paths: (List String) -> (List String)
+  (map (fn [(p String)] -> String (str p " " (statText (underRoot root p)) " | " (statText (str dir "/src/" p)))) paths)
+
+fn ! verifiedFile dir: String root: String -> String
+  (str dir "/verified." (optionOr (stringSlice (bytesSha256 (stringToBytes root)) 0 16) "x"))
+
+fn ! racyStamps? root: String paths: (List String) -> Bool
+  (let [(limit (- (nowNs) 2000000000))]
+    (listAny? (fn [(p String)] -> Bool (match (fileStat (underRoot root p)) ((ok st) (>= st.mtimeNs limit)) ((err _) true))) paths))
+
+fn ! verified? root: String dir: String paths: (List String) -> Bool
+  (= (resultOr (fileReadString (verifiedFile dir root)) "no manifest") (str (stringJoin (rootStamps root dir paths) "\n") "\n"))
+
+fn ! recordVerified! root: String dir: String paths: (List String) -> Bool
+  (if (racyStamps? root paths)
+    false
+    (let [(file (verifiedFile dir root))
+          (part (str file ".part." (stringFromInt64 (procSelf))))]
+      (match (fileWrite part (str (stringJoin (rootStamps root dir paths) "\n") "\n"))
+        ((err e) (do (sys/sayErr! (str "asl: cannot record " file ": " e)) false))
+        ((ok _) (match (pathRename part file)
+                  ((err e) (do (sys/sayErr! (str "asl: cannot record " file ": " e)) (ok? (pathRemove part)) false))
+                  ((ok _) true))))))
+
+fn ! sameOrVerified? root: String dir: String paths: (List String) -> Bool
+  (or (verified? root dir paths)
+      (and (allSame? root dir paths) (do (recordVerified! root dir paths) true)))
+
 
 fn ! shQuote s: String -> String
   (str "'" (stringReplace s "'" "'\\''") "'")
@@ -180,7 +215,7 @@ fn ! fresh? root: String dir: String -> Bool
             (match (fileReadString (str dir "/deps"))
               ((err _) false)
               ((ok text) (let [(paths (filter (fn [(p String)] -> Bool (not (stringEmpty? p))) (stringLines text)))]
-                           (if (listEmpty? paths) false (allSame? root dir paths)))))))))))
+                           (if (listEmpty? paths) false (sameOrVerified? root dir paths)))))))))))
 
 ; (:m :ref INTEG9-F1 :do "the self-probe runs asl test with --jobserverDir none: an internal check of the binary takes no machine-wide token and so writes nothing under HOME, which a dry-run install of a fresh root must leave unchanged")
 ; (:m :ref TEST-VERDICT-REUSE :do "the probe must execute the binary it checks, so it passes --fresh: a pass served from the verdict cache would neither exercise the new binary nor print the uncached line the probe matches")

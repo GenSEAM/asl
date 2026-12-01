@@ -1,12 +1,15 @@
 (module asl-cli/tests/binAslSuspectTest
   :x [runTests]
-  :i [(asl-tools/fleet/run :a fr)])
+  :i [(asl-tools/fleet/run :a run)])
 
-; (:m :ref BIN-ASL-SCAN-FAST :do "runs the suspect function of bin/asl itself, cut out of the shim by its first line, against a fixture tree: 1 means fresh, 0 means suspect; a dep not older than the stamp, a missing dep and an empty or absent deps file are suspect, and the nt mode flags a newer or missing dep")
+fn ! sh! argv: (List String) -> run/Done
+  (run/runOneLimited (run/job argv "." (run/childEnv (list))) (run/limits 30 4))
+
+; (:m :ref BIN-ASL-FORKS :do "runs the suspect function of bin/asl itself, cut out of the shim by its first line, against a fixture tree: 1 means fresh, 0 means suspect; a dep not older than the stamp, a missing dep and an empty or absent deps file are suspect, and the nt mode flags a newer or missing dep")
 fn ! rc root: String dir: String stamp: String mode: String -> Int64
   (let [(script (str root "/run.sh"))
         (wrote (fileWrite script (str "cd '" (resultOr (realPath ".") ".") "' && R='" root "' && eval \"$(sed -n '/^suspect()/p' bin/asl)\" && suspect '" dir "' '" stamp "' " mode "; echo $?\n")))
-        (p (fr/runOneLimited (fr/job (list "bash" script) "." (fr/childEnv (list))) (fr/limits 120 8)))]
+        (p (sh! (list "bash" script)))]
     (optionOr (stringToInt64 (stringTrim p.out)) -1))
 
 fn ! runTests -> Bool
@@ -32,7 +35,7 @@ fn ! runTests -> Bool
         (emptied (ok? (fileWrite (str root "/cli/deps") "")))
         (empty (rc root (str root "/cli") stamp ""))
         (absent (rc root (str root "/nocli") stamp ""))
-        (cleaned (pathRemove root))]
+        (cleaned (sh! (list "rm" "-rf" root)))]
     (do
       (assert (and made (and a (and b (and deps (and stampWritten (and old (and old2 mid))))))) "fixture tree written with deps older than the stamp")
       (assert (= fresh 1) "every dep older than the stamp is fresh")
