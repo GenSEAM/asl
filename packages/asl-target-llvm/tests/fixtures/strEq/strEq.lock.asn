@@ -1,0 +1,5 @@
+(:benchLock :id strEq :date "2026-12-01" :method "tests/fixtures/strEq/strEq.asl sweep 100000 (4.3e6 calls of a 40-literal = chain, about 8.6e7 String compares), built by ./bin/asl build (notrace), /usr/bin/time -l instructions retired, one run (two runs differ by under 0.1%)" :scope "Darwin arm64, Apple clang 17, shared host under load")
+(:row :id strEqBefore :label "opsrt.eq calls opsrt.valEq for Strings, f494164f7" :instr1e4 657843779 :instr1e5 6461548114)
+(:row :id strEqAfter :label "TYPED-STR-EQ String fast path in opsrt.eq/ne" :instr1e4 389005347 :instr1e5 3768535596)
+(:row :id asl1Build :label "asl1 built by ./bin/asl build before and after, then asl1 build asl/packages/asl-compiler/src/asl1.asl -o x.ll (not cached), min of 3" :instrBefore 84619076665 :instrAfter 80113372233 :delta "-5.3%")
+(:bound :adopted true :maxInstr1e5 4500000000 :basis "after plus 19% for host and LLVM drift, still 30% under before, so the generic valEq route fails it")

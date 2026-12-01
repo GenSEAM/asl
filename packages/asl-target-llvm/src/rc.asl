@@ -37,6 +37,7 @@ schema Facts
   guards: (Map String (List String))
   rawSet: (Map String Bool)
   known: (Map String Int64)
+  sources: (Map String Bool)
 
 schema Walk
   live: (Map String Bool)
@@ -162,9 +163,14 @@ fn childOrEntry? name: String -> Bool
   (listContains? (list "@listHeadOr" "@listTailOr" "@listGetOr") name)
 
 ; (:m :ref STR-CONCAT-FAST :do "a str of two or more arguments whose first is a heap value takes that first one over, the rest stay borrowed: a first argument dying here arrives with no other holder, so (str acc x) on an accumulator appends in place; one still live after is duplicated before, so the callee sees it shared and copies; the instruction becomes strOwned, which ssa emits as aslStr.own")
+; (:m :ref STR-CONCAT-FAST :do "only a first argument this function owns is handed over: a literal, a field or a global (a source) or a borrowed parameter would need a dup first, so its count is never 0, aslStr.own always copies, and the dup and drop are pure cost (rcReuse: 50932 RC ops against its bound of 40000)")
+fn handOver? facts: Facts v: String -> Bool
+  (and (mapHas? facts.heap v) (and (not (mapHas? facts.sources v)) (and (not (mapHas? facts.borrowed v)) (not (mapHas? facts.immortal v)))))
+
 fn ownedStr? facts: Facts ins: ty/SsaInstr -> Bool
+
   (match ins.op
-    ((ty/opBuiltin name args) (and (= name "str") (and (>= (listLength args) 2) (mapHas? facts.heap (optionOr (listHead args) "")))))
+    ((ty/opBuiltin name args) (and (= name "str") (and (>= (listLength args) 2) (handOver? facts (optionOr (listHead args) "")))))
     (_ false))
 
 fn ownedStrUses facts: Facts args: (List String) -> (List Use)
@@ -299,7 +305,7 @@ fn functionFacts ctx: Ctx f: ty/SsaFunction -> Facts
         (borrowed (union (borrowedParams ctx f) flow.names))
         (parts (partsOf instrs))
         (probe (Facts :heap heap :immortal immortal :anchors (mapEmpty) :dupAfter (mapEmpty) :pinAfter (mapEmpty) :wrapAfter (mapEmpty) :borrowed borrowed :flow flow.keys :parts parts :cells (cellBases parts)
-                      :takes (mapEmpty) :guards (mapEmpty) :rawSet (mapEmpty) :known (mapEmpty)))
+                      :takes (mapEmpty) :guards (mapEmpty) :rawSet (mapEmpty) :known (mapEmpty) :sources (setOf sources)))
         (consumeSet (consumedNames ctx probe f))
         (borrowOnly (fn [(n String)] -> Bool (not (mapHas? consumeSet n))))
         (termConsumed (setOf (listFlatMap (fn [(b ty/SsaBlock)] -> (List String) (map (fn [(u Use)] -> String u.name) (filter (fn [(u Use)] -> Bool (= u.kind "consume")) (termUses probe b.term)))) f.blocks)))
@@ -321,7 +327,7 @@ fn functionFacts ctx: Ctx f: ty/SsaFunction -> Facts
     (Facts :heap heap :immortal immortal :anchors anchors :dupAfter dupAfter :pinAfter pinAfter :wrapAfter wrapAfter :borrowed borrowed :flow flow.keys :parts (orParts parts instrs) :cells (recordCells probe.cells instrs)
            :takes takes :guards guards
            :rawSet (fold (fn [(acc (Map String Bool)) (xs (List String))] -> (Map String Bool) (union acc (setOf xs))) (setOf (mapKeys takes)) (mapValues guards))
-           :known known))
+           :known known :sources (setOf sources)))
 
 ; (:m :ref RC-OWN-FOR-REUSE :do "a part read straight from an owned cell (a ctor field, a cons head or rest) that no other read of the function takes from the same slot can be taken out of the cell instead of duplicated: when the cell is unique its slot is cleared, so a callee that consumes the part sees it unique and resets it in place, while the cell itself still dies into a later construct")
 ; (:m :ref PERCEUS :do "a slot read once per block counts as read once when every block that reads it is a case block of a switch on the cell entered only from that switch: the arms of one match are exclusive, so a take in one arm zeroes a slot no other read on its path sees")

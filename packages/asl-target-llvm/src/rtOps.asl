@@ -343,7 +343,35 @@ fn equality suffix: String intCmp: String floatCmp: String negate: Bool -> Strin
     (str "  %ir = icmp " intCmp " i64 %a.bits, %b.bits")
     "  ret i1 %ir"
     "other:"
+    "  %a.str = icmp eq i32 %a.tag, 5"
+    "  %b.str = icmp eq i32 %b.tag, 5"
+    "  %strs = and i1 %a.str, %b.str"
+    "  br i1 %strs, label %str, label %generic"
+    "str:"
+    "  %str.ptrEq = icmp eq i64 %a.bits, %b.bits"
+    "  br i1 %str.ptrEq, label %str.yes, label %str.len"
+    "str.len:"
+    "  %str.aobj = inttoptr i64 %a.bits to ptr"
+    "  %str.bobj = inttoptr i64 %b.bits to ptr"
+    "  %str.alenp = getelementptr inbounds i8, ptr %str.aobj, i64 8"
+    "  %str.alen = load i64, ptr %str.alenp"
+    "  %str.blenp = getelementptr inbounds i8, ptr %str.bobj, i64 8"
+    "  %str.blen = load i64, ptr %str.blenp"
+    "  %str.lenEq = icmp eq i64 %str.alen, %str.blen"
+    "  br i1 %str.lenEq, label %str.bytes, label %str.no"
+    "str.bytes:"
+    "  %str.atext = getelementptr inbounds i8, ptr %str.aobj, i64 16"
+    "  %str.btext = getelementptr inbounds i8, ptr %str.bobj, i64 16"
+    "  %str.cmp = call i32 @memcmp(ptr %str.atext, ptr %str.btext, i64 %str.alen)"
+    (str "  %str.r = icmp " (if negate "ne" "eq") " i32 %str.cmp, 0")
+    "  ret i1 %str.r"
+    "str.yes:"
+    (str "  ret i1 " (if negate "false" "true"))
+    "str.no:"
+    (str "  ret i1 " (if negate "true" "false"))
+    "generic:"
     "  %same = call i1 @opsrt.valEq(%Val %a, %Val %b, i32 0)"
+
     (if negate "  %r = xor i1 %same, true\n  ret i1 %r" "  ret i1 %same")
     "}") "\n")
 
@@ -395,6 +423,8 @@ fn valEqFunction -> String
     "  %auxEq = icmp eq i64 %a.aux, %b.aux"
     "  ret i1 %auxEq"
     "string:"
+    "  br i1 %bitsEq, label %yes, label %s.load"
+    "s.load:"
     (objOf "a") (objOf "b")
     (fieldAt "a" 8 "i64" "s.alen") (fieldAt "b" 8 "i64" "s.blen")
     "  %s.lenEq = icmp eq i64 %s.alen, %s.blen"

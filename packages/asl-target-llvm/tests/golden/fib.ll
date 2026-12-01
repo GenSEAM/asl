@@ -1020,9 +1020,16 @@ start:
   %length.ptr = getelementptr i8, ptr %obj, i64 8
   %length = load i64, ptr %length.ptr
   %data = getelementptr i8, ptr %obj, i64 16
+  %to.out = icmp eq i32 %fd, 1
+  br i1 %to.out, label %buffered, label %unbuffered
+buffered:
+  call void @aslOutPut(ptr %data, i64 %length)
+  ret void
+unbuffered:
+  %flushed = call i64 @aslOutFlush()
   br label %write.loop
 write.loop:
-  %offset = phi i64 [ 0, %start ], [ %offset.next, %write.more ]
+  %offset = phi i64 [ 0, %unbuffered ], [ %offset.next, %write.more ]
   %remaining = sub i64 %length, %offset
   %finished = icmp uge i64 %offset, %length
   br i1 %finished, label %done, label %write.once
@@ -1074,8 +1081,115 @@ done:
 @.rterr.tag.unknown = private unnamed_addr constant [2 x i8] c"?\00"
 @.rterr.tags = private unnamed_addr constant [16 x ptr] [ptr @.rterr.tag.0, ptr @.rterr.tag.1, ptr @.rterr.tag.2, ptr @.rterr.tag.3, ptr @.rterr.tag.4, ptr @.rterr.tag.5, ptr @.rterr.tag.6, ptr @.rterr.tag.7, ptr @.rterr.tag.8, ptr @.rterr.tag.9, ptr @.rterr.tag.10, ptr @.rterr.tag.11, ptr @.rterr.tag.12, ptr @.rterr.tag.13, ptr @.rterr.tag.14, ptr @.rterr.tag.15]
 @.rterr.line = private unnamed_addr constant [9 x i8] c"%s: %.*s\00"
+@aslOut.buf = internal global [65536 x i8] zeroinitializer
+@aslOut.used = internal global i64 0
+@aslOut.mode = internal global i32 0
+@aslOut.lock = internal global i32 0
+
+define internal void @aslOut.acquire() {
+entry:
+  br label %try
+try:
+  %pair = cmpxchg ptr @aslOut.lock, i32 0, i32 1 acquire monotonic
+  %got = extractvalue { i32, i1 } %pair, 1
+  br i1 %got, label %done, label %try
+done:
+  ret void
+}
+
+define internal void @aslOut.release() {
+entry:
+  store atomic i32 0, ptr @aslOut.lock release, align 4
+  ret void
+}
+
+define internal void @aslOut.drain() {
+entry:
+  %n = load i64, ptr @aslOut.used
+  %empty = icmp eq i64 %n, 0
+  br i1 %empty, label %done, label %go
+go:
+  store i64 0, ptr @aslOut.used
+  call void @rterr.writeRaw(i32 1, ptr @aslOut.buf, i64 %n)
+  br label %done
+done:
+  ret void
+}
+
+define internal i64 @aslOutFlush() {
+entry:
+  call void @aslOut.acquire()
+  call void @aslOut.drain()
+  call void @aslOut.release()
+  ret i64 0
+}
+
+define internal void @aslOutAtExit() {
+entry:
+  %f = call i64 @aslOutFlush()
+  ret void
+}
+
+define internal void @aslOutPut(ptr %data, i64 %len) {
+entry:
+  call void @aslOut.acquire()
+  %mode0 = load i32, ptr @aslOut.mode
+  %unset = icmp eq i32 %mode0, 0
+  br i1 %unset, label %init, label %ready
+init:
+  %tty = call i32 @isatty(i32 1)
+  %isTty = icmp ne i32 %tty, 0
+  %kind = select i1 %isTty, i32 2, i32 1
+  %reg = call i32 @atexit(ptr @aslOutAtExit)
+  %hooked = icmp eq i32 %reg, 0
+  %mode1 = select i1 %hooked, i32 %kind, i32 4
+  store i32 %mode1, ptr @aslOut.mode
+  br label %ready
+ready:
+  %mode = phi i32 [ %mode0, %entry ], [ %mode1, %init ]
+  %through = icmp eq i32 %mode, 4
+  br i1 %through, label %direct, label %room
+room:
+  %used = load i64, ptr @aslOut.used
+  %left = sub i64 65536, %used
+  %fits = icmp ule i64 %len, %left
+  br i1 %fits, label %copy, label %spill
+spill:
+  call void @aslOut.drain()
+  %big = icmp uge i64 %len, 65536
+  br i1 %big, label %direct, label %copy
+direct:
+  call void @aslOut.drain()
+  call void @rterr.writeRaw(i32 1, ptr %data, i64 %len)
+  br label %done
+copy:
+  %at = phi i64 [ %used, %room ], [ 0, %spill ]
+  %dst = getelementptr [65536 x i8], ptr @aslOut.buf, i64 0, i64 %at
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %data, i64 %len, i1 false)
+  %used1 = add i64 %at, %len
+  store i64 %used1, ptr @aslOut.used
+  %line = icmp eq i32 %mode, 2
+  br i1 %line, label %scan, label %done
+scan:
+  %nl = call ptr @memchr(ptr %data, i32 10, i64 %len)
+  %hasNl = icmp ne ptr %nl, null
+  br i1 %hasNl, label %lineEnd, label %done
+lineEnd:
+  call void @aslOut.drain()
+  br label %done
+done:
+  call void @aslOut.release()
+  ret void
+}
 
 define internal void @rterr.writeAll(i32 %fd, ptr %data, i64 %length) {
+entry:
+  %flushed = call i64 @aslOutFlush()
+  call void @rterr.writeRaw(i32 %fd, ptr %data, i64 %length)
+  ret void
+}
+
+define internal void @rterr.writeRaw(i32 %fd, ptr %data, i64 %length) {
 entry:
   br label %loop
 loop:
@@ -1696,9 +1810,11 @@ declare ptr @strchr(ptr, i32)
 declare i32 @atoi(ptr)
 declare i64 @write(i32, ptr, i64)
 declare void @exit(i32)
+declare ptr @memchr(ptr, i32, i64)
 declare i32 @fflush(ptr)
 declare ptr @getenv(ptr)
 declare i32 @atexit(ptr)
+declare i32 @isatty(i32)
 declare i32 @unsetenv(ptr)
 declare void @longjmp(ptr, i32) noreturn
 declare ptr @calloc(i64, i64)

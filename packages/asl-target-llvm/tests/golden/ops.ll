@@ -656,8 +656,56 @@ entry:
 @.rterr.tag.unknown = private unnamed_addr constant [2 x i8] c"?\00"
 @.rterr.tags = private unnamed_addr constant [16 x ptr] [ptr @.rterr.tag.0, ptr @.rterr.tag.1, ptr @.rterr.tag.2, ptr @.rterr.tag.3, ptr @.rterr.tag.4, ptr @.rterr.tag.5, ptr @.rterr.tag.6, ptr @.rterr.tag.7, ptr @.rterr.tag.8, ptr @.rterr.tag.9, ptr @.rterr.tag.10, ptr @.rterr.tag.11, ptr @.rterr.tag.12, ptr @.rterr.tag.13, ptr @.rterr.tag.14, ptr @.rterr.tag.15]
 @.rterr.line = private unnamed_addr constant [9 x i8] c"%s: %.*s\00"
+@aslOut.buf = internal global [65536 x i8] zeroinitializer
+@aslOut.used = internal global i64 0
+@aslOut.lock = internal global i32 0
+
+define internal void @aslOut.acquire() {
+entry:
+  br label %try
+try:
+  %pair = cmpxchg ptr @aslOut.lock, i32 0, i32 1 acquire monotonic
+  %got = extractvalue { i32, i1 } %pair, 1
+  br i1 %got, label %done, label %try
+done:
+  ret void
+}
+
+define internal void @aslOut.release() {
+entry:
+  store atomic i32 0, ptr @aslOut.lock release, align 4
+  ret void
+}
+
+define internal void @aslOut.drain() {
+entry:
+  %n = load i64, ptr @aslOut.used
+  %empty = icmp eq i64 %n, 0
+  br i1 %empty, label %done, label %go
+go:
+  store i64 0, ptr @aslOut.used
+  call void @rterr.writeRaw(i32 1, ptr @aslOut.buf, i64 %n)
+  br label %done
+done:
+  ret void
+}
+
+define internal i64 @aslOutFlush() {
+entry:
+  call void @aslOut.acquire()
+  call void @aslOut.drain()
+  call void @aslOut.release()
+  ret i64 0
+}
 
 define internal void @rterr.writeAll(i32 %fd, ptr %data, i64 %length) {
+entry:
+  %flushed = call i64 @aslOutFlush()
+  call void @rterr.writeRaw(i32 %fd, ptr %data, i64 %length)
+  ret void
+}
+
+define internal void @rterr.writeRaw(i32 %fd, ptr %data, i64 %length) {
 entry:
   br label %loop
 loop:
