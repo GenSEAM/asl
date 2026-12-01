@@ -26,7 +26,7 @@ fn testReadRoots! -> Bool
         (wr (line! ws (str "(:write :file \"" (k/joinPath scratch "out.txt") "\" :content \"x\")")))
         (cf (line! ws (str "(:write :file \"g.txt\" :contentFile \"" (k/joinPath scratch "note.txt") "\")")))
         (cfOther (line! ws (str "(:write :file \"h.txt\" :contentFile \"" (k/joinPath other "no.txt") "\")")))
-        (clean (g/runArgv! (list "rm" "-rf" base) (none) (none) 5000 0))]
+        (clean (pathRemove base))]
     (do
       (assert seeded "fixture written")
       (assert (stringContains? rd "scratch body") "a file under a named read-only root reads")
@@ -37,7 +37,7 @@ fn testReadRoots! -> Bool
       (assert (not (fileExists? (k/joinPath scratch "out.txt"))) "the refused write left no file")
       (assert (and (stringContains? cf ":status \"ok\"") (not (stringContains? cf "error-code"))) ":contentFile from a read-only root writes inside the workspace")
       (assert (stringContains? cfOther "ERR_TEXT_FILE") ":contentFile outside every root is refused")
-      (assert (= clean.code 0) "scratch removed")
+      (assert (ok? clean) "scratch removed")
       true))
 
 fn runTests -> Bool
