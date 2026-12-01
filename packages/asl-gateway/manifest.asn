@@ -19,6 +19,7 @@
     "aslGateway/htmlEntities"
     "aslGateway/search"
     "aslGateway/research"
+    "aslGateway/researchClean"
     "aslGateway/cockpit"
     "aslGateway/localTime"
     "aslGateway/omniApi"

@@ -5,7 +5,7 @@
       researchPrompt researchEntryLabel researchEntryProvider researchCall! breakerDownFor
       researchDebracket researchParse researchNorm researchWords researchQuoteFound researchVerify researchAuditPrompt researchAudit!
       auditVerdicts researchRelation researchExtract! executeResearchHub! researchRelationAsn formatResearchAsn
-      researchModeOf researchParts subQueries executeResearchPlan! stageSeconds stageEntry wallLeftMs
+      researchModeOf researchParts subQueries executeResearchPlan! stageSeconds stageEntry wallLeftMs subDeadline
       searchKeyNames withSearchKeys! researchEntryJson researchRoutesFor! researchGatewayRoutes! resolveResearchEntry! routeUpstream researchDepth researchModeAt! researchPipeline! researchCallRow researchLogCalls! researchSecretEnv! stageLeftFor mergeHub breakerOpen ddgStagger ddgSpreadMs scaleRpm acctKey acctPace! paceAcquire!]
   :i [(asl-json/json :a j)
       (pyText :a pt)
@@ -16,7 +16,8 @@
       (usage :a g)
       (usageLedger :a ul)
       (federation :a fed)
-      (secrets :a sc)])
+      (secrets :a sc)
+      (researchClean :a rc)])
 
 fn asnAtom s: String -> j/Json
   (j/jobj (list (pair "atom" (j/jstr s))))
@@ -407,21 +408,29 @@ fn fetchResult url: String fallback: j/Json r: srch/HttpResult decoded: (Result 
   (match r
     ((srch/httpFail e _) (notCrawled url fallback (str "fetchTimeoutOrError: " e.msg)))
     ((srch/httpResp code _ hs body)
-      (if (not (srch/httpOk? code))
-        (notCrawled url fallback "fetchTimeoutOrError")
-        (match decoded
-          ((err e) (notCrawled url fallback (str "fetchTimeoutOrError: " e.msg)))
-          ((ok html)
-            (if (isWafChallenge code html)
-              (notCrawled url fallback "wafChallenge")
-              (let [(clean (stripTagsAndWhitespace html))]
-                (if (isSpaShell html clean)
-                  (notCrawled url fallback "spaShell")
-                  (j/jobj (list (pair "url" (j/jstr url))
-                                (pair "distilledText" (if (stringEmpty? clean) fallback (j/jstr (pt/cpPrefix clean 1500))))
-                                (pair "tables" (extractHtmlTables html 2 5))
-                                (pair "codeBlocks" (extractHtmlCodeBlocks html 2))
-                                (pair "crawled" (j/jbool true))))))))))))
+      (let [(skip (rc/rawSkipReason url hs body))]
+        (cond
+          ((not (srch/httpOk? code)) (notCrawled url fallback "fetchTimeoutOrError"))
+          ((not (stringEmpty? skip)) (notCrawled url fallback skip))
+          (else
+            (match decoded
+              ((err e) (notCrawled url fallback (str "fetchTimeoutOrError: " e.msg)))
+              ((ok html)
+                (if (isWafChallenge code html)
+                  (notCrawled url fallback "wafChallenge")
+                  (let [(whole (stripTagsAndWhitespace html))
+                        (main (rc/mainHtml html))
+                        (clean (rc/dropBlobLines (stripTagsAndWhitespace main)))
+                        (stub (rc/stubReason clean))]
+                    (cond
+                      ((isSpaShell html whole) (notCrawled url fallback "spaShell"))
+                      ((and (not (stringEmpty? whole)) (not (stringEmpty? stub))) (notCrawled url fallback stub))
+                      (else
+                        (j/jobj (list (pair "url" (j/jstr url))
+                                      (pair "distilledText" (if (stringEmpty? clean) fallback (j/jstr (pt/cpPrefix clean 1500))))
+                                      (pair "tables" (extractHtmlTables main 2 5))
+                                      (pair "codeBlocks" (extractHtmlCodeBlocks main 2))
+                                      (pair "crawled" (j/jbool true)))))))))))))))
 
 fn ! fetchDecode! st: srch/HubState r: srch/HttpResult -> (Result String pt/PyErr)
   (match r
@@ -1507,7 +1516,7 @@ fn formatResearchAsn rep: j/Json triage: Bool -> (Result String pt/PyErr)
               (ok (pt/joinSep (fold (fn [(acc (List String)) (l (List String))] -> (List String) (listAppend acc l)) (list) lines) "\n"))))))))
 
 ; (:m :ref RESEARCH-DEPTH :do "depth as a declared mode: a (:mode ...) row of asl/packages/asl-gateway/researchModes.asn names every budget; pipeline plan = decompose the topic, research each sub-question as its own bounded unit, follow up only below the coverage floor, audit once, report coverage per sub-question; pipeline single is researchHubMain! unchanged")
-(schema PlanState (:f st srch/HubState) (:f searches Int64) (:f fetches Int64) (:f modelCalls Int64) (:f stopped String) (:f tried (List j/Json)) (:f errors (List j/Json)) (:f alias j/Json) (:f model j/Json) (:f dropped (List String)) (:f seen (List j/Json)) (:f writers (List j/Json)) (:f audits (List j/Json)) (:f spread Int64) (:f searchRpm Float64) (:f searchProvider String))
+(schema PlanState (:f st srch/HubState) (:f searches Int64) (:f fetches Int64) (:f modelCalls Int64) (:f stopped String) (:f tried (List j/Json)) (:f errors (List j/Json)) (:f alias j/Json) (:f model j/Json) (:f dropped (List String)) (:f seen (List j/Json)) (:f writers (List j/Json)) (:f audits (List j/Json)) (:f spread Int64) (:f searchRpm Float64) (:f searchProvider String) (:f subDeadlineMs Int64))
 
 fn modeInt mode: j/Json k: String -> Int64
   (match (optionOr (pt/jget mode k) (j/jnull)) ((j/jint v) v) (_ 0))
@@ -1712,6 +1721,7 @@ fn stageLeftFor mode: j/Json pending: Bool prompt: String startMs: Int64 clock: 
 ; (:m :do "empty = the run may go on; a model stage keeps :reserve stages back for the audit")
 fn budgetStop ps: PlanState mode: j/Json model: Bool reserve: Int64 startMs: Int64 clock: (fn [Int64] -> Int64) -> String
   (cond
+    ((and (> ps.subDeadlineMs 0) (>= (clock 0) ps.subDeadlineMs)) "subWall")
     ((< (stageLeftMs mode reserve startMs clock) 1) "wall")
     ((and model (>= (+ ps.modelCalls reserve) (modeInt mode "maxModelCalls"))) "modelCalls")
     ((and (not model) (>= ps.searches (modeInt mode "maxSearches"))) "searches")
@@ -1800,7 +1810,7 @@ fn ! unit! ps: PlanState mode: j/Json sub: j/Json queries: (List (Pair Bool Stri
         (match (listHead queries)
           ((none) (pair (ok (setStop sub "queriesExhausted")) ps))
           ((some q)
-            (let [(stop (roundStop ps mode reserve startMs clock))]
+            (let [(stop (roundStop (shareFor ps sub) mode reserve startMs clock))]
               (if (not (stringEmpty? stop))
                 (pair (ok (setStop sub "budget")) (noteStop ps stop))
                 (let [(sh (if (and (> ps.spread 1) (ddgBound ps.st mode)) (srch/hubSleep! ps.st (ddgSpreadMs ps.st ps.spread)) ps.st))
@@ -1818,7 +1828,7 @@ fn ! unit! ps: PlanState mode: j/Json sub: j/Json queries: (List (Pair Bool Stri
                         (unit! (psErrors ps1 (listOf (optionOr (pt/jget sd "errors") (j/jarr (list))))) mode sub1 rest
                                (map (fn [(r j/Json)] -> (Pair Bool j/Json) (pair (pairFirst q) r)) results) 0 entries triage reserve up dispatch startMs clock))))))))))
       (else
-        (let [(mstop (budgetStop ps mode true reserve startMs clock))
+        (let [(mstop (budgetStop (shareFor ps sub) mode true reserve startMs clock))
               (leftMs (fn [(u Int64)] -> Int64 (stageLeftMs mode reserve startMs clock)))
               (callLeftMs (fn [(u Int64)] -> Int64 (stageCallLeftMs mode reserve startMs clock)))
               (n (min room (- (modeInt mode "maxFetches") ps.fetches)))]
@@ -1933,7 +1943,8 @@ fn ! planSubs! ps: PlanState mode: j/Json stem: String root: String subs: (List 
           (else
             (let [(st0 (subStart mode stem sub))
                   (sub0 (pairFirst st0))
-                  (rp (unit! ps mode sub0 (pairSecond st0) (list) 0 entries triage reserve up dispatch startMs clock))]
+                  (rp0 (unit! (with ps :subDeadlineMs (subDeadline mode reserve startMs clock (listLength subs))) mode sub0 (pairSecond st0) (list) 0 entries triage reserve up dispatch startMs clock))
+                  (rp (pair (pairFirst rp0) (endShare ps (pairSecond rp0))))]
               (match (pairFirst rp)
                 ((err e) (planSubs! (pairSecond rp) mode stem root rest (listAppend acc (list (failSub sub0 e))) entries triage reserve up dispatch startMs clock))
                 ((ok sub1)
@@ -1977,9 +1988,27 @@ fn ! subAudit! ps: PlanState sub: j/Json up: (fn [String] -> j/Json) dispatch: (
                                  "auditor" (j/jobj (list (pair "alias" (optionOr (pt/jget aud "alias") (j/jnull))) (pair "model" (optionOr (pt/jget aud "model") (j/jnull))))))
                         ps1)))))))))
 
+; (:m :ref AUTOMATE-U03-CRAWL-NOISE :do "a per-sub-question wall: a sub-question may start searches and fetches until its even share of the stage wall left, split over the rounds still to run, so the first sub-questions of a :deep run cannot spend the wall the later ones need; a model call already started keeps the run's wall, time left unused rolls to the next round, and the last round has no share; 0 = no share")
+fn subDeadline mode: j/Json reserve: Int64 startMs: Int64 clock: (fn [Int64] -> Int64) rounds: Int64 -> Int64
+  (if (<= rounds 1)
+    0
+    (+ (clock 0) (/ (max 0 (stageLeftMs mode reserve startMs clock)) rounds)))
+
+; (:m :ref AUTOMATE-U03-CRAWL-NOISE :do "a sub-question that reached its share stops itself, not the run: the share ends with it and its subWall stop is not the run's")
+fn endShare before: PlanState after: PlanState -> PlanState
+  (with after :subDeadlineMs 0 :stopped (if (and (stringEmpty? before.stopped) (= after.stopped "subWall")) "" after.stopped))
+
+; (:m :ref AUTOMATE-U03-CRAWL-NOISE :do "the first batch of a sub-question is outside its share: a sub-question with no source yet may always search and fetch once, so the share stops greedy follow-ups, never a sub-question before its first evidence")
+fn shareFor ps: PlanState sub: j/Json -> PlanState
+  (if (listEmpty? (subList sub "evidence")) (with ps :subDeadlineMs 0) ps)
+
+fn roundsLeft n: Int64 w: Int64 -> Int64
+  (/ (+ n (- (max 1 w) 1)) (max 1 w))
+
 fn ! runSub! ps: PlanState mode: j/Json stem: String sub: j/Json entries: (List j/Json) triage: Bool reserve: Int64 up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) startMs: Int64 clock: (fn [Int64] -> Int64) -> (Pair (Result j/Json pt/PyErr) PlanState)
   (let [(s0 (subStart mode stem sub))
-        (rp (unit! ps mode (pairFirst s0) (pairSecond s0) (list) 0 entries triage reserve up dispatch startMs clock))]
+        (rp0 (unit! ps mode (pairFirst s0) (pairSecond s0) (list) 0 entries triage reserve up dispatch startMs clock))
+        (rp (pair (pairFirst rp0) (endShare ps (pairSecond rp0))))]
     (match (pairFirst rp)
       ((err e) rp)
       ((ok sub1)
@@ -2064,7 +2093,7 @@ fn dedupeSub sub: j/Json taken: (List j/Json) -> j/Json
 ; (:m :ref RESEARCH-FANOUT :do "a wave of sub-questions runs in forked workers (parMap), one worker per sub-question up to the mode's :concurrency; each worker gets an even share of the room left in the search, fetch and model-call budgets, researches and audits its own sub-question and hands its result back; the wave's children are then grown in order exactly as in the serial walk")
 fn ! planWave! ps: PlanState mode: j/Json stem: String root: String wave: (List j/Json) rest: (List j/Json) acc: (List j/Json) entries: (List j/Json) triage: Bool reserve: Int64 up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) startMs: Int64 clock: (fn [Int64] -> Int64) -> (Pair (Result (List j/Json) pt/PyErr) PlanState)
   (let [(w (listLength wave))
-        (outs (parMap (fn [(p (Pair Int64 j/Json))] -> (Pair (Result j/Json pt/PyErr) PlanState) (runSub! (workerPlan ps mode (pairFirst p) w) (workerMode ps mode (pairFirst p) w) stem (pairSecond p) (scaleRpm entries w) triage reserve up dispatch startMs clock)) (enumerate wave) w))
+        (outs (parMap (fn [(p (Pair Int64 j/Json))] -> (Pair (Result j/Json pt/PyErr) PlanState) (runSub! (with (workerPlan ps mode (pairFirst p) w) :subDeadlineMs (subDeadline mode reserve startMs clock (roundsLeft (+ w (listLength rest)) w))) (workerMode ps mode (pairFirst p) w) stem (pairSecond p) (scaleRpm entries w) triage reserve up dispatch startMs clock)) (enumerate wave) w))
         (psM (mergeWave ps (map pairSecond outs)))
         (folded (fold (fn [(a (Pair (Pair (List j/Json) (List j/Json)) (Pair PlanState (List j/Json)))) (p (Pair j/Json (Pair (Result j/Json pt/PyErr) PlanState)))] -> (Pair (Pair (List j/Json) (List j/Json)) (Pair PlanState (List j/Json)))
                         (let [(acc0 (pairFirst (pairFirst a))) (rest0 (optionOr (listTail (pairSecond (pairFirst a))) (list))) (ps0 (pairFirst (pairSecond a))) (taken (pairSecond (pairSecond a))) (sub (pairFirst p))]
@@ -2220,7 +2249,7 @@ fn ! executeResearchPlan! st: srch/HubState topic: String mode0: j/Json entries:
         (rep0 (j/jobj (list (pair "topic" (j/jstr topic)) (pair "depth" (j/jstr (modeStr mode "id"))) (pair "facts" (j/jarr (list))) (pair "sources" (j/jarr (list))))))
         (audits (if triage (list) (optionOr auditEntries (list))))
         (reserve (if (listEmpty? audits) 0 1))
-        (ps0 (PlanState :st st :searches 0 :fetches 0 :modelCalls 0 :stopped "" :tried (list) :errors (list) :alias (j/jnull) :model (j/jnull) :dropped (list) :seen (list) :writers (list) :audits audits :spread 1 :searchRpm (match (listHead (listAppend entries audits)) ((some e) (entryNum e "searchRpm")) ((none) 0.0)) :searchProvider (match (listHead (listAppend entries audits)) ((some e) (pt/pyStr (optionOr (pt/jget e "searchProvider") (j/jstr "")))) ((none) ""))))]
+        (ps0 (PlanState :st st :searches 0 :fetches 0 :modelCalls 0 :stopped "" :tried (list) :errors (list) :alias (j/jnull) :model (j/jnull) :dropped (list) :seen (list) :writers (list) :audits audits :spread 1 :searchRpm (match (listHead (listAppend entries audits)) ((some e) (entryNum e "searchRpm")) ((none) 0.0)) :subDeadlineMs 0 :searchProvider (match (listHead (listAppend entries audits)) ((some e) (pt/pyStr (optionOr (pt/jget e "searchProvider") (j/jstr "")))) ((none) ""))))]
     (cond
       ((stringEmpty? topic) (done rep0 "failed" "no topic" st))
       ((listEmpty? entries) (done rep0 "failed" "no research route is configured" st))
