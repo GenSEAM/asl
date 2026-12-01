@@ -1,5 +1,5 @@
 (module asl-target-llvm/sys
-  :x [resultTypeDecl optionTypeDecl sysCommonExterns sysExterns sysFunctions
+  :x [resultTypeDecl outFlushExtern optionTypeDecl sysCommonExterns sysExterns sysFunctions
       sysErrnoValueFn sysGetpidFn sysReadFn sysWriteFn sysCloseFn sysPreadFn sysPwriteFn
       sysKillFn sysFsyncFn sysFlockFn sysRenameFn sysChmodFn sysMkdirFn sysUnlinkFn sysRmdirFn
       sysSymlinkFn sysReadlinkFn sysSysconfFn sysClockGettimeFn sysUsleepFn
@@ -150,6 +150,10 @@ fn sysGetpidFn -> ty/SsaFunction
   (ty/ssaFunction "sysGetpid" (list) (list) (ty/tyI32)
     (list (block "entry" (list (callInstr "pid" (ty/tyI32) "getpid" (list))) (ty/termReturn "pid"))))
 
+; (:m :ref PRINT-BUFFERED :do "the stdout buffer's flush (rtError outBufLlvm); a read, a raw fd write and a spawn call it first, so a prompt is out before its answer is read, fdWrite output keeps its order with print, and a child never inherits unwritten output")
+fn outFlushExtern -> ty/SsaExtern
+  (ty/ssaExternNative "aslOutFlush" (list) (ty/tyI64))
+
 fn readExtern -> ty/SsaExtern
   (ty/ssaExternTyped "read" (list (ty/tyI32) (ty/tyPtr) (ty/tyI64)) (ty/tyI64))
 
@@ -162,7 +166,8 @@ fn sysReadFn -> ty/SsaFunction
                 (primInstr "alloc.isNull" (ty/tyI1) "rawPtrIsNull" (list "buf")))
           (ty/termBranch "alloc.isNull" (edgeTo "err") (edgeTo "call")))
         (block "call"
-          (list (callInstr "call.n" (ty/tyI64) "read" (list "fd" "buf" "max"))
+          (list (callInstr "call.outFlushed" (ty/tyI64) "aslOutFlush" (list))
+                (callInstr "call.n" (ty/tyI64) "read" (list "fd" "buf" "max"))
                 (int64Const "call.zero" 0)
                 (primInstr "call.isErr" (ty/tyI1) "ltInt" (list "call.n" "call.zero")))
           (ty/termBranch "call.isErr" (edgeTo "err") (edgeTo "ok")))
@@ -183,7 +188,7 @@ fn writeExtern -> ty/SsaExtern
 
 fn sysWriteFn -> ty/SsaFunction
   (errnoResultFn "sysWrite" (list (ty/ssaParam "fd" (ty/tyI32)) (ty/ssaParam "data" (ty/tyVal)))
-    (listAppend (stringToPtrInstrs "p" "data") (list (entryInstr "len" (ty/tyI64) "stringLength" (list "data"))))
+    (listAppend (cons (callInstr "outFlushed" (ty/tyI64) "aslOutFlush" (list)) (stringToPtrInstrs "p" "data")) (list (entryInstr "len" (ty/tyI64) "stringLength" (list "data"))))
     "write" (list "fd" "p" "len") "ltInt"
     (list (freeInstr "free.err" "p"))
     (listAppend (list (freeInstr "free.ok" "p")) (boxCallResult))
@@ -1117,7 +1122,7 @@ fn sysDirListFn facts: libc/TripleFacts -> (Result ty/SsaFunction String)
 
 fn sysExterns facts: libc/TripleFacts -> (List ty/SsaExtern)
   (listAppend (sysCommonExterns facts)
-    (listAppend (list (getpidExtern) (readExtern) (writeExtern) (closeExtern) (preadExtern) (pwriteExtern)
+    (listAppend (list (getpidExtern) (outFlushExtern) (readExtern) (writeExtern) (closeExtern) (preadExtern) (pwriteExtern)
           (killExtern) (fsyncExtern) (flockExtern) (renameExtern) (chmodExtern) (mkdirExtern)
           (unlinkExtern) (rmdirExtern) (symlinkExtern) (readlinkExtern) (sysconfExtern)
           (clockGettimeExtern) (usleepExtern) (strlenExtern) (getenvExtern) (fcntlExtern)
@@ -1276,6 +1281,7 @@ fn fileSlurpAs k: (Map String Int64) name: String mk: String -> ty/SsaFunction
       (block "rd" (list (primInstr "atI" (ty/tyI64) "rawAddI64" (list "bufAt" "len"))
                          (primInstr "at" (ty/tyPtr) "rawIntToPtr" (list "atI"))
                          (primInstr "room" (ty/tyI64) "subInt" (list "cap" "len"))
+                         (callInstr "gotOutFlushed" (ty/tyI64) "aslOutFlush" (list))
                          (callInstr "got" (ty/tyI64) "read" (list "fd" "at" "room"))
                          (primInstr "gotNeg" (ty/tyI1) "ltInt" (list "got" "zero")))
         (fileBr "gotNeg" "rdErr" "rdSome"))

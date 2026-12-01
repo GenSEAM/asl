@@ -936,7 +936,7 @@ fn fdReadFn pool: (Map String Int64) -> ty/SsaFunction
         (list (sys/callInstr "buf" (ty/tyPtr) "malloc" (list "max")) (prim "bufNull" (ty/tyI1) "rawPtrIsNull" (list "buf")))
         (branch "bufNull" "nomem" "doRead"))
       (sys/block "doRead"
-        (list (prim "fd32" (ty/tyI32) "rawNarrowI32" (list "fd")) (sys/callInstr "n" (ty/tyI64) "read" (list "fd32" "buf" "max"))
+        (list (prim "fd32" (ty/tyI32) "rawNarrowI32" (list "fd")) (sys/callInstr "outFlushed" (ty/tyI64) "aslOutFlush" (list)) (sys/callInstr "n" (ty/tyI64) "read" (list "fd32" "buf" "max"))
               (prim "readFailed" (ty/tyI1) "ltInt" (list "n" "zero")))
         (branch "readFailed" "readErr" "readOk"))
       (errnoBlock "readErr" (list (sys/callInstr "readErr.free" (ty/tyI64) "free" (list "buf"))))

@@ -13,6 +13,8 @@ fn rtErrorDecls -> (List String)
     "declare void @exit(i32)"
     "declare ptr @getenv(ptr)"
     "declare i32 @atexit(ptr)"
+    "declare i32 @isatty(i32)"
+    "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)"
     "declare i32 @unsetenv(ptr)"
     "declare void @longjmp(ptr, i32) noreturn")
 
@@ -20,7 +22,7 @@ fn wasmTrapImport -> String
   "declare void @asl.trap(ptr, ptr, i32) \"wasm-import-module\"=\"asl\" \"wasm-import-name\"=\"trap\""
 
 fn wasmRaiseFunction -> String
-  "define internal void @rterr.raise(ptr %code, ptr %msg, i64 %len) noreturn {\nentry:\n  %len32 = trunc i64 %len to i32\n  call void @asl.trap(ptr %code, ptr %msg, i32 %len32)\n  unreachable\n}"
+  "define internal void @rterr.raise(ptr %code, ptr %msg, i64 %len) noreturn {\nentry:\n  %flushed = call i64 @aslOutFlush()\n  %len32 = trunc i64 %len to i32\n  call void @asl.trap(ptr %code, ptr %msg, i32 %len32)\n  unreachable\n}"
 
 fn cText sym: String text: String -> String
   (str sym " = private unnamed_addr constant [" (+ (stringLength text) 1) " x i8] c\"" text "\\00\"")
@@ -112,12 +114,127 @@ fn constants -> (List String)
              (stringJoin (map (fn [(i Int64)] -> String (str "ptr @.rterr.tag." i)) (range 0 (listLength (tagNames)))) ", ") "]")
         (cText "@.rterr.line" "%s: %.*s"))))
 
+fn outBufBytes -> Int64
+  65536
+
+; (:m :ref PRINT-BUFFERED :do "stdout of print and println goes through one 64 KiB buffer instead of one write(2) per call (hexyl: about 15% of samples, 1M syscalls at 16 MiB); its first use asks isatty(1) once, so a terminal gets each line as it ends while a pipe or file gets full blocks, and registers the flush with atexit; a spin lock keeps parMap workers that print from tearing the buffer; so every exit() path (main returning, rterr.raise, gcFloorFail) writes it; every stderr write through rterr.writeAll flushes it first, so error text keeps its place after the output that came before it; an atexit that fails turns the buffer off (mode 4, every put writes through) rather than risk losing output")
+fn outBufLlvm -> (List String)
+  (list
+    (str "@aslOut.buf = internal global [" (outBufBytes) " x i8] zeroinitializer")
+    "@aslOut.used = internal global i64 0"
+    "@aslOut.mode = internal global i32 0"
+    "@aslOut.lock = internal global i32 0"
+    ""
+    "define internal void @aslOut.acquire() {"
+    "entry:"
+    "  br label %try"
+    "try:"
+    "  %pair = cmpxchg ptr @aslOut.lock, i32 0, i32 1 acquire monotonic"
+    "  %got = extractvalue { i32, i1 } %pair, 1"
+    "  br i1 %got, label %done, label %try"
+    "done:"
+    "  ret void"
+    "}"
+    ""
+    "define internal void @aslOut.release() {"
+    "entry:"
+    "  store atomic i32 0, ptr @aslOut.lock release, align 4"
+    "  ret void"
+    "}"
+    ""
+    "define internal void @aslOut.drain() {"
+    "entry:"
+    "  %n = load i64, ptr @aslOut.used"
+    "  %empty = icmp eq i64 %n, 0"
+    "  br i1 %empty, label %done, label %go"
+    "go:"
+    "  store i64 0, ptr @aslOut.used"
+    "  call void @rterr.writeRaw(i32 1, ptr @aslOut.buf, i64 %n)"
+    "  br label %done"
+    "done:"
+    "  ret void"
+    "}"
+    ""
+    "define internal i64 @aslOutFlush() {"
+    "entry:"
+    "  call void @aslOut.acquire()"
+    "  call void @aslOut.drain()"
+    "  call void @aslOut.release()"
+    "  ret i64 0"
+    "}"
+    ""
+    "define internal void @aslOutAtExit() {"
+    "entry:"
+    "  %f = call i64 @aslOutFlush()"
+    "  ret void"
+    "}"
+    ""
+    "define internal void @aslOutPut(ptr %data, i64 %len) {"
+    "entry:"
+    "  call void @aslOut.acquire()"
+    "  %mode0 = load i32, ptr @aslOut.mode"
+    "  %unset = icmp eq i32 %mode0, 0"
+    "  br i1 %unset, label %init, label %ready"
+    "init:"
+    "  %tty = call i32 @isatty(i32 1)"
+    "  %isTty = icmp ne i32 %tty, 0"
+    "  %kind = select i1 %isTty, i32 2, i32 1"
+    "  %reg = call i32 @atexit(ptr @aslOutAtExit)"
+    "  %hooked = icmp eq i32 %reg, 0"
+    "  %mode1 = select i1 %hooked, i32 %kind, i32 4"
+    "  store i32 %mode1, ptr @aslOut.mode"
+    "  br label %ready"
+    "ready:"
+    "  %mode = phi i32 [ %mode0, %entry ], [ %mode1, %init ]"
+    "  %through = icmp eq i32 %mode, 4"
+    "  br i1 %through, label %direct, label %room"
+    "room:"
+    "  %used = load i64, ptr @aslOut.used"
+    (str "  %left = sub i64 " (outBufBytes) ", %used")
+    "  %fits = icmp ule i64 %len, %left"
+    "  br i1 %fits, label %copy, label %spill"
+    "spill:"
+    "  call void @aslOut.drain()"
+    (str "  %big = icmp uge i64 %len, " (outBufBytes))
+    "  br i1 %big, label %direct, label %copy"
+    "direct:"
+    "  call void @aslOut.drain()"
+    "  call void @rterr.writeRaw(i32 1, ptr %data, i64 %len)"
+    "  br label %done"
+    "copy:"
+    "  %at = phi i64 [ %used, %room ], [ 0, %spill ]"
+    (str "  %dst = getelementptr [" (outBufBytes) " x i8], ptr @aslOut.buf, i64 0, i64 %at")
+    "  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %data, i64 %len, i1 false)"
+    "  %used1 = add i64 %at, %len"
+    "  store i64 %used1, ptr @aslOut.used"
+    "  %line = icmp eq i32 %mode, 2"
+    "  br i1 %line, label %scan, label %done"
+    "scan:"
+    "  %nl = call ptr @memchr(ptr %data, i32 10, i64 %len)"
+    "  %hasNl = icmp ne ptr %nl, null"
+    "  br i1 %hasNl, label %lineEnd, label %done"
+    "lineEnd:"
+    "  call void @aslOut.drain()"
+    "  br label %done"
+    "done:"
+    "  call void @aslOut.release()"
+    "  ret void"
+    "}"
+    "")
+
 fn rtErrorCoreLlvm -> (List String)
   (listAppend
-    (constants)
+    (listAppend (constants) (outBufLlvm))
     (list
       ""
       "define internal void @rterr.writeAll(i32 %fd, ptr %data, i64 %length) {"
+      "entry:"
+      "  %flushed = call i64 @aslOutFlush()"
+      "  call void @rterr.writeRaw(i32 %fd, ptr %data, i64 %length)"
+      "  ret void"
+      "}"
+      ""
+      "define internal void @rterr.writeRaw(i32 %fd, ptr %data, i64 %length) {"
       "entry:"
       "  br label %loop"
       "loop:"

@@ -3771,7 +3771,7 @@ fn hostDecls -> (List String)
   (list "declare ptr @getenv(ptr)" "declare ptr @getcwd(ptr, i64)" "declare ptr @fopen(ptr, ptr)" "declare i64 @fwrite(ptr, i64, i64, ptr)" "declare i32 @fclose(ptr)")
 
 fn hostDefined? name: String -> Bool
-  (or (listContains? (list "mkBytes" "mkBytesOwn" "aslLogSpawn") name) (listContains? (ffirt/ffiRtNames) name))
+  (or (listContains? (list "mkBytes" "mkBytesOwn" "aslLogSpawn" "aslOutFlush") name) (listContains? (ffirt/ffiRtNames) name))
 
 fn mathPiecesAll -> (List rterr/RefPiece)
   (mathPiecesFor (plainOpts))
