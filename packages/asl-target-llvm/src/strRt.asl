@@ -1,5 +1,5 @@
 (module asl-target-llvm/strRt
-  :x [strSplice joinFront splitFront splitHeader]
+  :x [strSplice joinFront splitFront splitHeader ownCall]
   :i [])
 
 ; (:m :ref STRING-JOIN-SPLIT :do "stringJoin and stringSplit build their result by repeated stringConcat and stringSlice in the prelude (every join level copies the whole text again, a split copies the text to Bytes and scans it byte by byte in ASL); on the untraced RC build the compiled preludeJoinAll and preludeSplit get a native front that sums the part lengths and allocates once, and that finds each separator with memmem and cuts every piece once, the reference bodies stay as $ref for every shape the front does not handle (fewer than two parts, an element that is not a String, an empty separator, a split with a start or an accumulator)")
@@ -197,9 +197,141 @@ fn splitFront -> String
 fn addFront text: String header: String front: String -> String
   (if (stringContains? text header) (stringReplace text header front) text)
 
+fn ownCall -> String
+  "call %Val @aslStr.own("
+
+fn ownHeader -> String
+  "define internal %Val @aslStr.own(ptr %args, i64 %count) {"
+
+; (:m :ref STR-CONCAT-FAST :do "the items after the first are Strings (the caller checked every tag); their bytes go one after another from dst, and the end is returned for the NUL")
+fn copyRestText -> String
+  (lines (list "define internal ptr @aslStr.copyRest(ptr %args, i64 %count, ptr %dst) {"
+               "entry:"
+               "  br label %loop"
+               "loop:"
+               "  %i = phi i64 [ 1, %entry ], [ %i1, %body ]"
+               "  %d = phi ptr [ %dst, %entry ], [ %d1, %body ]"
+               "  %end = icmp uge i64 %i, %count"
+               "  br i1 %end, label %done, label %body"
+               "body:"
+               "  %ip = getelementptr %Val, ptr %args, i64 %i"
+               "  %iv = load %Val, ptr %ip"
+               "  %iow = extractvalue %Val %iv, 1"
+               "  %io = inttoptr i64 %iow to ptr"
+               "  %ilp = getelementptr inbounds i8, ptr %io, i64 8"
+               "  %il = load i64, ptr %ilp"
+               "  %itx = getelementptr inbounds i8, ptr %io, i64 16"
+               "  call void @llvm.memcpy.p0.p0.i64(ptr %d, ptr %itx, i64 %il, i1 false)"
+               "  %d1 = getelementptr inbounds i8, ptr %d, i64 %il"
+               "  %i1 = add i64 %i, 1"
+               "  br label %loop"
+               "done:"
+               "  ret ptr %d"
+               "}"))
+
+; (:m :ref STR-CONCAT-FAST :do "a str whose first argument RC hands over (rc strOwned): when every argument is a String the result is built from the summed lengths with memcpy, no format buffer; a first argument held only here (count 0, a plain String cell, and under the traced runtime a pooled one, since large cells are not counted there) takes the rest in place when its cell has room, and otherwise moves to a cell with a quarter more room plus 16 bytes, so n appends to one accumulator copy O(n) bytes in all; the room is the header's allocated size, which every String allocation stamps; a shared first argument is copied to an exact cell and released; any other argument, or a result past 1 GiB, goes to asl_rt_format_many as before and the first argument is released after")
+fn ownText notrace: Bool -> String
+  (lines (list (ownHeader)
+               "entry:"
+               "  %a0 = load %Val, ptr %args"
+               "  %w0 = extractvalue %Val %a0, 0"
+               "  %t0 = and i64 %w0, 4294967295"
+               "  %ow = extractvalue %Val %a0, 1"
+               "  %s0 = icmp eq i64 %t0, 5"
+               "  %n0 = icmp ne i64 %ow, 0"
+               "  %ok0 = and i1 %s0, %n0"
+               "  br i1 %ok0, label %scan, label %slow"
+               "scan:"
+               "  %i = phi i64 [ 1, %entry ], [ %i1, %scanLen ]"
+               "  %tot = phi i64 [ 0, %entry ], [ %tot1, %scanLen ]"
+               "  %end = icmp uge i64 %i, %count"
+               "  br i1 %end, label %sized, label %scanItem"
+               "scanItem:"
+               "  %ip = getelementptr %Val, ptr %args, i64 %i"
+               "  %iv = load %Val, ptr %ip"
+               "  %iw = extractvalue %Val %iv, 0"
+               "  %it = and i64 %iw, 4294967295"
+               "  %iow = extractvalue %Val %iv, 1"
+               "  %is = icmp eq i64 %it, 5"
+               "  %inz = icmp ne i64 %iow, 0"
+               "  %iok = and i1 %is, %inz"
+               "  br i1 %iok, label %scanLen, label %slow"
+               "scanLen:"
+               "  %io = inttoptr i64 %iow to ptr"
+               "  %ilp = getelementptr inbounds i8, ptr %io, i64 8"
+               "  %il = load i64, ptr %ilp"
+               "  %tot1 = add i64 %tot, %il"
+               "  %i1 = add i64 %i, 1"
+               "  br label %scan"
+               "sized:"
+               "  %o = inttoptr i64 %ow to ptr"
+               "  %alp = getelementptr inbounds i8, ptr %o, i64 8"
+               "  %alen = load i64, ptr %alp"
+               "  %need = add i64 %alen, %tot"
+               "  %big = icmp ugt i64 %need, 1073741823"
+               "  br i1 %big, label %slow, label %head"
+               "head:"
+               "  %h = load i64, ptr %o"
+               "  %ty = lshr i64 %h, 32"
+               "  %ty8 = and i64 %ty, 255"
+               "  %cnt = lshr i64 %h, 48"
+               "  %cnt8 = and i64 %cnt, 255"
+               "  %plain = icmp eq i64 %ty8, 0"
+               "  %one = icmp eq i64 %cnt8, 0"
+               "  %own0 = and i1 %plain, %one"
+               (if notrace
+                 "  %own = and i1 %own0, true"
+                 "  %cls = lshr i64 %h, 56\n  %pooled = icmp ne i64 %cls, 255\n  %own = and i1 %own0, %pooled")
+               "  %n32 = and i64 %h, 4294967295"
+               "  %sane = icmp uge i64 %n32, 17"
+               "  %cap = sub i64 %n32, 17"
+               "  %room0 = icmp ule i64 %need, %cap"
+               "  %room = and i1 %sane, %room0"
+               "  %fits = and i1 %own, %room"
+               "  br i1 %fits, label %inPlace, label %fresh"
+               "inPlace:"
+               "  %d0 = getelementptr inbounds i8, ptr %o, i64 16"
+               "  %dst = getelementptr inbounds i8, ptr %d0, i64 %alen"
+               "  %e = call ptr @aslStr.copyRest(ptr %args, i64 %count, ptr %dst)"
+               "  store i8 0, ptr %e"
+               "  store i64 %need, ptr %alp"
+               "  ret %Val %a0"
+               "fresh:"
+               "  %slack = lshr i64 %need, 2"
+               "  %grown = add i64 %need, %slack"
+               "  %grown16 = add i64 %grown, 16"
+               "  %ncap = select i1 %own, i64 %grown16, i64 %need"
+               "  %bytes = add i64 %ncap, 17"
+               "  %new = call ptr @asl_alloc(i32 0, i64 %bytes)"
+               "  %nlp = getelementptr inbounds i8, ptr %new, i64 8"
+               "  store i64 %need, ptr %nlp"
+               "  %nd = getelementptr inbounds i8, ptr %new, i64 16"
+               "  %od = getelementptr inbounds i8, ptr %o, i64 16"
+               "  call void @llvm.memcpy.p0.p0.i64(ptr %nd, ptr %od, i64 %alen, i1 false)"
+               "  %nd1 = getelementptr inbounds i8, ptr %nd, i64 %alen"
+               "  %ne = call ptr @aslStr.copyRest(ptr %args, i64 %count, ptr %nd1)"
+               "  store i8 0, ptr %ne"
+               "  %dk = call tailcc i64 @aslRcDrop(%Val %a0)"
+               "  %nw = ptrtoint ptr %new to i64"
+               "  %r = insertvalue %Val { i64 5, i64 0 }, i64 %nw, 1"
+               "  ret %Val %r"
+               "slow:"
+               "  %sr = call %Val @asl_rt_format_many(ptr %args, i64 %count, i32 0)"
+               "  %dk2 = call tailcc i64 @aslRcDrop(%Val %a0)"
+               "  ret %Val %sr"
+               "}"))
+
+; (:m :ref STR-CONCAT-FAST :do "the helper is added once, only to a text that calls it, under both RC runtimes (its ownership test reads the runtime); the call and the define are matched at the start of an instruction and of a line, since a module that compiles this file (the CLI) holds both texts as string constants")
+fn ownSplice text: String notrace: Bool -> String
+  (if (and (stringContains? text (str " = " (ownCall) "ptr ")) (not (stringContains? text (str "\n" (ownHeader)))))
+    (str text "\n" (ownText notrace) "\n" (copyRestText) "\n")
+    text)
+
 ; (:m :ref STRING-JOIN-SPLIT :do "a text without the compiled define (the exact header, so a changed prelude parameter list drops the front) is returned unchanged; the memmem declaration is not added here: the module assembler declares it whenever the text carries the split header (ssa strFrontDecls), so a declare section and this text never hold two")
 fn strSplice text: String notrace: Bool -> String
-  (if (not notrace) text
-    (let [(joined (addFront text (joinHeader) (joinFront)))
-          (both (addFront joined (splitHeader) (splitFront)))]
-      both))
+  (ownSplice
+    (if (not notrace) text
+      (let [(joined (addFront text (joinHeader) (joinFront)))
+            (both (addFront joined (splitHeader) (splitFront)))]
+        both))
+    notrace)

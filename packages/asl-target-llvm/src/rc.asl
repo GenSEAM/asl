@@ -161,10 +161,24 @@ fn childEntry? name: String -> Bool
 fn childOrEntry? name: String -> Bool
   (listContains? (list "@listHeadOr" "@listTailOr" "@listGetOr") name)
 
+; (:m :ref STR-CONCAT-FAST :do "a str of two or more arguments whose first is a heap value takes that first one over, the rest stay borrowed: a first argument dying here arrives with no other holder, so (str acc x) on an accumulator appends in place; one still live after is duplicated before, so the callee sees it shared and copies; the instruction becomes strOwned, which ssa emits as aslStr.own")
+fn ownedStr? facts: Facts ins: ty/SsaInstr -> Bool
+  (match ins.op
+    ((ty/opBuiltin name args) (and (= name "str") (and (>= (listLength args) 2) (mapHas? facts.heap (optionOr (listHead args) "")))))
+    (_ false))
+
+fn ownedStrUses facts: Facts args: (List String) -> (List Use)
+  (listAppend (heapUses facts (list (optionOr (listHead args) "")) "consume") (heapUses facts (optionOr (listTail args) (list)) "borrow"))
+
+fn ownedStrInstr ins: ty/SsaInstr -> ty/SsaInstr
+  (match ins.op
+    ((ty/opBuiltin _ args) (ty/ssaInstr ins.dest ins.ty (ty/opBuiltin "strOwned" args)))
+    (_ ins))
+
 fn instrUses ctx: Ctx facts: Facts ins: ty/SsaInstr -> (List Use)
   (match ins.op
     ((ty/opCall callee args) (cond ((arenaEntry? callee) (heapUses facts args "consume")) ((builderFunction? ctx callee) (heapUses facts args "borrow")) ((or (arrayFresh? callee) (borrowExtern? callee)) (heapUses facts args "borrow")) ((opaqueFunction? ctx callee) (heapUses facts args "pin")) (else (callUses ctx facts callee args))))
-    ((ty/opBuiltin name args) (heapUses facts args (if (borrowBuiltin? name) "borrow" "pin")))
+    ((ty/opBuiltin name args) (if (ownedStr? facts ins) (ownedStrUses facts args) (heapUses facts args (if (borrowBuiltin? name) "borrow" "pin"))))
     ((ty/opEntry name args) (heapUses facts args (if (consumeEntry? name) "consume" "borrow")))
     ((ty/opCallClosure c args) (if (ownedCall? facts ins) (ownedUses facts ins) (heapUses facts (cons c args) "borrow")))
     ((ty/opMakeClosure _ caps) (heapUses facts caps "consume"))
@@ -652,7 +666,7 @@ fn rewriteInstr ctx: Ctx facts: Facts label: String tail: Bool w: Walk ins: ty/S
                     (else w.pend)))
         (live (union (mapRemove after ins.dest) (setOf (liveNames facts uses))))
         (raw (if (= (mapSize facts.rawSet) 0) w.raw (union (mapRemove w.raw ins.dest) (setOf (rawNamesOf facts uses)))))]
-    (Walk :live live :out (listAppend beforeIs (cons (if owned (ownedInstr ins) ins) (listAppend afterIs w.out))) :n (+ n0 (+ nPre (+ (listLength post) (+ (listLength dropShared) (listLength lateMoved))))) :pend pend :raw raw
+    (Walk :live live :out (listAppend beforeIs (cons (cond (owned (ownedInstr ins)) ((ownedStr? facts ins) (ownedStrInstr ins)) (else ins)) (listAppend afterIs w.out))) :n (+ n0 (+ nPre (+ (listLength post) (+ (listLength dropShared) (listLength lateMoved))))) :pend pend :raw raw
           :quiet w.quiet :moves (if (and (listEmpty? extra) (and (listEmpty? dropMoved) (listEmpty? lateMoved))) w.moves (union w.moves (setOf (listAppend extra (listAppend dropMoved lateMoved)))))))
 
 schema DropMove

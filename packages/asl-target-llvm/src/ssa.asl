@@ -2917,8 +2917,8 @@ fn moduleEnv m: ty/SsaModule -> ModEnv
           :opts (plainOpts))
 
 fn rtFormatBuiltin? name: String -> Bool
-  (or (= name "str") (= name "print") (= name "println") (= name "eprintln")
-      (= name "stringFromFloat64") (= name "stringToFloat64"))
+  (or (or (= name "str") (= name "strOwned")) (or (= name "print") (= name "println") (= name "eprintln")
+      (= name "stringFromFloat64") (= name "stringToFloat64")))
 
 fn formatEntryName? name: String -> Bool
   (listContains? (list "stringFromFloat64" "stringToFloat64" "stringFromInt64") name)
@@ -2955,11 +2955,16 @@ fn formatOutputCall dest: String name: String arr: String count: Int64 rc: Bool 
          (if rc (str "  " p ".format.drop = call tailcc i64 @" (rp/dropName) "(%Val " p ".format.text)\n") "")
          "  " p " = insertvalue %Val { i64 0, i64 0 }, i64 0, 1\n"))
 
+; (:m :ref STR-CONCAT-FAST :do "strOwned is a str whose first argument the RC pass handed over (rc ownedStr?); aslStr.own builds the result and releases or reuses that argument, strRt adds its body")
+fn ownedStrCall dest: String arr: String count: Int64 -> String
+  (str "  " (val dest) " = " (strrt/ownCall) arr ", i64 " count ")\n")
+
 fn emitFormatBuiltin dest: String name: String args: (List String) arr: String rc: Bool -> String
   (cond
     ((= name "stringFromFloat64") (formatFloatCall dest (optionOr (listGet args 0) "")))
     ((= name "stringToFloat64") (formatParseCall dest (optionOr (listGet args 0) "")))
     ((= name "str") (formatManyCall dest arr (listLength args)))
+    ((= name "strOwned") (ownedStrCall dest arr (listLength args)))
     (else (formatOutputCall dest name arr (listLength args) rc)))
 
 fn errorBuiltin? name: String n: Int64 -> Bool

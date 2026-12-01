@@ -1,0 +1,4 @@
+(:benchLock :id strAccum :date "2026-12-01" :method "asl perf asl/packages/asl-target-llvm/tests/fixtures/strAccum/strAccum.asl -- accum N: the CLI's cached notrace build run once under /usr/bin/time -l, instructions retired; N one-digit (str acc d) appends to one accumulator" :scope "Darwin arm64, Apple clang 17.0.0, shared mac under load (instruction counts do not depend on load)")
+(:row :id strAccumBefore :label "copying str, main dbf0c5f8c" :n1e4 72609236 :n1e5 3449858656 :ratio 47.5 :allocs1e5 99514)
+(:row :id strAccumAfter :label "STR-CONCAT-FAST" :n1e4 16492855 :n1e5 40851803 :ratio 2.48 :allocs1e5 25)
+(:bound :adopted true :maxInstr1e5 300000000 :maxRatio 12 :basis "perfAudit-20261201 STR-CONCAT-FAST gate: 1e5 appends at most 0.3e9 instructions (11.6e9 on the audit kernel), 10x the appends at most 12x the instructions")
