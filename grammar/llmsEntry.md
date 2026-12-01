@@ -2,33 +2,58 @@
 
 > Generated from asl/grammar/llmsEntry.md and asl/grammar/tools.asn by asl/packages/asl-target-sh/src/rules.asl, the installer's --render-rules mode; its --check-rules mode fails when this file differs from that render.
 
-AgentSlang is two things.
+Status: not released yet; the installer is under development. Install from source: `curl -fsSL https://aslang.dev/install.sh | sh` (clones the repository and builds the native `asl` CLI from the committed seed; needs git, clang, perl and bash), or `git clone https://github.com/GenSEAM/asl.git` and run `./bin/asl`.
 
-- ASL, the language: source files (.asl) and data files (.asn) are S-expressions with balanced parentheses. `asl check <file>` checks an .asl file on the stage-0 host and any other file for delimiter balance, `asl test <file>` runs a test suite, and `asl human help` lists the shell commands; the language section below says which engine enforces what.
-- asl, the toolbelt: `asl '<form> <form> ...'` runs file operations on the git repository that holds the working directory; the forms of one call run as one batch.
+ASL is a language of S-expressions for code (.asl) and data (.asn), and `asl` is a toolbelt that runs file operations on a repository. Verify a file with `asl check FILE` then `asl test FILE`; exit 0 and the executed assert count are the evidence.
 
-## The language
+## One complete module
 
-{{LANGUAGE}}
+Save as stack.asl:
 
-## Concepts
+```asl
+(module demo/stack
+  :x [push top runTests]
+  :i [])
 
-- Form: one parenthesised operation, such as `(:read :file "src/app.py" :symbol "greet")`.
-- Staging: (:edit) and (:write) stage changes in a buffer on disk outside the working tree, under .asl/vfs, or ~/.cache/asl/vfs/<hash> for a workspace without .asl; each ASL_SESSION has its own buffer. Staged changes persist across calls until (:flush) writes them or (:discard) drops them, and (:diff), (:check) and (:test) see staged content.
-- Transaction: (:txn :owns (<path> ...) <form> ...) stages, gates and flushes in one call, and restores every touched file when a nested step fails.
-- Receipt: every form answers with an ASN S-expression; asl exits 0 on success, 1 on rejected forms and 2 on syntax or balance errors.
-- Names: user and builtin names are camelCase whole words and predicates end in ?, such as stringLower and listEmpty?.
+fn push xs: (List Int64) x: Int64 -> (List Int64)
+  (cons x xs)
 
-## Registry and help
+fn top xs: (List Int64) -> Int64
+  (optionOr (listHead xs) 0)
 
-- `asl '(:tools)'` prints the live operation registry.
-- `asl '(:help :op read)'` shows an op's form (or only its parameters when the entry is long; `:full true` prints the whole entry), defaults, errors and related ops.
-- `asl '(:help :topic staging)'` explains a topic; topics: {{TOPICS}}.
+fn ! runTests -> Bool
+  (let [(xs (push (push (list) 1) 2))]
+    (do
+      (assert (= (top xs) 2) "last push is on top")
+      true))
+```
+
+Verify it: `asl check stack.asl` then `asl test stack.asl`.
 
 ## Package guides
 
 - Per-package usage guides (what works best, what is fast, what the limits are, each claim pointing at code, a test or a measured row) are listed in asl/grammar/packageGuides.md; each guide is a SKILL.md beside its skill.asn.
 
-## Operations
+## Rules
 
-{{OPS}}
+- Each bracket kind pairs exactly: ( ) forms, [ ] lists, { } records.
+- A library starts with `(module ws/name :x [exports] :i [(other/mod :a alias)])`; imports name modules, not paths.
+- A function is a bare line, `fn name a: Int64 -> Bool`, with its body indented below.
+- `(let [(a 1) (b (+ a 1))] body)` binds in sequence; `(with r :k v)` copies record r with field k set; fields read as `r.k`.
+- No nil, exception or try: `listHead`, `listGet`, `mapGet`, `stringSlice` return `(some v)` or `(none)`; failures are `(err e)`; unwrap with `match`, `optionOr` or `resultOr`.
+- Int and Float never mix; overflow and division by zero trap; conditions take only true or false.
+- Names are camelCase whole words; predicates end in `?` (`listEmpty?`, `stringContains?`). `len` and `head` do not exist.
+- A test exports `runTests`, returning true after at least one `(assert cond "msg")`.
+
+## Toolbelt
+
+- `asl '<form> <form> ...'` runs file operations as one batch on the repository holding the working directory.
+- `(:read :file "src/app.asl" :symbol "push")` reads a symbol; `(:edit)` and `(:write)` stage changes, `(:diff)` shows them, `(:flush)` writes them; `(:txn :owns (path) ...)` stages, gates and flushes in one call.
+- Every form answers with an ASN receipt; asl exits 0 on success, 1 on rejected forms, 2 on syntax errors.
+- `asl '(:tools)'` lists the operations; `asl '(:help :op read)'` explains one.
+
+## Links
+
+- Docs: https://aslang.dev/docs/
+- Repository: https://github.com/GenSEAM/asl
+- Site: https://aslang.dev/

@@ -2,6 +2,16 @@
   :x [runTests]
   :i [(aslAgent/journal :a j) (aslAgent/tests/parity :a t) (aslAgent/plan :a p) (aslAgent/core :a c) (asl-proc/coreProcess :a cp)])
 
+; (:m :ref TEST-UMASK-FIXTURE :do "journalWrite leaves a new file at the mode the umask allows: 420 (0644) under 022, 436 (0664) under 0002, so a fixture recorded as 420 failed on a host with umask 0002. This test names no umask of its own; it asks the machine what a plain created file gets and reads that mode as the recorded 420, the same canon runOpsTest#canonMode! uses. A mode that differs from the plain one still comes through unchanged, so a harness that recorded a wrong mode still differs. Dropping this canon (probe and mapping) is the mutant: the test then fails under umask 0002 at jw_empty_path and passes under 022. Other mode-comparing test found: asl/packages/asl-agent/tests/runOpsTest.asl already asks the machine via plainFileMode!/canonMode!; no other test in this package compares raw file modes")
+fn permBits m: Int64 -> Int64
+  (let [base (optionOr (envGet "TMPDIR") "/tmp")
+        probe (str base "/.aslParityModeProbe" (stringFromInt64 (procSelf)) (stringFromInt64 (monotonicNs)))
+        wrote (fileWrite probe "x")
+        plain (match (fileStat probe) ((ok st) (& st.mode 511)) ((err _) -1))
+        bits (& m 511)
+        gone (pathRemove probe)]
+    (if (= bits plain) 420 bits))
+
 fn fixturePath -> String
   "asl/packages/asl-agent/tests/journalParityFixtures.asn"
 
@@ -86,7 +96,7 @@ fn ! walk! root: String rel: String -> (List (Pair String String))
                 ((ok st)
                   (if st.isDir
                     (listAppend (listAppend acc (list (pair (str r "/") (t/sList (list (t/sStr (str r "/")) "nil" "nil"))))) (walk! root r))
-                    (listAppend acc (list (pair r (t/sList (list (t/sStr r) (t/sStr (norm root (resultOr (fileReadString full) ""))) (t/sInt (& st.mode 511)))))))))
+                    (listAppend acc (list (pair r (t/sList (list (t/sStr r) (t/sStr (norm root (resultOr (fileReadString full) ""))) (t/sInt (permBits st.mode)))))))))
                 ((err _) acc))))
           (list) names))
 
@@ -100,7 +110,7 @@ fn ! status! root: String rel: String -> String
 
 fn snapSer root: String s: j/Snapshot -> String
   (t/sDict (list (pair "bytes" (match s.bytes ((some b) (t/sStr (norm root b))) ((none) "nil")))
-                 (pair "mode" (t/sOptInt s.mode))
+                 (pair "mode" (t/sOptInt (match s.mode ((some m) (some (permBits m))) ((none) none))))
                  (pair "dirs" (t/sStrs (map (fn [d] (norm root d)) s.dirs)))))
 
 fn filesSer root: String w: j/Written -> String
@@ -220,4 +230,9 @@ fn ! runTests -> Bool
         passed (t/replay! (fixturePath) fns (fn [fname args] (dispatch! (monotonicNs) fname args)))]
     (do
       (assert (= (stringLength (baseSha)) 40) "the fixture names its 40-hex base")
+      (let [r (tempRoot! 999999)
+            wrote (fileWrite (str r "/probe.txt") "x")
+            tree (tree! r)
+            gone (pathRemove r)]
+        (assert (stringContains? tree " 420)") "a created file is compared as mode 420 whatever the umask"))
       (> passed 0)))
