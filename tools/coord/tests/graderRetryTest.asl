@@ -22,6 +22,14 @@ fn ! round! ctx: cd/Ctx u: st/Task v: String sig: String -> cd/CUnit
         (_ (cd/finish! ctx u c (cd/Res :tiers "" :ok 0 :wt "" :branch "" :model "m" :tokens 0 :costMicro 0 :claimedGreen 0 :sig sig :ms 0 :exit 0 :asserts 0 :verdict v)))]
     (cur ctx u.id))
 
+; (:m :ref COND-TRACK :do "GRADER-UNAVAILABLE-RECEIPT: a write that ends needsReview with green gates and an unavailable spec check carries the ladder: signature, so finish! on a writing unit goes to the grader retry, not to a writer failure")
+fn ! writeRound! ctx: cd/Ctx u: st/Task sig: String -> cd/CUnit
+  (let [(epoch (match (st/claim! ctx.dir u.id "graderRetryTest" 600000) ((ok t) (match (st/parseLease t) ((ok l) l.epoch) ((err _) 0))) ((err _) 0)))
+        (c (with (pf/cuIn u.id "writing" "" (str "sh/" u.id)) :epoch epoch :launched 1))
+        (_ (cd/writeCUnit! ctx.dir c))
+        (_ (cd/finish! ctx u c (cd/Res :tiers "" :ok 0 :wt "" :branch "" :model "m" :tokens 0 :costMicro 0 :claimedGreen 0 :sig sig :ms 0 :exit 1 :asserts 0 :verdict "")))]
+    (cur ctx u.id))
+
 fn ! runTests -> Bool
   (let [(root (pf/scratch "graderRetry" "w"))
         (_ (pf/cleanup root))
@@ -41,6 +49,11 @@ fn ! runTests -> Bool
         (retries (readOr (cd/graderRetriesPath store)))
         (f1 (round! ctx u "fail" "reviewer asks for the missing bound check"))
         (afterFail (cd/graderRetries store "G1"))
+        (uW (pf/unitIn "G2" "true"))
+        (_ (st/put! store uW))
+        (w1 (writeRound! ctx uW (cd/graderUnavailableWriteSig)))
+        (wJournal (readOr (cd/journalPath store)))
+        (wRetries (readOr (cd/graderRetriesPath store)))
         (_ (pf/cleanup root))
         (stubGone (fr/stubRemove!))]
     (do (assert (and (= g1.st "awaitReview") (= g1.fails 0) (= g1.owed 0) (= g1.parked 0)) (str "a ladder error is no review failure: " g1.st " fails " (stringFromInt64 g1.fails)))
@@ -51,4 +64,5 @@ fn ! runTests -> Bool
         (assert (and (= g3.st "blocked") (stringStartsWith? g3.sig "ladder:") (= g3.fails 0)) (str "past blockedRetryMax tries it blocks as an infrastructure escalation: " g3.st " " g3.sig))
         (assert (stringContains? retries "graderRetry") "each try is a graderRetries row")
         (assert (and (= f1.fails 1) (= (pairFirst afterFail) 0)) (str "a real refusal counts a rung and clears the run: " (stringFromInt64 f1.fails)))
+        (assert (and (= w1.st "awaitReview") (= w1.fails 0) (stringContains? wRetries "\"G2\"") (not (stringContains? wJournal ":unit \"G2\" :from writing :to ready"))) (str "a writer stop that is only a grader outage goes to the grader retry: " w1.st " fails " (stringFromInt64 w1.fails)))
         true))

@@ -88,8 +88,8 @@ fn ! runMain -> Bool
         (assert (and (= d1 0) (= ms1.st "reviewing") (= d2 0) (= ms2.st "reviewing")) (str "a unit mid-stage is not closed: " (stringFromInt64 d1) " " ms1.st))
         (assert (= (count j2 "(:closeDeferred :unit \"MS\" :st reviewing") 1) (str "deferred is journalled once over two drains: " j2))
         (assert (= (count j2 "(:closeUnknown :unit \"NOPE\"") 1) "an unknown id is journalled once and dropped")
-        (assert (and (= d3 1) (= ms3.st "merged") (= d4 0)) (str "the kept request closes the unit once it left its stage: " (stringFromInt64 d3) " " ms3.st))
-        (assert (and (= d5 1) (= mg.st "merged")) (str "a merging unit with no train launched closes: " mg.st))
+        (assert (and (= d3 1) (= ms3.st "closedUnmerged") (= d4 0)) (str "the kept request closes the unit once it left its stage: " (stringFromInt64 d3) " " ms3.st))
+        (assert (and (= d5 1) (= mg.st "closedUnmerged")) (str "a merging unit with no train launched closes: " mg.st))
         (assert stubGone "stand-in host removed")
         true))
 
@@ -173,7 +173,7 @@ fn ! testPassenger -> Bool
         (d2 (cd/closeDrain! ctx))
         (ps2 (cuOf store "PS"))
         (_ (pf/cleanup store))]
-    (do (assert (and (= d2 1) (= ps2.st "merged")) (str "once the leader's train is gone the passenger closes: " (stringFromInt64 d2) " " ps2.st))
+    (do (assert (and (= d2 1) (= ps2.st "closedUnmerged")) (str "once the leader's train is gone the passenger closes: " (stringFromInt64 d2) " " ps2.st))
         true))
 
 fn ! runTests -> Bool

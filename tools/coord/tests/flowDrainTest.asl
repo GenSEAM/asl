@@ -150,7 +150,7 @@ fn ! testCloseStoreDone root: String -> Bool
         (_ (fileWrite (str dir "/repo.path") repo))
         (refBefore (cd/gitOut repo (list "rev-parse" "--verify" "--quiet" "refs/heads/shBase/CD")))
         (before (match (st/claim! dir "CE" "flowDrainTest" 600000) ((ok _) "claimed") ((err e) e)))
-        (closed (cd/closeOne! (ctxOf dir) "CD"))
+        (closed (cd/closeOneAs! (ctxOf dir) "CD" "merged"))
         (row (unitOf! dir "CD"))
         (refAfter (cd/gitOut repo (list "rev-parse" "--verify" "--quiet" "refs/heads/shBase/CD")))
         (_ (cd/gitOut repo (list "branch" "shBase/CF")))
@@ -256,7 +256,7 @@ fn ! testLows root: String -> Bool
         (_ (fileWrite (str dir "/runs/Q-mergeRed.txt") "(:mergeRed :round 1)\n"))
         (_ (fileWrite (str dir "/runs/K-mergeRed.txt") "(:mergeRed :round 1)\n"))
         (requeued (cd/requeueOne! ctx (resultOr (st/readUnits! dir) (list)) "Q"))
-        (closed (cd/closeOne! ctx "K"))
+        (closed (cd/closeOneAs! ctx "K" "merged"))
         (_ (seed! dir "S" "merging" (with (pf/cuIn "S" "merging" "" "sh/S") :await "solo")))
         (s1 (cd/mergeRedFix! ctx (with (pf/cuIn "S" "merging" "" "sh/S") :await "solo") "train red: a/tests/aTest.asl" (cd/MergeRed :suites (list "(:suite \"a/tests/aTest.asl\")") :more 0 :key "k1") 1 2 5))
         (_ (seed! dir "P" "merging" (pf/cuIn "P" "merging" "" "sh/P")))
@@ -290,7 +290,7 @@ fn ! flowCase root: String name: String ladder: String tokens: Int64 -> (List St
         (_ (cd/writeCUnit! dir (with (pf/cuIn "M1" "merging" "" "sh/M1") :epoch (ep "M1"))))
         (_ (cd/writeCUnit! dir (with (pf/cuIn "M2" "merging" "" "sh/M2") :epoch (ep "M2"))))
         (_ (cd/writeCUnit! dir (pf/cuIn "N1" "ready" "" "")))
-        (_ (cd/writeCUnit! dir (pf/cuIn "X1" "ready" "" "sh/X1")))
+        (_ (cd/writeCUnit! dir (with (pf/cuIn "X1" "ready" "" "sh/X1") :owed 1)))
         (_ (if (stringEmpty? ladder) () (let [(_ (fileWrite (str dir "/ladder.asn") (str ladder "\n")))] ())))
         (_ (cd/tick! (ctxTok dir tokens)))
         (m1 (cuOf! dir "M1"))]
@@ -687,7 +687,7 @@ fn ! testPlanSettled root: String -> Bool
         (closed (cd/closeOne! (ctxOf dir) "P9"))]
     (do (assert settled "a needsPlan unit counts as settled")
         (assert closed "close takes a needsPlan unit")
-        (assert (= (cuOf! dir "P9").st "merged") (str "and closes it: " (cuOf! dir "P9").st))
+        (assert (= (cuOf! dir "P9").st "closedUnmerged") (str "and closes it: " (cuOf! dir "P9").st))
         true))
 
 fn ! testNeedsPlan root: String -> Bool
@@ -749,10 +749,10 @@ fn ! testBound root: String -> Bool
         (assert (not (listEmpty? (cd/attemptsErrors "(:attempts :maxWrites 0)"))) "a bound below 1 is rejected")
         (assert (not (listEmpty? (cd/attemptsErrors "(:attempts :maxWrites 12 :per day)"))) "an unknown key is rejected")
         (assert (= (cd/attemptsMax "") -1) "no row: no bound")
-        (assert (= on (list "blocked 2 writeBound: 2 writes" "writing 1" "writing 2" "ready 2" "ready 1")) (str "bound: park at 2, operator requeue restarts, admission counts, automatic requeue keeps, review fix owed: " (stringJoin on "|")))
+        (assert (= on (list "blocked 2 writeCap: 2 writes, last stop none" "writing 1" "writing 2" "ready 2" "ready 1")) (str "bound: park at 2, operator requeue restarts, admission counts, automatic requeue keeps, review fix owed: " (stringJoin on "|")))
         (assert (stringStartsWith? (optionOr (listHead off) "") "writing 2") (str "no row: the unit is written again as today and nothing is counted: " (stringJoin off "|")))
         (assert (= (listGet off 2) (some "writing 1")) (str "no row: an admission adds nothing: " (stringJoin off "|")))
-        (assert (stringContains? esc "(:escalate :unit \"B1\" :seen \"writeBound: 2 writes\"") (str "one escalation row names the park: " esc))
+        (assert (stringContains? esc "(:escalate :unit \"B1\" :seen \"writeCap: 2 writes, last stop none\"") (str "one escalation row names the park: " esc))
         (assert (stringStartsWith? (optionOr (listHead bad) "") "writing") "a rejected row bounds nothing")
         (assert (listAny? (fn [(p String)] -> Bool (stringStartsWith? p "ladder attempts: :maxWrites 0")) (cd/ladderProblems (str root "/boundBad"))) "and is a ladder problem")
         (assert (not (stringContains? row ":writes")) "a row with no counted write is written as before")

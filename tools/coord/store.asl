@@ -205,7 +205,7 @@ fn ownsClash u: Task held: (List Lease) -> String
     ((none) ""))
 
 fn blockedBy u: Task units: (List Task) -> String
-  (match (listFind (fn [(a String)] -> Bool (match (unitOf units a) ((some p) (!= p.st "done")) ((none) true))) u.after)
+  (match (listFind (fn [(a String)] -> Bool (match (unitOf units a) ((some p) (or (!= p.st "done") (listContains? (list "closedUnmerged" "superseded") p.receipt))) ((none) true))) u.after)
     ((some a) a)
     ((none) ""))
 

@@ -1896,7 +1896,7 @@ fn ! testOwnsDoc -> Bool
         (wipNames (stringTrim (cd/gitOut wpPath (list "show" "--name-only" "--format=" "HEAD")).out))
         (_ (cleanup root))]
     (do (assert (stringContains? wipNames "asl/packages/pk2/doc.asn") (str "a wip commit of a unit owning pk2/src keeps its new pk2/doc.asn: " wipNames))
-        (assert (= rN4.ok 0) (str "needsReview with green gates but a debt recorded at this head is not written: " rN4.sig))
+        (assert (and (= rN4.ok 0) (cd/graderUnavailableSig? rN4.sig)) (str "needsReview with green gates but a debt recorded at this head is not written, and an unavailable grader is named as the grader's outage, not a writer failure: " rN4.sig))
         (assert (and (= r3.ok 1) (and (stringContains? jrn3 "(:cardsInfra :unit \"D3\"") (and (not (stringContains? n3 "cards/index.asn")) (not (stringContains? n3 "missing.asn"))))) (str "a generator that fails is infrastructure: the write stands (ok 1), the journal says cardsInfra, no harness commit of cards or missing.asn: " n3))
         (assert (and (stringContains? n1 "asl/packages/asl-know/missing.asn") (stringContains? n1 "asl/packages/asl-know/cards/index.asn")) (str "the harness commit also carries the shrunk missing.asn and the generator's index: " n1))
         (assert (and (not (stringContains? ref1 "cards/pk.asn")) (stringContains? ref1 "cards/other.asn")) (str "the writer owns its package card and no other: refused " ref1))
