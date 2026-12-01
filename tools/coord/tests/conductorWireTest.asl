@@ -964,7 +964,7 @@ fn ! testWriteCarriesBase -> Bool
         (_ (dirCreate root))
         (repo (aheadRepo root))
         (dir (str root "/store"))
-        (rc (cd/realCfg (list "--repo" repo "--home" (str root "/home") "--worktrees" (str root "/wts")) dir))
+        (rc (cd/realCfg (list "--repo" repo "--home" (str root "/home") "--worktrees" (str root "/wts") "--attractor-ab" "off") dir))
         (seen (str root "/seenExtra"))
         (run (fn [(rcx cd/RealCfg) (lane String) (id String) (prof String) (p String) (task String) (owns (List String)) (gates (List String)) (extra String)] -> fr/Done
                (let [(_ (fileAppend seen (str id "=" extra "\n")))] (fr/Done :idx 0 :exit 1 :out "" :ms 0 :verdict "exit"))))

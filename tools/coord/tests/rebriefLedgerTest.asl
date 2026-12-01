@@ -50,6 +50,8 @@ fn ! testRebrief root: String -> Bool
         (assert (not (stringContains? text "old task of R1")) "the old row is gone from the ledger")
         (assert (stringContains? text "task of R2") "the other row of the ledger stays")
         (assert (stringEndsWith? text "\n") "the ledger keeps its final newline")
+        (assert (= (listLength (filter (fn [(l String)] -> Bool (stringContains? l ":id R2")) (stringLines text))) 1) (str "the other row is not duplicated: " text))
+        (assert (= (listLength (filter (fn [(l String)] -> Bool (stringContains? l ":id R1")) (stringLines text))) 1) (str "the rebrief row is not duplicated: " text))
         (assert (= (readOr (str dir "/tasks/R1.txt")) "new task of R1") (str "two imports keep the rebrief task: " (readOr (str dir "/tasks/R1.txt"))))
         (assert (and (= u1.gate "./bin/asl test b.asl") (= u1.owns (list "b.txt"))) (str "and its gate and owns: " u1.gate))
         (assert (= (count dir "(:refresh ") refreshes0) "the imports journal no refresh after the rebrief")
