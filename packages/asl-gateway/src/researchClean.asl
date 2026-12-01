@@ -2,7 +2,7 @@
   :x [contentType binaryReason rawSkipReason dropRawBlocks mainHtml blobLine? dropBlobLines stubReason]
   :i [(pyText :a pt)])
 
-; (:m :ref AUTOMATE-U03-CRAWL-NOISE :do "a fetched page is cleaned before fact extraction: live deep runs fed YouTube ytcfg JS, raw %PDF bytes, SPA stubs and Discourse JSON to the extractor and spent the wall on them; every skip names its reason so a report shows why a source held no text")
+; (:m :ref U02-CRAWL-CLEAN :do "a fetched page is cleaned before fact extraction: live deep runs fed YouTube ytcfg JS, raw %PDF bytes, SPA stubs and Discourse JSON to the extractor and spent the wall on them; every skip names its reason so a report shows why a source held no text")
 fn contentType hs: (List (Pair String String)) -> String
   (match (listHead (filter (fn [(h (Pair String String))] -> Bool (= (pt/asciiLower (pairFirst h)) "content-type")) hs))
     ((none) "")

@@ -2,7 +2,7 @@
   :x [runTests]
   :i [(asl-json/json :a j) (pyText :a pt) (search :a srch) (research :a rs) (asl-tools/fleet/run :a fr)])
 
-; (:m :ref AUTOMATE-U03-CRAWL-NOISE :do "five sub-questions under a tight wall on a virtual clock: the clock is the cost of the requests the stub curl served (a search or a page 10 s, a slow page 25 s), so the run is deterministic and never waits")
+; (:m :ref U03-CRAWL-WALLCAP :do "five sub-questions under a tight wall on a virtual clock: the clock is the cost of the requests the stub curl served (a search or a page 10 s, a slow page 25 s), so the run is deterministic and never waits")
 fn topic -> String
   "Pumps: (1) apex noise; (2) bravo heat; (3) cobalt wear; (4) delta drift; (5) echo slip"
 

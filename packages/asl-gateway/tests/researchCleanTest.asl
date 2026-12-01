@@ -2,7 +2,7 @@
   :x [runTests]
   :i [(asl-json/json :a j) (pyText :a pt) (search :a srch) (research :a rs) (researchClean :a rc)])
 
-; (:m :ref AUTOMATE-U03-CRAWL-NOISE :do "fixture pages shaped like the noise live deep runs fed the extractor (YouTube bootstrap JS cut mid-script, a %PDF-1.7 body, a GitHub SPA error stub, a Discourse topic_list JSON body, EUR-Lex style navigation) go through fetchResult, the seam the crawler uses; no network")
+; (:m :ref U02-CRAWL-CLEAN :do "fixture pages shaped like the noise live deep runs fed the extractor (YouTube bootstrap JS cut mid-script, a %PDF-1.7 body, a GitHub SPA error stub, a Discourse topic_list JSON body, EUR-Lex style navigation) go through fetchResult, the seam the crawler uses; no network")
 fn ytLike -> String
   (str "<html><head><script>var ytcfg={\"CLIENT_CANARY_STATE\":\"none\",\"INNERTUBE_API_KEY\":\"k\"};</script>"
        "<script nonce=\"x\">window.ytBootstrapConfig = {\"flags\":{\"a\":true,\"b\":false}};</script></head><body>"
@@ -72,5 +72,6 @@ fn ! runTests -> Bool
       (assert (pt/hasSubstr (text (fetched "https://ok.test/m" "text/html" "<html><body><main id=\"x\"><div></div></main><p>Text outside an empty main.</p></body></html>")) "outside an empty main") "an empty <main> shell does not hide the page text")
       (assert (and (crawled? (fetched "https://ok.test/r" "text/plain" "[1] The valve leaks 3 ml.")) (stringEmpty? (rc/rawSkipReason "https://ok.test/u" (list (pair "Content-Type" "text/html; charset=utf-16")) (str "a" (pt/byteStr 0) "b")))) "a bracketed reference is prose and declared UTF-16 text is not binary")
       (assert (= (rc/rawSkipReason "https://ok.test/z" (list (pair "Content-Type" "text/html")) (str "a" (pt/byteStr 0) "b")) "binaryBytes") "undeclared NUL bytes are binary")
+      (assert (let [(r (fetched "https://p.test/10" "text/html" "<p>   </p>"))] (and (not (crawled? r)) (= (note r) "emptyPage") (= (text r) "search snippet"))) "a page with no text is not reported as crawled; the snippet stands in and the note says why")
       (assert (= (rc/binaryReason "image/png" false "abc") "binaryContentType") "an image content type is binary")
       true))

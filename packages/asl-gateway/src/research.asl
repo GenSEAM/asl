@@ -424,10 +424,11 @@ fn fetchResult url: String fallback: j/Json r: srch/HttpResult decoded: (Result 
                         (stub (rc/stubReason clean))]
                     (cond
                       ((isSpaShell html whole) (notCrawled url fallback "spaShell"))
-                      ((and (not (stringEmpty? whole)) (not (stringEmpty? stub))) (notCrawled url fallback stub))
+                      ((stringEmpty? whole) (notCrawled url fallback "emptyPage"))
+                      ((not (stringEmpty? stub)) (notCrawled url fallback stub))
                       (else
                         (j/jobj (list (pair "url" (j/jstr url))
-                                      (pair "distilledText" (if (stringEmpty? clean) fallback (j/jstr (pt/cpPrefix clean 1500))))
+                                      (pair "distilledText" (j/jstr (pt/cpPrefix clean 1500)))
                                       (pair "tables" (extractHtmlTables main 2 5))
                                       (pair "codeBlocks" (extractHtmlCodeBlocks main 2))
                                       (pair "crawled" (j/jbool true)))))))))))))))
@@ -1988,17 +1989,17 @@ fn ! subAudit! ps: PlanState sub: j/Json up: (fn [String] -> j/Json) dispatch: (
                                  "auditor" (j/jobj (list (pair "alias" (optionOr (pt/jget aud "alias") (j/jnull))) (pair "model" (optionOr (pt/jget aud "model") (j/jnull))))))
                         ps1)))))))))
 
-; (:m :ref AUTOMATE-U03-CRAWL-NOISE :do "a per-sub-question wall: a sub-question may start searches and fetches until its even share of the stage wall left, split over the rounds still to run, so the first sub-questions of a :deep run cannot spend the wall the later ones need; a model call already started keeps the run's wall, time left unused rolls to the next round, and the last round has no share; 0 = no share")
+; (:m :ref U03-CRAWL-WALLCAP :do "a per-sub-question wall: a sub-question may start searches and fetches until its even share of the stage wall left, split over the rounds still to run, so the first sub-questions of a :deep run cannot spend the wall the later ones need; a model call already started keeps the run's wall, time left unused rolls to the next round, and the last round has no share; 0 = no share")
 fn subDeadline mode: j/Json reserve: Int64 startMs: Int64 clock: (fn [Int64] -> Int64) rounds: Int64 -> Int64
   (if (<= rounds 1)
     0
     (+ (clock 0) (/ (max 0 (stageLeftMs mode reserve startMs clock)) rounds)))
 
-; (:m :ref AUTOMATE-U03-CRAWL-NOISE :do "a sub-question that reached its share stops itself, not the run: the share ends with it and its subWall stop is not the run's")
+; (:m :ref U03-CRAWL-WALLCAP :do "a sub-question that reached its share stops itself, not the run: the share ends with it and its subWall stop is not the run's")
 fn endShare before: PlanState after: PlanState -> PlanState
   (with after :subDeadlineMs 0 :stopped (if (and (stringEmpty? before.stopped) (= after.stopped "subWall")) "" after.stopped))
 
-; (:m :ref AUTOMATE-U03-CRAWL-NOISE :do "the first batch of a sub-question is outside its share: a sub-question with no source yet may always search and fetch once, so the share stops greedy follow-ups, never a sub-question before its first evidence")
+; (:m :ref U03-CRAWL-WALLCAP :do "the first batch of a sub-question is outside its share: a sub-question with no source yet may always search and fetch once, so the share stops greedy follow-ups, never a sub-question before its first evidence")
 fn shareFor ps: PlanState sub: j/Json -> PlanState
   (if (listEmpty? (subList sub "evidence")) (with ps :subDeadlineMs 0) ps)
 
