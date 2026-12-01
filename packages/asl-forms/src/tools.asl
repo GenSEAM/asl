@@ -401,7 +401,7 @@ fn nearTail names: (List String) target: String fallbackAll: Bool -> String
 fn missingRegistry id: Int64 op: String -> s/KnowOutcome
   (s/badLine (str (s/stepHead id op) " :status \"rejected\" :error-code \":ERR_REGISTRY_MISSING\" :message \"tools.asn registry not found\")"))
 
-fn toolsStep! ctx: s/KnowCtx id: Int64 kw: (Map String String) args: (List String) -> s/KnowOutcome
+fn toolsListStep! ctx: s/KnowCtx id: Int64 kw: (Map String String) args: (List String) -> s/KnowOutcome
   (match (loadRegistry! ctx)
     ((none) (missingRegistry id "tools"))
     ((some reg)
@@ -419,6 +419,36 @@ fn toolsStep! ctx: s/KnowCtx id: Int64 kw: (Map String String) args: (List Strin
                                 (str "(:op :" o.name " " (s/quoted o.paramsSummary) " " (s/quoted (s/pyStrip (stringJoin (s/splitLinesPy d) " "))) ")")))
                             vis))]
             (s/okLine (str (s/stepHead id "tools") " :status \"ok\" :v 2 :workspace " (s/quoted (k/baseName (realOr! ctx.ws))) " :help \"(:help :op x) | (:help :topic t)\" :ops (\n    " (stringJoin lines "\n    ") "\n  ))")))))))
+
+; (:m :ref CLI-AGENT-HELP :do "(:tools :brief true) answers with the intent-to-form card the bare asl prints, from the same rows as asl-cli/agentHelp; the registry here is asl-forms' own, so a row whose op is unknown is named in :err; agentBriefTest holds both tables equal")
+fn briefRows -> (List (Pair String String))
+  (list (pair "symbol" "(:read :file \"F\" :symbol \"S\")")
+        (pair "slice" "(:read :file \"F\" :start 10 :end 40)")
+        (pair "outline" "(:intel :op outline :file \"F\")")
+        (pair "defs" "(:query :text \"S\" :limit 5)")
+        (pair "callers" "(:observe :dim callers :symbol \"S\")")
+        (pair "text" "(:query :text \"lit\" :in text)")
+        (pair "files" "(:tree :path \"d\" :depth 2)")
+        (pair "ledger" "(:mem :op get :file \"f.asn\" :id \"ID\")")
+        (pair "edit" "(:edit :file \"F\" :oldFile \"O\" :newFile \"N\")"))
+
+fn briefOp form: String -> String
+  (optionOr (listHead (stringSplit (optionOr (listHead (stringSplit (optionOr (stringSlice form 2 (stringLength form)) "") " ")) "") ")")) "")
+
+fn briefStep id: Int64 known: (Map String ToolOp) -> s/KnowOutcome
+  (let [(rows (briefRows))
+        (missing (filter (fn [(r (Pair String String))] -> Bool (none? (mapGet known (briefOp (pairSecond r))))) rows))
+        (kept (filter (fn [(r (Pair String String))] -> Bool (some? (mapGet known (briefOp (pairSecond r))))) rows))
+        (body (stringJoin (map (fn [(r (Pair String String))] -> String (str "(" (pairFirst r) " " (pairSecond r) ")")) kept) " "))
+        (err (if (listEmpty? missing) "" (str " :err " (s/quoted (str "not in registry: " (stringJoin (map pairFirst missing) " "))))))]
+    (s/okLine (str (s/stepHead id "tools") " :status \"ok\" :brief 2 :call \"asl '(:op ...) (:op ...)' or asl - <<'EOF' forms EOF (quoted heredoc, no escaping); one batch, receipts in order\" :do (" body ") :edit \"stage with :edit, then (:flush); (:discard) drops; O and N are raw text files\"" err " :more \"(:tools) (:help :op NAME)\")")))
+
+fn toolsStep! ctx: s/KnowCtx id: Int64 kw: (Map String String) args: (List String) -> s/KnowOutcome
+  (if (= (k/lstripColons (stringLower (k/kwOr kw "brief" ""))) "true")
+    (match (loadRegistry! ctx)
+      ((none) (missingRegistry id "tools"))
+      ((some reg) (briefStep id (knownMap! reg ctx))))
+    (toolsListStep! ctx id kw args))
 
 (schema Builtin (:f name String) (:f sec String) (:f type String) (:f doc String))
 

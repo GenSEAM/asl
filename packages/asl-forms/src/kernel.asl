@@ -1,4 +1,4 @@
-(module asl-forms/kernel :x [toolEnv! aslHome! aslPath! binFor! charAt isSpaceChar countDyck1 isBalanced escapeAsnVal concatAll universalNewlines findFrom asnUnescape extractSteps batchSeq ParsedStep EditOutcome parseStep kwOr normalizePath dirName baseName joinPath relPath resolveInRoot! relToRoot resolveEditTarget! binaryKind isFile! isDir! realChild? lstripColons lineEnds splitLinesKeepEnds checkoutTop! envWorkspaceRoot!] :i [])
+(module asl-forms/kernel :x [toolEnv! aslHome! aslPath! binFor! charAt isSpaceChar countDyck1 isBalanced escapeAsnVal concatAll universalNewlines findFrom asnUnescape extractSteps batchSeq ParsedStep EditOutcome parseStep kwOr normalizePath dirName baseName joinPath relPath resolveInRoot! readRoots! resolveReadable! resolveReadTarget! relToRoot resolveEditTarget! binaryKind isFile! isDir! realChild? lstripColons lineEnds splitLinesKeepEnds checkoutTop! envWorkspaceRoot!] :i [])
 
 
 (schema ParsedStep (:f op String) (:f kwargs (Map String String)) (:f args (List String)))
@@ -425,6 +425,47 @@ fn resolveInRoot! root: String p: String -> (Pair String String)
       (if (or (= resolved root) (stringStartsWith? resolved (str root "/")))
         (pair resolved "")
         (pair "" (str "Path escapes workspace boundary: " p)))))
+
+; (:m :ref EDIT-TEXT-FILE :do "a read of a scratch or home file (an :oldFile with raw code, a session note) is refused by the workspace boundary and sends the agent to a native fallback; read-only roots come from the rows of .asl/readRoots.asn in the workspace and ~/.asl/readRoots.asn, each (:readRoots \"dir\" ...), and only :read, :oldFile, :newFile and :contentFile consult them, never a write")
+fn readRootRows! file: String home: String -> (List String)
+  (if (not (fileExists? file))
+    (list)
+    (match (fileReadString file)
+      ((err _) (list))
+      ((ok text)
+        (let [(parts (stringSplit text "\""))]
+          (fold (fn [(acc (List String)) (i Int64)] -> (List String)
+                  (let [(raw (optionOr (listGet parts i) ""))
+                        (full (if (stringStartsWith? raw "~/") (joinPath home (optionOr (stringSlice raw 2 (stringLength raw)) "")) raw))]
+                    (if (and (= (mod i 2) 1) (stringStartsWith? full "/")) (cons (resultOr (realPath full) (normalizePath full)) acc) acc)))
+                (list)
+                (range 0 (listLength parts)))))))
+
+fn readRoots! root: String -> (List String)
+  (let [(home (optionOr (envGet "HOME") ""))]
+    (listAppend (readRootRows! (joinPath root ".asl/readRoots.asn") home)
+                (if (stringEmpty? home) (list) (readRootRows! (joinPath home ".asl/readRoots.asn") home))))
+
+fn canonicalOf! root: String p: String -> String
+  (let [(cand (normalizePath (if (stringStartsWith? p "/") p (joinPath root p))))
+        (probe (existingProbe! cand))
+        (realProbe (resultOr (realPath probe) probe))
+        (tail (if (= probe cand) "" (relPath cand probe)))]
+    (if (or (stringEmpty? tail) (= tail ".")) realProbe (normalizePath (joinPath realProbe tail))))
+
+fn resolveReadable! root: String p: String -> (Pair String String)
+  (let [(res (resolveInRoot! root p))]
+    (if (stringEmpty? (pairSecond res))
+      res
+      (let [(canon (canonicalOf! root p))
+            (hit (listAny? (fn [(r String)] -> Bool (or (= canon r) (stringStartsWith? canon (str r "/")))) (readRoots! root)))]
+        (if hit
+          (pair canon "")
+          (pair "" (str (pairSecond res) " (read-only roots: rows of .asl/readRoots.asn in the workspace or ~/.asl)"))))))
+
+fn resolveReadTarget! root: String p: String -> (Pair String String)
+  (let [(res (resolveEditTarget! root p))]
+    (if (stringEmpty? (pairSecond res)) res (if (stringContains? (pairSecond res) "Ambiguous") res (resolveReadable! root p))))
 
 fn ! realChild? dir: String name: String -> Bool
   (= (resultOr (realPath (joinPath dir name)) "") (joinPath dir name))

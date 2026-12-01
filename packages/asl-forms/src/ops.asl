@@ -214,7 +214,7 @@ fn readNumber kw: (Map String String) key: String -> (Option Int64)
 
 fn readStep! root: String id: Int64 kw: (Map String String) args: (List String) -> StepOutcome
   (let [(raw (k/kwOr kw "file" (k/kwOr kw "path" (optionOr (listHead args) ""))))
-        (target (if (stringEmpty? raw) (pair "" "") (k/resolveEditTarget! root raw)))
+        (target (if (stringEmpty? raw) (pair "" "") (k/resolveReadTarget! root raw)))
         (fpath (pairFirst target))
         (perr (pairSecond target))
         (sym (k/kwOr kw "symbol" (k/kwOr kw "sym" "")))

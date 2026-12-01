@@ -562,7 +562,7 @@ fn textArg! root: String kw: (Map String String) fileKey: String inlineKey: Stri
       ((stringEmpty? f) (pair (k/kwOr kw inlineKey fallback) ""))
       ((some? (mapGet kw inlineKey)) (pair "" (str ":" fileKey " and :" inlineKey " are both given; pass one")))
       (else
-        (let [(res (k/resolveInRoot! root f))]
+        (let [(res (k/resolveReadable! root f))]
           (if (not (stringEmpty? (pairSecond res)))
             (pair "" (pairSecond res))
             (match (fileReadString (pairFirst res))

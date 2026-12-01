@@ -9,7 +9,7 @@ fn ! briefOk? args: (List String) -> Bool
     (and (= r.exit 0)
       (and (stringStartsWith? r.out "(:asl :brief")
         (and (stringContains? r.out "(:tools)")
-          (and (stringContains? r.out "(:help :builtin X)")
+          (and (stringContains? r.out "(:help :op NAME)")
             (and (stringContains? r.out "asl - <<'EOF'")
               (and (stringContains? r.out "(:flush)")
                 (and (stringContains? r.out "(:intel :op outline")
@@ -32,12 +32,12 @@ fn ! same? args: (List String) -> Bool
 
 fn ! readOnlyBrief? -> Bool
   (let [(r (cli (list)))
-        (ops (optionOr (listHead (stringSplit r.out " :writes (")) ""))]
-    (and (stringContains? ops "(:observe") (and (not (stringContains? ops "(:edit")) (and (not (stringContains? ops "(:agent")) (stringContains? r.out ":writes (")))))
+        (ops (optionOr (listHead (stringSplit r.out " :edit \"")) ""))]
+    (and (stringContains? ops "(:observe") (and (not (stringContains? r.out "(:agent")) (stringContains? r.out "(:flush)"))))
 
 fn ! runTests -> Bool
   (do
-    (assert (readOnlyBrief?) "the :ops rows are read-only, edit and agent sit under :writes")
+    (assert (readOnlyBrief?) "the card names observe and the flush that lands an edit, and no agent hand-off")
     (let [(o (cli (list "(:observe :dim callers :symbol \"helpText\")")))]
       (assert (and (not (stringContains? o.out ":status :rejected")) (>= (defsOf o.out) 1)) "the observe example is accepted and finds at least one def of its symbol"))
     (assert (same? (list "asl/packages/asl-cli/tests/argParsersTest.asl")) "asl human PATH.asl is asl PATH.asl")
