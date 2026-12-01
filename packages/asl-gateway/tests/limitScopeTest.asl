@@ -30,7 +30,7 @@ fn groupG -> c/GatewayGroup
   (c/GatewayGroup :id "G" :provider "nim" :models (list "a1" "a2"))
 
 fn scope -> c/LimitScope
-  (c/LimitScope :cachedPrices (list) :groups (list (groupG)) :bases (list (pair "nim" "http://x") (pair "groq" "http://x") (pair "other" "http://y"))
+  (c/LimitScope :flatBilling (list) :cachedPrices (list) :groups (list (groupG)) :bases (list (pair "nim" "http://x") (pair "groq" "http://x") (pair "other" "http://y"))
                 :prices (list (pair "a1" (pair 1.0 2.0))))
 
 fn groupLimit window: String n: Int64 -> c/GatewayLimit

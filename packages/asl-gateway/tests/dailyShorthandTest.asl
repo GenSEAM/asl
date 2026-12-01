@@ -36,7 +36,7 @@ fn warnsDaily r: (Result c/GatewayTable String) -> Bool
   (match r ((ok t) (listAny? (fn [(w String)] -> Bool (stringContains? w "dailyCalls")) t.warnings)) ((err _) false))
 
 fn scope -> c/LimitScope
-  (c/LimitScope :groups (list) :bases (list (pair "fp" "http://127.0.0.1:1")) :prices (list) :cachedPrices (list))
+  (c/LimitScope :groups (list) :bases (list (pair "fp" "http://127.0.0.1:1")) :prices (list) :cachedPrices (list) :flatBilling (list))
 
 fn verdict ls: (List c/GatewayLimit) rows: (List ul/CallRow) at: Int64 -> String
   (match (lim/decideIn (scope) ls rows "fp" "m1" at) ((some v) v.outcome) ((none) "none"))

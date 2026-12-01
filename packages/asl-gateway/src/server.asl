@@ -1,5 +1,5 @@
 (module aslGateway/server
-  :x [paramsFromRequest gatewayCliMode? hubStatusText! staleHeaderName staleHeaderLine staleMarked addConn requeueWriting stepWriting! failureReason busyOutcome busyOutcomeIn planOutcome breakerEvent! GatewayTurnVerdict Launch GatewayLoop linkOpen! linkSend! extractThinkBlocks detectEshViolation inspectCompletionTurn handleSyncIngest handleBrowserDispatch handleMediaDispatch gatewayHostPath! gatewayStatePath! ensureSessionHeader main mainWith
+  :x [paramsFromRequest gatewayCliMode? hubStatusText! healthBody staleHeaderName staleHeaderLine staleMarked addConn requeueWriting stepWriting! failureReason busyOutcome busyOutcomeIn planOutcome breakerEvent! GatewayTurnVerdict Launch GatewayLoop linkOpen! linkSend! extractThinkBlocks detectEshViolation inspectCompletionTurn handleSyncIngest handleBrowserDispatch handleMediaDispatch gatewayHostPath! gatewayStatePath! ensureSessionHeader main mainWith
       hubKeyRows hubKeyNames breakerStateFromConfig settledFailure! GatewayConn ConnPhase connReading connTimer connBucketWait connCli connWriting drive! hubLearnedFrom gatewayTurn! loopConns apiKindOf PendingCall packAttrib runEffect! budgetRefusal! cliAdmit! keyFilesWorldEnv! rampedWorldTable! acceptReq! finishReq! dispatch! HttpRequest sharedRollup seedSinceMs]
   :i [(wire :a wire) (sync :a sync) (browser :a browser) (media :a media) (aslGateway/cliDispatch :a cli) (sessions :a ses) (binding :a bd) (asl-text/say :a sys) (asl-text/string :a ts)
       (aslGateway/chat :a ch) (aslGateway/upstream :a u) (aslGateway/config :a c) (aslGateway/poolDispatch :a pd) (aslGateway/breaker :a b)
@@ -500,6 +500,10 @@ fn reqMark srv: GatewayLoop fd: Int64 data: String -> GatewayLoop
     (with srv :reqs (map (fn [(r rq/ReqInfo)] -> rq/ReqInfo (if (and (= r.fd fd) (stringEmpty? r.outcome)) (with r :outcome (rq/outcomeOfWire data) :status (rq/statusOfWire data)) r)) srv.reqs)))
 
 ; (:m :ref GW-CONFIG-STALE-LOUD :do "while the hub serves its last good config because the file on disk does not load, every reply it writes carries the header X-Asl-Config-Stale with the one-line error (file and cause, line breaks folded, 300 characters at most): a client sees it on every call, not only in hub status. The error text is the loader's own, a path and a parse message, never a key value. Only the first write of a reply (the one that starts with the HTTP status line) gets the header, the rest of a streamed body and a partial write are untouched, and a reply that already holds it is left alone")
+; (:m :ref GW-CONFIG-REJECT-LOUD :do "GET /health reports degraded with a fixed reason token while the last reload was rejected, never the error text, which stays behind the bearer in /hub/status")
+fn healthBody stale: String -> String
+  (if (stringEmpty? stale) "(:health :status ok)\n" "(:health :status degraded :reason configRejected)\n")
+
 fn staleHeaderName -> String
   "X-Asl-Config-Stale"
 
@@ -1103,7 +1107,7 @@ fn ! dispatch! srv: GatewayLoop fd: Int64 raw: String request: HttpRequest -> Ga
   (if (and (= request.method "GET") (= request.path "/hub/status"))
     (hubStatusRoute! srv fd request)
   (if (and (= request.method "GET") (= request.path "/health"))
-    (addConn srv fd (connWriting (renderResponse (ch/ChatResponse :head (list (ch/headStatus 200) (ch/headField "Content-Type" "application/asn+sexpr")) :body "(:health :status ok)\n"))))
+    (addConn srv fd (connWriting (renderResponse (ch/ChatResponse :head (list (ch/headStatus 200) (ch/headField "Content-Type" "application/asn+sexpr")) :body (healthBody (c/profilesStale srv.profiles))))))
     (dispatchGuarded! srv fd raw request)))
 
 ; (:m :ref GW-REQUEST-ACCOUNTING :do "an authenticated request is accepted: it gets an id, an accepted row in gatewayRequests.asn and an entry in srv.reqs; a failed note is logged and the request goes on")
@@ -1183,6 +1187,7 @@ fn ! hubStatusText! srv: GatewayLoop -> String
     (str "(:hub :uptimeSec " (stringFromInt64 (/ (- now srv.startMs) 1000))
          " :streams " (stringFromInt64 (listLength flying))
          " :waiting " (stringFromInt64 (listLength (filter hubParked? flying)))
+         (if (stringEmpty? (c/profilesStale srv.profiles)) "" " :status degraded :degradedReason configRejected")
          (if (stringEmpty? (c/profilesStale srv.profiles)) "" (str " :configStale (:error " (hubAsnStr (wire/asnEscape (c/profilesStale srv.profiles))) ")"))
          " :requests " (stringFromInt64 (listLength srv.reqs))
          " :stuck " (stringFromInt64 (listLength (filter (fn [(r rq/ReqInfo)] -> Bool (> (- now r.startMs) (* 1000 (rq/requestDeadlineFromText (optionOr srv.wiringText ""))))) srv.reqs)))
