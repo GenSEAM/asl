@@ -20,7 +20,7 @@ fn rowCount text: String -> Int64
   (- (listLength (stringSplit text "(:u")) 1)
 
 fn ! runTests -> Bool
-  (let [(root (str "/tmp/memOpTest" (stringFromInt64 (procSelf)) "_" (stringFromInt64 (nowNs))))
+  (let [(root (str (resultOr (realPath "/tmp") "/tmp") "/memOpTest" (stringFromInt64 (procSelf)) "_" (stringFromInt64 (nowNs))))
         (memDir (k/joinPath (k/joinPath root ".asl") "mem"))
         (path (k/joinPath memDir "ledger.asn"))
         (mk (dirCreate memDir))
@@ -31,8 +31,8 @@ fn ! runTests -> Bool
                   ((ok ctx) (v/stagedContent! ctx path))
                   ((err _) (none))))
         (stagedText (optionOr staged ""))
-        (dupWrite (fileWrite path "(:u :id A :st open)\n(:u :id A :st open)\n"))
-        (dupOut (m/memStep! root 3 (kw3 "op" "put" "file" "ledger.asn" "row" "(:u :id A :st done)") (list) (list)))
+        (dupWrite (fileWrite (k/joinPath memDir "dup.asn") "(:u :id A :st open)\n(:u :id A :st open)\n"))
+        (dupOut (m/memStep! root 3 (kw3 "op" "put" "file" "dup.asn" "row" "(:u :id A :st done)") (list) (list)))
         (richPath (k/joinPath memDir "rich.asn"))
         (richWrite (fileWrite richPath "(:u :id R1 :at 2026-10-30 :worker agy|leon)\n(:u :id R2 :at 2026-11-01 :worker leon|agy)\n"))
         (richGet (m/memStep! root 4 (kw3 "op" "get" "file" "rich.asn" "id" "R1") (list) (list)))

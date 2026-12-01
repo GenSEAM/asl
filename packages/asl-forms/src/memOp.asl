@@ -1,4 +1,4 @@
-(module asl-forms/memOp :x [memStep!] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-syntax/asl/asn :a asn) (asl-syntax/asl/paren :a prn) (asl-syntax/core/tree :a tr)])
+(module asl-forms/memOp :x [memStep!] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/taskLedger :a tl) (asl-syntax/asl/asn :a asn) (asl-syntax/asl/paren :a prn) (asl-syntax/core/tree :a tr)])
 
 (schema MemRow (:f raw String) (:f id String) (:f start Int64) (:f end Int64))
 
@@ -10,6 +10,11 @@ fn q s: String -> String
 
 fn fail id: Int64 code: String message: String -> k/EditOutcome
   (k/EditOutcome :lines (list (str (memHead id) " :status \"rejected\" :error-code \"" code "\" :message " (q message) ")")) :errCount 1)
+
+fn keyName k: String -> String
+  (if (stringStartsWith? k ":")
+    (keyName (optionOr (stringSlice k 1 (stringLength k)) ""))
+    k)
 
 fn memOk id: Int64 body: String -> k/EditOutcome
   (k/EditOutcome :lines (list (str (memHead id) " :status \"ok\"" body ")")) :errCount 0)
@@ -253,12 +258,131 @@ fn putOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
       ((and (err? parsed) (not (rowStructOk? row))) (fail id ":ERR_INVALID_ROW" "put row is not valid ASN"))
       (else (let [(key (rowIdLexical row))]
         (if (stringEmpty? key) (fail id ":ERR_INVALID_ROW" "row must have an id")
-          (let [(path (memPath root rel)) (current (fileRows! root rel))]
-            (match current ((err e) (fail id ":ERR_MEM_READ" e)) ((ok p)
-              (if (> (countRows (pairSecond p) key) 1) (fail id ":ERR_DUPLICATE_ID" "memory ledger already has two rows with this id")
-                (match (v/vfsContext! root) ((err e) (fail id ":ERR_STAGE_FAILED" e)) ((ok vs)
-                  (let [(next (replaceRows (pairFirst p) (pairSecond p) key row))]
-                    (match (v/stage! vs path next) ((err e) (fail id ":ERR_STAGE_FAILED" e)) ((ok _) (memOk id (str " :file " (q rel) " :rowId " (q key) " :staged true"))))))))))))))))
+          (stageRow! id root rel key row false))))))
+
+fn stagedRows! root: String rel: String path: String -> (Result (Pair String (List MemRow)) String)
+  (match (v/vfsContext! root)
+    ((err _) (fileRows! root rel))
+    ((ok vs)
+      (match (v/stagedContent! vs path)
+        ((none) (fileRows! root rel))
+        ((some text) (match (ledgerRows text) ((err e) (err e)) ((ok rs) (ok (pair text rs))))))))
+
+fn stageRow! id: Int64 root: String rel: String key: String row: String requireNew: Bool -> k/EditOutcome
+  (let [(path (memPath root rel)) (current (stagedRows! root rel path))]
+    (match current
+      ((err e) (fail id ":ERR_MEM_READ" e))
+      ((ok p)
+        (cond
+          ((> (countRows (pairSecond p) key) 1) (fail id ":ERR_DUPLICATE_ID" "memory ledger already has two rows with this id"))
+          ((and requireNew (some? (findRow (pairSecond p) key))) (fail id ":ERR_DUPLICATE_ID" "memory ledger already has a row with this id"))
+          (else
+            (match (v/vfsContext! root)
+              ((err e) (fail id ":ERR_STAGE_FAILED" e))
+              ((ok vs)
+                (match (v/stage! vs path (replaceRows (pairFirst p) (pairSecond p) key row))
+                  ((err e) (fail id ":ERR_STAGE_FAILED" e))
+                  ((ok _) (memOk id (str " :file " (q rel) " :rowId " (q key) " :staged true")))))))))))
+
+fn rowFields v: asn/AsnValue -> (Option (List asn/AsnField))
+  (match v
+    ((asn/asnCtor _ fs) (some fs))
+    ((asn/asnTagged _ fs _) (some fs))
+    ((asn/asnRec fs) (some fs))
+    (_ (none)))
+
+fn withFields v: asn/AsnValue fs: (List asn/AsnField) -> asn/AsnValue
+  (match v
+    ((asn/asnCtor t _) (asn/asnCtor t fs))
+    ((asn/asnTagged t _ ch) (asn/asnTagged t fs ch))
+    (_ (asn/asnRec fs)))
+
+fn keyFor fs: (List asn/AsnField) field: String -> String
+  (match (listHead fs)
+    ((some f) (if (stringStartsWith? f.key ":") (str ":" field) field))
+    ((none) (str ":" field)))
+
+fn setFieldIn fs: (List asn/AsnField) field: String val: asn/AsnValue -> (List asn/AsnField)
+  (if (listAny? (fn [(f asn/AsnField)] -> Bool (= (keyName f.key) field)) fs)
+    (map (fn [(f asn/AsnField)] -> asn/AsnField (if (= (keyName f.key) field) (asn/AsnField :key f.key :val val) f)) fs)
+    (listAppend fs (list (asn/AsnField :key (keyFor fs field) :val val))))
+
+fn parseValue text: String -> (Result asn/AsnValue String)
+  (match (asn/asnRead (str "(:u :v " text ")"))
+    ((err e) (err e))
+    ((ok w)
+      (match (rowFields w)
+        ((some fs) (if (= (listLength fs) 1) (ok (match (listHead fs) ((some f) f.val) ((none) (asn/asnNil)))) (err "value must be one ASN value")))
+        ((none) (err "value must be one ASN value")))))
+
+fn setOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
+  (let [(rel (k/kwOr kw "file" "")) (key (k/kwOr kw "id" "")) (field (keyName (k/kwOr kw "field" "")))
+        (hasVal (some? (mapGet kw "value"))) (parsed (parseValue (optionOr (mapGet kw "value") "")))]
+    (cond
+      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
+      ((or (stringEmpty? key) (stringEmpty? field) (not hasVal)) (fail id ":ERR_MISSING_ARG" "set requires :file :id :field :value"))
+      ((err? parsed) (fail id ":ERR_INVALID_ARG" "set :value is not valid ASN"))
+      (else
+        (match (stagedRows! root rel (memPath root rel))
+          ((err e) (fail id ":ERR_MEM_READ" e))
+          ((ok p)
+            (match (findRow (pairSecond p) key)
+              ((none) (fail id ":ERR_NOT_FOUND" "memory row not found"))
+              ((some row)
+                (match (asn/asnRead row.raw)
+                  ((err _) (fail id ":ERR_INVALID_ROW" "stored row is not valid ASN"))
+                  ((ok rv)
+                    (match (rowFields rv)
+                      ((none) (fail id ":ERR_INVALID_ROW" "row has no keyword fields"))
+                      ((some fs)
+                        (let [(newVal (resultOr parsed (asn/asnNil))) (issues (fieldIssues rv field newVal))]
+                          (if (listEmpty? issues)
+                            (stageRow! id root rel key (asn/asnWrite (withFields rv (setFieldIn fs field newVal))) false)
+                            (fail id ":ERR_TASK_SCHEMA" (str "task row refused: " (stringJoin issues ", "))))))))))))))))
+
+fn taskFields v: asn/AsnValue -> (Option (List asn/AsnField))
+  (match v
+    ((asn/asnTagged t fs _) (if (= (keyName t) "u") (some fs) (none)))
+    ((asn/asnCtor t fs) (if (= (keyName t) "u") (some fs) (none)))
+    (_ (none)))
+
+fn rowIssues v: asn/AsnValue -> (List String)
+  (match (taskFields v) ((some fs) (tl/taskIssues fs)) ((none) (list)))
+
+fn fieldIssues rv: asn/AsnValue field: String val: asn/AsnValue -> (List String)
+  (match (taskFields rv) ((some _) (tl/taskFieldIssue field (tl/valText val))) ((none) (list)))
+
+fn addOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
+  (let [(rel (k/kwOr kw "file" "")) (row (k/kwOr kw "row" "")) (parsed (asn/asnRead row))]
+    (cond
+      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
+      ((stringEmpty? row) (fail id ":ERR_MISSING_ARG" "add requires :row"))
+      ((err? parsed) (fail id ":ERR_INVALID_ROW" "add row is not valid ASN"))
+      (else (let [(key (rowIdLexical row))]
+        (if (stringEmpty? key) (fail id ":ERR_INVALID_ROW" "row must have an id")
+          (let [(issues (rowIssues (resultOr parsed (asn/asnNil))))]
+            (if (listEmpty? issues) (stageRow! id root rel key row true)
+              (fail id ":ERR_TASK_SCHEMA" (str "task row refused: " (stringJoin issues ", "))))))))))
+
+
+fn auditLines rows: (List MemRow) limit: Int64 -> (Pair Int64 (List String))
+  (let [(bad (filter (fn [(x String)] -> Bool (not (stringEmpty? x))) (map (fn [(r MemRow)] -> String
+                (match (asn/asnRead r.raw)
+                  ((ok v) (let [(is (rowIssues v))] (if (listEmpty? is) "" (str "(:row :id " (q r.id) " :issues " (q (stringJoin is ", ")) ")"))))
+                  ((err _) (str "(:row :id " (q r.id) " :issues \"not valid ASN\")")))) rows)))]
+    (pair (listLength bad) (listTake bad limit)))
+
+fn taskCount rows: (List MemRow) -> Int64
+  (listLength (filter (fn [(r MemRow)] -> Bool (match (asn/asnRead r.raw) ((ok v) (some? (taskFields v))) ((err _) false))) rows))
+
+fn auditOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
+  (let [(rel (k/kwOr kw "file" "")) (lim (match (stringToInt64 (k/kwOr kw "limit" "20")) ((some n) (max 0 n)) ((none) 20)))]
+    (if (not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem")
+      (match (stagedRows! root rel (memPath root rel))
+        ((err e) (fail id ":ERR_MEM_READ" e))
+        ((ok p)
+          (let [(res (auditLines (pairSecond p) lim))]
+            (memOk id (str " :file " (q rel) " :rows " (stringFromInt64 (listLength (pairSecond p))) " :tasks " (stringFromInt64 (taskCount (pairSecond p))) " :invalid " (stringFromInt64 (pairFirst res)) " :shown " (stringFromInt64 (listLength (pairSecond res))) " :page [" (stringJoin (pairSecond res) " ") "]")))))))
 
 fn memStep! root: String id: Int64 kw: (Map String String) args: (List String) held: (List String) -> k/EditOutcome
   (let [(op (k/kwOr kw "op" (optionOr (listHead args) ""))) (memDir (memPath root ""))]
@@ -281,4 +405,7 @@ fn memStep! root: String id: Int64 kw: (Map String String) args: (List String) h
       ((= op "get") (getOp id root kw))
       ((= op "query") (queryOp id root kw))
       ((= op "put") (putOp! id root kw))
-      (else (fail id ":ERR_INVALID_OP" "mem op must be list, get, query, or put"))))
+      ((= op "set") (setOp! id root kw))
+      ((= op "add") (addOp! id root kw))
+      ((= op "audit") (auditOp! id root kw))
+      (else (fail id ":ERR_INVALID_OP" "mem op must be list, get, query, put, set, add, or audit"))))

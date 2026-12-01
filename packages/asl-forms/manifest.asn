@@ -28,6 +28,7 @@
    "asl-forms/docOp"
    "asl-forms/evalOp"
    "asl-forms/foreignBlock"
+   "asl-forms/taskLedger"
    "asl-forms/memOp"
    "asl-forms/mutantOp"
  ]

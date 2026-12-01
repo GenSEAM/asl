@@ -71,20 +71,22 @@
     (:op :mem
       :scope any
       :public "List, get, query, and stage row-keyed memory ledger changes."
-      :form "(:mem :op list|get|query|put ...)"
+      :form "(:mem :op list|get|query|put|set|add|audit ...)"
       :params (
-        (:op :type sym :req true :note "operation: list, get, query, or put")
+        (:op :type sym :req true :note "operation: list, get, query, put, set, add, or audit")
         (:dir :type str :default ".asl/mem" :note "ledger directory for list")
         (:file :type str :note "ledger path confined to .asl/mem")
         (:id :type str :note "row id to retrieve")
         (:text :type str :note "query text")
         (:limit :type int :default 100 :note "maximum matching rows")
-        (:row :type str :note "ASN row to append or replace")
+        (:row :type str :note "ASN row to append or replace; add refuses an existing id")
+        (:field :type str :note "set: keyword field to change")
+        (:value :type str :note "set: new ASN value of the field")
       )
       :examples ("(:mem :op list)" "(:mem :op get :file \"intent.asn\" :id TOOLS-memEval)")
-      :errors (ERR_INVALID_ARG ERR_BOUNDARY_VIOLATION ERR_MEM_READ ERR_NOT_FOUND ERR_INVALID_ROW ERR_STAGE_FAILED ERR_INVALID_OP)
+      :errors (ERR_INVALID_ARG ERR_BOUNDARY_VIOLATION ERR_MEM_READ ERR_NOT_FOUND ERR_INVALID_ROW ERR_STAGE_FAILED ERR_INVALID_OP ERR_TASK_SCHEMA)
       :related (edit flush)
-      :doc "Operate on parsed ASN rows in .asl/mem. Put stages via the edit VFS and is committed only by flush.")
+      :doc "Operate on parsed ASN rows in .asl/mem. Rows of kind (:u ...) added or changed by add and set must carry :id, :what or :do, :why or :src, :p and a known :state (ERR_TASK_SCHEMA); audit :file F [:limit N] counts task rows that miss fields without changing them. Put, set and add stage via the edit VFS (set changes one field of the row :id, appending it when absent) and are committed only by flush; staged edits to one ledger compose.")
 
     (:op :doc
       :scope any
