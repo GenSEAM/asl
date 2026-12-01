@@ -1,5 +1,5 @@
 (module asl-cli/nativeBuild
-  :x [Build shaOf shaPlain memoSha! memoShaIn! statFacts! asl1StampDir! setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? envFailure? claimSlot! dropSlots! replayText ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
+  :x [Build stampFile shaOf shaPlain memoSha! memoShaIn! statFacts! asl1StampDir! setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? envFailure? claimSlot! dropSlots! replayText ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/nativeRefresh :a nr) (asl/prelude/native/sha256 :a sh) (asl/packages/asl-cli/src/objStore :a os) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/irSplit :a ir) (asl-parser/ast :a a) (asl-parser/reader :a rd) (asl-checker/resolve :a r) (asl-tools/fleet/jobserver :a js)])
 
 (schema Build
@@ -179,10 +179,19 @@ fn ! asl1StampDir! -> String
          (if (not (stringEmpty? configured)) configured (str (optionOr (envGet "HOME") ".") "/.asl/run/asl1")))
        ".stamps")
 
+; (:m :ref BUILD-DIGEST-MEMO :do "a stat(1) spawn costs about 20e6 instructions (measured 2026-12-01, /usr/bin/time -l, Darwin arm64) and hashing costs 151 an input byte, so a file under smallFileBytes (adopted 131072) is hashed directly and only a larger one pays the spawn for a stamp")
+fn smallFileBytes -> Int64
+  131072
+
 fn ! shaOf path: String -> (Result String String)
-  (match (memoSha! (asl1StampDir!) path (optionOr (listHead (statFacts! (list path))) ""))
-    ((err e) (err e))
-    ((ok hit) (ok (pairFirst hit))))
+  (match (fileStat path)
+    ((err _) (shaPlain path))
+    ((ok st)
+      (if (< st.size (smallFileBytes))
+        (shaPlain path)
+        (match (memoSha! (asl1StampDir!) path (optionOr (listHead (statFacts! (list path))) ""))
+          ((err e) (err e))
+          ((ok hit) (ok (pairFirst hit)))))))
 
 fn ! firstLine! b: Build argv: (List String) -> (Result String String)
   (let [(d (child! b argv))]
