@@ -26,6 +26,7 @@
    "asl-gates/auditForeign"
    "asl-gates/auditGates"
    "asl-gates/auditLanded"
+   "asl-gates/strictRows"
    "asl-gates/auditMain"
    "asl-gates/guideLint"
    "asl-gates/docExtract"

@@ -1,4 +1,4 @@
-(module asl-forms/edit :x [SyntaxResult Checkers Verdict DelimDiag delimDiag delimError validateStaged! unifiedDiff! fnmatch parseOwns linesFailed stepReadOnly writeStep! editStep! diffStep! preflushStep! flushStep! flushCheckedStep! flushCheckDeadlineMs flushLimit discardStep! txnStep! editOp! textArg! lineColAt] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/repair :a rep) (asl-coord/claims :a coord) (asl-forms/heal :a h) (asl-checker/hints :a hn) (asl-forms/indent :a ind)])
+(module asl-forms/edit :x [SyntaxResult Checkers Verdict DelimDiag delimDiag delimError validateStaged! unifiedDiff! fnmatch parseOwns linesFailed stepReadOnly writeStep! editStep! diffStep! preflushStep! flushStep! flushCheckedStep! flushCheckDeadlineMs flushLimit discardStep! txnStep! editOp! textArg! lineColAt] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/repair :a rep) (asl-coord/claims :a coord) (asl-forms/heal :a h) (asl-checker/hints :a hn) (asl-forms/indent :a ind) (asl-forms/memOp :a mo)])
 
 
 (schema SyntaxResult (:f status String) (:f message String) (:f before String) (:f host String))
@@ -915,9 +915,16 @@ fn checkLoc msg: String -> String
           ((some n) (str " :line " (stringFromInt64 n) " :checkCode " (quoted (stringTrim (optionOr (listHead (stringSplit (stringTrim (optionOr (listGet parts 3) "")) " ")) "")))))))))
 
 ; (:m :ref FLUSH-AFTER-CHECK :do "one staged .asl about to be written: the checker runs on the exact text flushOne! will write; a check error that the disk file did not already have refuses (the comparison is by status only: when the disk file already errors, a different new error passes) with the file, line and code; a status other than ok or error, or an overrun of the deadline, refuses as unchecked; empty string means writable")
+fn memLedgerPath? tp: String -> Bool
+  (and (stringEndsWith? tp ".asn") (stringContains? tp "/.asl/mem/"))
+
 fn ! flushCheckOne! vs: v/Vfs ch: Checkers limitMs: Int64 tp: String -> String
   (if (not (stringEndsWith? tp ".asl"))
-    ""
+    (if (memLedgerPath? tp)
+      (match (v/stagedContent! vs tp)
+        ((none) "")
+        ((some staged) (mo/strictTouched (k/relToRoot vs.root tp) staged (resultOr (v/readText! tp) ""))))
+      "")
     (match (v/stagedContent! vs tp)
       ((none) "")
       ((some staged0)

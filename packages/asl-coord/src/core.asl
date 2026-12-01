@@ -12,7 +12,7 @@
 fn receipt unit: String by: String path: String -> String
   (str "(:refused :unit " (ls/q unit) " :by " (ls/q by) " :path " (ls/q path) ")")
 
-; (:m :ref CLAIM-DISCOVERABLE :do "a refusal by a live holder carries who holds (agent host branch worktree pid), the holder owns, since when, its ttl and how to release, so the refused agent can act without reading the vault")
+; (:m :ref TASK-LEDGER :do "a refusal by a live holder carries who holds (agent host branch worktree pid), the holder owns, since when, its ttl and how to release, so the refused agent can act without reading the vault")
 fn receiptHeld unit: String by: String path: String lease: ls/Lease -> String
   (str "(:refused :unit " (ls/q unit) " :by " (ls/q by) " :path " (ls/q path)
        " :holder (:agent " (ls/q lease.agent) " :host " (ls/q lease.host) " :pid " (stringFromInt64 lease.pid) " :branch " (ls/q lease.branch) " :worktree " (ls/q lease.worktree) ")"

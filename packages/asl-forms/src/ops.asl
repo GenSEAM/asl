@@ -532,13 +532,27 @@ fn ! recoverMutant! root: String -> String
 fn delegateContext! root: String -> d/DelegateCtx
   (d/contextFromEnv! root (resultOr (realPath ".") root))
 
+; (:m :ref TASK-LEDGER :do "(:mem :op add|set|move|put ... :flush true) stages and lands in one form: the staged ledger (and the journal of a move) is flushed through the normal checked (:flush :file ...), so a refusal there surfaces with the staged edit kept")
+fn memFlush! root: String id: Int64 kw: (Map String String) held: (List String) out: k/EditOutcome -> StepOutcome
+  (let [(targets (m/flushTargets (k/kwOr kw "op" "") (k/kwOr kw "file" "")))
+        (flushed (fold (fn [(acc StepOutcome) (p String)] -> StepOutcome
+                         (if (> acc.errCount 0)
+                           acc
+                           (let [(r (runNested! root id (str "(:flush :file \"" p "\")") held))]
+                             (StepOutcome :lines (listAppend acc.lines r.lines) :errCount (+ acc.errCount r.errCount)))))
+                       (StepOutcome :lines out.lines :errCount 0)
+                       targets))]
+    flushed)
+
 fn runStepHeld! root: String id: Int64 op: String kw: (Map String String) args: (List String) held: (List String) form: String -> StepOutcome
   (cond
     ((= op "echo") (echoStep id kw args))
     ((= op "eval") (evalStep root id kw args))
     ((= op "mem")
       (let [(out (m/memStep! root id kw args held))]
-        (StepOutcome :lines out.lines :errCount out.errCount)))
+        (if (and (= out.errCount 0) (= (k/lstripColons (stringLower (k/kwOr kw "flush" ""))) "true") (listContains? (list "add" "set" "move" "put") (k/kwOr kw "op" "")))
+          (memFlush! root id kw held out)
+          (StepOutcome :lines out.lines :errCount out.errCount))))
     ((= op "doc")
       (let [(out (doc/docStep! root id kw))]
         (StepOutcome :lines out.lines :errCount out.errCount)))

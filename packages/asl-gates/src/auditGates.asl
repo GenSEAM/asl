@@ -15,7 +15,8 @@
       (asl-proc/gitFixture :a gf)
       (asl-tools/agentSurfaceAudit :a asa)
       (asl-tools/coverageRatchet :a cov)
-      (asl-gates/metaAudit :a ma)])
+      (asl-gates/metaAudit :a ma)
+      (asl-gates/strictRows :a srw)])
 
 (schema Check
   (:f id String)
@@ -338,6 +339,18 @@ fn conflictMarkerCheck! root: String -> (List Check)
                    (list)
                    files))]
     (perItem "conflictMarkers" bad "ERR_CONFLICT_MARKER" (some (listLength files))))
+
+; (:m :ref TASK-LEDGER :do "every tracked .asl/mem ledger is read by the strict ASN reader per row: a file may fail only up to the count in .asl/mem/strictRowsKnown.asn, which may only shrink; this is syntax, not schema (legacy rows without :p or :state stay legal)")
+fn strictRowCheck! root: String -> (List Check)
+  (let [(files (trackedRoot! root (list ".asl/mem/*.asn")))
+        (known (match (readText! (str root "/.asl/mem/strictRowsKnown.asn")) ((some t) t) ((none) "")))
+        (bad (fold (fn [(acc (List String)) (p String)] -> (List String)
+                     (match (readText! (str root "/" p))
+                       ((some text) (listAppend acc (srw/strictFindings p text known)))
+                       ((none) acc)))
+                   (list)
+                   files))]
+    (perItem "strictRows" bad "ERR_STRICT_ROW" (some (listLength files))))
 
 ; (:m :ref RED-AT-GATE :do "a package source under asl/packages/PKG/src imports only modules that ship with asl/ (GenSEAM/asl is a git archive of asl/ alone, so an import rooted at tools/, tests/, harness/ or bench/ does not resolve there); pre-existing importers are frozen in boundaryAllowed and a row whose file no longer imports outside leaves the list")
 fn boundaryAllowed -> (List String)
@@ -933,7 +946,7 @@ fn cmdConsistency! root: String argv: (List String) -> AuditRun
   (let [(c1 (syntaxCheck! root "syntax"))
         (c2 (list (remoteCheck! root) (ssotCheck! root)))
         (c3 (emojiCheck! root))
-        (c4 (listAppend (conflictMarkerCheck! root) (boundaryCheck! root)))
+        (c4 (listAppend (conflictMarkerCheck! root) (listAppend (boundaryCheck! root) (strictRowCheck! root))))
         (c5 (list (coreCheck! root "coreConsistency" (list "audit" "consistency"))))
         (c6 (list (agentSurfaceCheck! root) (coverageCheck! root) (vcsDirectCheckIn! root (cacheMode argv)) (metaCheck! root (list))))
         (checks (listAppend c1 (listAppend c2 (listAppend c3 (listAppend c4 (listAppend c5 c6))))))]

@@ -15,7 +15,7 @@ fn op root: String id: Int64 pairs: (List (Pair String String)) -> k/EditOutcome
 
 fn hint? out: k/EditOutcome idText: String tok: String -> Bool
   (and (= out.errCount 1) (stringContains? (firstLine out) "ERR_INVALID_ROW") (stringContains? (firstLine out) idText)
-       (stringContains? (firstLine out) tok) (stringContains? (firstLine out) "quote it as"))
+       (stringContains? (firstLine out) (str "token " tok " is not strict ASN")) (stringContains? (firstLine out) (str "quote it as \\\"" tok)))
 
 fn ! runTests -> Bool
   (let [(root (str (resultOr (realPath "/tmp") "/tmp") "/memStrictWriteTest" (stringFromInt64 (procSelf)) "_" (stringFromInt64 (nowNs))))

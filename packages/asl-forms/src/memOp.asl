@@ -1,4 +1,4 @@
-(module asl-forms/memOp :x [memStep!] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/taskLedger :a tl) (asl-syntax/asl/asn :a asn) (asl-syntax/asl/paren :a prn) (asl-syntax/asl/lex :a lx) (asl-syntax/core/tree :a tr)])
+(module asl-forms/memOp :x [memStep! strictTouched flushTargets] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/taskLedger :a tl) (asl-syntax/asl/asn :a asn) (asl-syntax/asl/paren :a prn) (asl-syntax/asl/lex :a lx) (asl-syntax/core/tree :a tr)])
 
 (schema MemRow (:f raw String) (:f id String) (:f start Int64) (:f end Int64))
 
@@ -188,7 +188,7 @@ fn readRows! path: String -> (Result (Pair String (List MemRow)) String)
   (match (fileReadString path) ((err e) (err e)) ((ok text) (match (ledgerRows text) ((err e) (err e)) ((ok rs) (ok (pair text rs))))))
 
 fn fileRows! root: String rel: String -> (Result (Pair String (List MemRow)) String)
-  (if (not (safeMemRel? root rel)) (err "memory path must be relative and confined to .asl/mem") (readRows! (memPath root rel)))
+  (if (not (safeMemRel? root rel)) (err "memory path must stay under .asl/mem: give work/SH/x.asn or .asl/mem/work/SH/x.asn") (readRows! (memPath root rel)))
 
 fn countFiles! root: String fs: (List String) -> (Result (List String) String)
   (match (listHead fs)
@@ -209,7 +209,7 @@ fn findRow rows: (List MemRow) id: String -> (Option MemRow)
 
 fn ! getOp id: Int64 root: String kw: (Map String String) -> k/EditOutcome
   (let [(rel (k/kwOr kw "file" "")) (key (k/kwOr kw "id" ""))]
-    (if (or (not (safeRel? rel)) (stringEmpty? key)) (fail id ":ERR_INVALID_ARG" "get requires confined :file and :id")
+    (if (or (not (safeRel? rel)) (stringEmpty? key)) (fail id ":ERR_INVALID_ARG" "get requires :id and a :file under .asl/mem: give work/SH/x.asn or .asl/mem/work/SH/x.asn")
       (match (fileRows! root rel) ((err e) (fail id ":ERR_MEM_READ" e)) ((ok pair)
         (match (findRow (pairSecond pair) key) ((none) (fail id ":ERR_NOT_FOUND" "memory row not found")) ((some row) (memOk id (str " :file " (q rel) " :row " (q row.raw)))))))))
 
@@ -253,7 +253,7 @@ fn countRows rows: (List MemRow) id: String -> Int64
 fn putOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
   (let [(rel (k/kwOr kw "file" "")) (row (k/kwOr kw "row" "")) (parsed (asn/asnRead row))]
     (cond
-      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
+      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must stay under .asl/mem: give work/SH/x.asn or .asl/mem/work/SH/x.asn"))
       ((stringEmpty? row) (fail id ":ERR_MISSING_ARG" "put requires :row"))
       ((err? parsed) (strictFail id (rowIdLexical row) row "put"))
       (else (let [(key (rowIdLexical row))]
@@ -336,7 +336,7 @@ fn setOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
   (let [(rel (k/kwOr kw "file" "")) (key (k/kwOr kw "id" "")) (field (keyName (k/kwOr kw "field" "")))
         (hasVal (some? (mapGet kw "value"))) (parsed (parseValue (optionOr (mapGet kw "value") "")))]
     (cond
-      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
+      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must stay under .asl/mem: give work/SH/x.asn or .asl/mem/work/SH/x.asn"))
       ((or (stringEmpty? key) (stringEmpty? field) (not hasVal)) (fail id ":ERR_MISSING_ARG" "set requires :file :id :field :value"))
       ((= field "state") (fail id ":ERR_USE_MOVE" "state changes only through (:mem :op move)"))
       ((err? parsed) (fail id ":ERR_INVALID_ARG" (str "set :value is not strict ASN" (strictDetail (optionOr (mapGet kw "value") "")))))
@@ -373,7 +373,7 @@ fn fieldIssues rv: asn/AsnValue field: String val: asn/AsnValue -> (List String)
 fn addOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
   (let [(rel (k/kwOr kw "file" "")) (row (k/kwOr kw "row" "")) (parsed (asn/asnRead row))]
     (cond
-      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
+      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must stay under .asl/mem: give work/SH/x.asn or .asl/mem/work/SH/x.asn"))
       ((stringEmpty? row) (fail id ":ERR_MISSING_ARG" "add requires :row"))
       ((err? parsed) (strictFail id (rowIdLexical row) row "add"))
       (else (let [(key (rowIdLexical row))]
@@ -407,7 +407,7 @@ fn moveOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
         (at (k/kwOr kw "at" (stringFromInt64 (/ (nowNs) 1000000))))
         (evParsed (parseValue (k/kwOr kw "ev" "()")))]
     (cond
-      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
+      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must stay under .asl/mem: give work/SH/x.asn or .asl/mem/work/SH/x.asn"))
       ((or (stringEmpty? key) (stringEmpty? to)) (fail id ":ERR_MISSING_ARG" "move requires :file :id :to"))
       ((not (tl/knownState? to)) (fail id ":ERR_TASK_SCHEMA" (str "unknown state " to)))
       ((err? evParsed) (fail id ":ERR_INVALID_ARG" (str "move :ev is not strict ASN" (strictDetail (k/kwOr kw "ev" "")))))
@@ -451,14 +451,41 @@ fn taskCount rows: (List MemRow) -> Int64
 
 fn auditOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
   (let [(rel (k/kwOr kw "file" "")) (lim (match (stringToInt64 (k/kwOr kw "limit" "20")) ((some n) (max 0 n)) ((none) 20)))]
-    (if (not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem")
+    (if (not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must stay under .asl/mem: give work/SH/x.asn or .asl/mem/work/SH/x.asn")
       (match (stagedRows! root rel (memPath root rel))
         ((err e) (fail id ":ERR_MEM_READ" e))
         ((ok p)
           (let [(res (auditLines (pairSecond p) lim))]
             (memOk id (str " :file " (q rel) " :rows " (stringFromInt64 (listLength (pairSecond p))) " :tasks " (stringFromInt64 (taskCount (pairSecond p))) " :invalid " (stringFromInt64 (pairFirst res)) " :shown " (stringFromInt64 (listLength (pairSecond res))) " :page [" (stringJoin (pairSecond res) " ") "]")))))))
 
+; (:m :ref TASK-LEDGER :do "a staged .asl/mem ledger about to be flushed: the first row the strict reader rejects and the disk file did not already hold byte for byte; empty when every touched row is strict, so legacy rows already on disk never block an unrelated edit")
+fn strictTouched rel: String staged: String before: String -> String
+  (match (ledgerRows staged)
+    ((err e) (match (ledgerRows before) ((ok _) (str " :file " (q rel) " :strictRow \"(ledger)\" :checkMessage " (q e))) ((err _) "")))
+    ((ok rows)
+      (let [(old (match (ledgerRows before) ((ok bs) (map (fn [(r MemRow)] -> String r.raw) bs)) ((err _) (list))))
+            (bad (listHead (filter (fn [(r MemRow)] -> Bool (and (err? (asn/asnRead r.raw)) (not (listContains? old r.raw)))) rows)))]
+        (match bad
+          ((none) "")
+          ((some r) (str " :file " (q rel) " :strictRow " (q (if (stringEmpty? r.id) "(no id)" r.id)) " :checkMessage " (q (str "row " r.id " is not strict ASN" (strictDetail r.raw)))))))))
+
+; (:m :ref TASK-LEDGER :do "a :file or :dir may be written mem-relative (work/SH/x.asn) or repo-relative (.asl/mem/work/SH/x.asn); both resolve to the same ledger, and the refusals name both forms")
+fn normMemPath s: String -> String
+  (cond
+    ((stringStartsWith? s "./") (normMemPath (optionOr (stringSlice s 2 (stringLength s)) "")))
+    ((stringStartsWith? s ".asl/mem/") (optionOr (stringSlice s 9 (stringLength s)) ""))
+    (else s))
+
+; (:m :ref TASK-LEDGER :do "the repo-relative paths a mem write stages, so a :flush true on the same form lands exactly them: the ledger, and for move its journal")
+fn flushTargets op: String file: String -> (List String)
+  (let [(rel (normMemPath file))
+        (main (str ".asl/mem/" rel))]
+    (if (= op "move") (list main (str ".asl/mem/" (tl/journalRel rel))) (list main)))
+
 fn memStep! root: String id: Int64 kw: (Map String String) args: (List String) held: (List String) -> k/EditOutcome
+  (memStepIn! root id (mapSet (mapSet kw "file" (normMemPath (k/kwOr kw "file" ""))) "dir" (normMemPath (k/kwOr kw "dir" ""))) args held)
+
+fn memStepIn! root: String id: Int64 kw: (Map String String) args: (List String) held: (List String) -> k/EditOutcome
   (let [(op (k/kwOr kw "op" (optionOr (listHead args) ""))) (memDir (memPath root ""))]
     (cond
       ((= op "list")
