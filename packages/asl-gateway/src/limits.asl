@@ -1,5 +1,5 @@
 (module aslGateway/limits
-  :x [seedTtlMs seedTtlFromText needsSeedWithin? needsSeed? longestStartMs keepRows withOwnRow Verdict windowStartMs windowEndMs sentRow? usedCalls usedTokens decide hasLimitFor?
+  :x [costUsd rowUsd priced? seedTtlMs seedTtlFromText needsSeedWithin? needsSeed? longestStartMs keepRows withOwnRow Verdict windowStartMs windowEndMs sentRow? usedCalls usedTokens decide hasLimitFor?
       decideIn decideWith windowStartFor windowEndFor spentRatioWith paceRatioWith coversIn covers? usedCallsIn usedTokensIn usedUsdIn spentRatioIn Lease concurrencyOf liveLeases full? admit release limitKey]
   :i [(aslGateway/config :a c)
       (aslGateway/usageLedger :a ul)
@@ -114,8 +114,25 @@ fn priceOf sc: c/LimitScope alias: String -> (Pair Float64 Float64)
 
 ; (:m :ref GW-LIMIT-SCOPES :do "usd units: a row's cost is its input tokens at the model's :priceInPerM plus its output tokens at :priceOutPerM, per million; a model with no price costs 0 and never spends a usd limit")
 fn rowUsd sc: c/LimitScope r: ul/CallRow -> Float64
-  (let [(pr (priceOf sc r.alias))]
-    (/ (+ (* (int64ToFloat64 r.inTokens) (pairFirst pr)) (* (int64ToFloat64 r.outTokens) (pairSecond pr))) 1000000.0))
+  (costUsd sc r.alias r.inTokens r.cachedTokens r.outTokens)
+
+fn priced? sc: c/LimitScope alias: String -> Bool
+  (match (listFind (fn [(p (Pair String (Pair Float64 Float64)))] -> Bool (= (pairFirst p) alias)) sc.prices)
+    ((some p) (or (> (pairFirst (pairSecond p)) 0.0) (> (pairSecond (pairSecond p)) 0.0)))
+    ((none) false))
+
+fn cachedPriceOf sc: c/LimitScope alias: String -> Float64
+  (match (listFind (fn [(p (Pair String Float64))] -> Bool (= (pairFirst p) alias)) sc.cachedPrices)
+    ((some p) (pairSecond p))
+    ((none) (pairFirst (priceOf sc alias))))
+
+; (:m :ref COST-LEDGER-REAL :do "one call's usd from its three token counts at the model's declared prices: the uncached input (in minus cached; in is the provider's prompt_tokens, which includes the cached part) at :priceInPerM, the cached part at :priceCachedPerM (the input price when none is declared) and the output at :priceOutPerM, per million; a row, a day row and the receipts all price through this one function")
+fn costUsd sc: c/LimitScope alias: String inTok: Int64 cachedTok: Int64 outTok: Int64 -> Float64
+  (let [(pr (priceOf sc alias))
+        (cached (min cachedTok inTok))
+        (fresh (- inTok cached))]
+    (/ (+ (+ (* (int64ToFloat64 fresh) (pairFirst pr)) (* (int64ToFloat64 cached) (cachedPriceOf sc alias)))
+          (* (int64ToFloat64 outTok) (pairSecond pr))) 1000000.0))
 
 fn inWindowIn sc: c/LimitScope lim: c/GatewayLimit rows: (List ul/CallRow) nowMs: Int64 -> (List ul/CallRow)
   (let [(from (windowStartFor lim nowMs))]
@@ -160,10 +177,9 @@ fn rowUse sc: c/LimitScope u: Used r: ul/CallRow -> Used
 
 ; (:m :ref GW-LIMIT-LONG-WINDOW :do "usd of a day row is derived from its tokens at the model's current price, the way a live row's is, never stored")
 fn dayUse sc: c/LimitScope u: Used d: ul/DayRow -> Used
-  (let [(pr (priceOf sc d.alias))]
-    (with u :calls (+ u.calls d.calls) :inTokens (+ u.inTokens d.inTokens) :outTokens (+ u.outTokens d.outTokens)
-            :cachedTokens (+ u.cachedTokens d.cachedTokens)
-            :usd (+ u.usd (/ (+ (* (int64ToFloat64 d.inTokens) (pairFirst pr)) (* (int64ToFloat64 d.outTokens) (pairSecond pr))) 1000000.0))))
+  (with u :calls (+ u.calls d.calls) :inTokens (+ u.inTokens d.inTokens) :outTokens (+ u.outTokens d.outTokens)
+          :cachedTokens (+ u.cachedTokens d.cachedTokens)
+          :usd (+ u.usd (costUsd sc d.alias d.inTokens d.cachedTokens d.outTokens)))
 
 fn calendar? lim: c/GatewayLimit -> Bool
   (= (trailingMs lim.window) 0)
@@ -231,18 +247,25 @@ fn paceReason lim: c/GatewayLimit -> String
 ; (:m :ref GW-LIMIT-SCOPES :do "the binding rule decides, now over every scope: among the windowed limits whose scope contains this call, the spent one with the highest use wins and skips the member, so the tightest budget binds; with none spent, the calendar window furthest ahead of its spread paces. GW-LIMIT-LONG-WINDOW: days are the shared ledger's day rows, so a week or month counts calls whose generation was pruned")
 fn decideWith sc: c/LimitScope limits: (List c/GatewayLimit) rows: (List ul/CallRow) days: (List ul/DayRow) provider: String alias: String nowMs: Int64 -> (Option Verdict)
   (let [(mine (filter (fn [(l c/GatewayLimit)] -> Bool (and (windowed? l) (coversIn sc l provider alias))) limits))
+        (unpriced (if (priced? sc alias) none
+                    (match (listFind (fn [(l c/GatewayLimit)] -> Bool (> l.usd 0.0)) mine)
+                      ((some l) (some (pair l 1.0)))
+                      ((none) none))))
         (spent (fold (fn [(acc (Option (Pair c/GatewayLimit Float64))) (l c/GatewayLimit)] -> (Option (Pair c/GatewayLimit Float64))
                        (let [(s (spentRatioWith sc l rows days nowMs))] (if (>= s 1.0) (worst l acc s) acc)))
                  none mine))
         (paced (fold (fn [(acc (Option (Pair c/GatewayLimit Float64))) (l c/GatewayLimit)] -> (Option (Pair c/GatewayLimit Float64))
                        (let [(s (paceRatioWith sc l rows days nowMs))] (if (>= s 1.0) (worst l acc s) acc)))
                  none mine))]
+    (match unpriced
+      ((some p) (some (Verdict :outcome "limit:unpriced" :reason (str "ERR_LIMIT_UNPRICED: provider " provider " " (pairFirst p).scope " " (pairFirst p).window " usd limit covers model " alias " which declares no :priceInPerM or :priceOutPerM, so its spend cannot be counted"))))
+      ((none)
     (match spent
       ((some p) (some (Verdict :outcome (str "limit:" (pairFirst p).window) :reason (str "provider " provider " " (pairFirst p).scope " " (pairFirst p).window " limit spent"))))
       ((none)
        (match paced
          ((some p) (some (Verdict :outcome (str "pace:" (pairFirst p).window) :reason (str "provider " provider " " (pairFirst p).window (paceReason (pairFirst p))))))
-         ((none) none)))))
+         ((none) none)))))))
 
 fn decideIn sc: c/LimitScope limits: (List c/GatewayLimit) rows: (List ul/CallRow) provider: String alias: String nowMs: Int64 -> (Option Verdict)
   (decideWith sc limits rows (list) provider alias nowMs)

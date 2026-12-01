@@ -30,7 +30,7 @@ fn groupG -> c/GatewayGroup
   (c/GatewayGroup :id "G" :provider "nim" :models (list "a1" "a2"))
 
 fn scope -> c/LimitScope
-  (c/LimitScope :groups (list (groupG)) :bases (list (pair "nim" "http://x") (pair "groq" "http://x") (pair "other" "http://y"))
+  (c/LimitScope :cachedPrices (list) :groups (list (groupG)) :bases (list (pair "nim" "http://x") (pair "groq" "http://x") (pair "other" "http://y"))
                 :prices (list (pair "a1" (pair 1.0 2.0))))
 
 fn groupLimit window: String n: Int64 -> c/GatewayLimit
@@ -163,7 +163,7 @@ fn ! runTests -> Bool
       (assert (= (verdict tokCached (list (row recent "nim" "a1" 0 0 60) (row recent "nim" "a1" 0 0 60)) "nim" "a1") "limit:hour") "tokensCached counts cached tokens")
       (assert (= (verdict usd (list (row recent "nim" "a1" 600000 200000 0)) "nim" "a1") "limit:hour") "usd prices input and output tokens per million")
       (assert (= (verdict usd (list (row recent "nim" "a1" 500000 0 0)) "nim" "a1") "none") "half the usd cap goes ahead")
-      (assert (= (verdict usd (list (row recent "nim" "a2" 5000000 5000000 0)) "nim" "a2") "none") "a model with no price costs nothing")
+      (assert (= (verdict usd (list (row recent "nim" "a2" 5000000 5000000 0)) "nim" "a2") "limit:unpriced") "a usd cap over a model with no price refuses by name instead of counting 0")
       (assert (= (verdict (list (groupLimit "hour" 2) (modelLimit "a1" "minute" 3)) (calls 3 "nim" "a1") "nim" "a1") "limit:hour") "of two spent limits the one used up the furthest binds")
       (assert (= (verdict (list (groupLimit "hour" 100) (modelLimit "a1" "minute" 3)) (calls 3 "nim" "a1") "nim" "a1") "limit:minute") "the tighter model limit binds under a roomy group")
       (assert (and (= (verdict separate (calls 1 "nim" "a1") "nim" "a1") "limit:minute") (= (verdict separate (calls 1 "nim" "a1") "nim" "a2") "none")) "separate model rows keep separate budgets")

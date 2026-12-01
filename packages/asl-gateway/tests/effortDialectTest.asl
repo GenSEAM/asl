@@ -45,6 +45,27 @@ fn ! defaultChecks -> Bool
     (assert (= (ch/effortDialectFor "agy" "cli" none) "off") "non-openai kind sends nothing")
     true)
 
+fn effOf b: j/Json -> (Option j/Json)
+  (match (j/jsonGet b "output_config") ((some oc) (j/jsonGet oc "effort")) ((none) none))
+
+; (:m :do "anthropic kind forwards effort as output_config.effort (GA Messages API field, inside output_config, no beta header) through the built request; none sends nothing")
+fn ! anthropicChecks -> Bool
+  (let [(dialect (ch/effortDialectFor "anthropic" "anthropic" none))
+        (hi (ch/applyEffort dialect (some "high") (bodyOf)))
+        (xh (ch/applyEffort dialect (some "xhigh") (bodyOf)))
+        (off (ch/applyEffort dialect (some "none") (bodyOf)))
+        (built (ch/anthropicBody (pairFirst hi) "claude-opus-5-5"))
+        (builtOff (ch/anthropicBody (pairFirst off) "claude-opus-5-5"))]
+    (do
+      (assert (= dialect "anthropicEffort") "anthropic kind has its own effort dialect")
+      (assert (= (pairSecond hi) (some "high")) "high is reported forwarded")
+      (assert (= (effOf built) (some (j/jstr "high"))) "the built anthropic request carries output_config.effort high")
+      (assert (= (effOf (ch/anthropicBody (pairFirst xh) "claude-opus-5-5")) (some (j/jstr "xhigh"))) "xhigh is forwarded as is")
+      (assert (none? (pairSecond off)) "none forwards nothing")
+      (assert (not (has? builtOff "output_config")) "no output_config when effort is none")
+      (assert (not (has? built "reasoning_effort")) "no OpenAI reasoning_effort on an anthropic request")
+      true))
+
 fn ! configChecks -> Bool
   (let [(okRes (cfg/gatewayParams (mapFromPairs (list (pair "effort" (rd/sexprAtom "none")) (pair "effortDialect" (rd/sexprAtom "chatTemplateThinking")))) "t"))
         (badRes (cfg/gatewayParams (mapFromPairs (list (pair "effortDialect" (rd/sexprAtom "bogus")))) "t"))]
@@ -56,4 +77,4 @@ fn ! configChecks -> Bool
       true))
 
 fn ! runTests -> Bool
-  (and (wireChecks) (and (defaultChecks) (configChecks)))
+  (and (wireChecks) (and (defaultChecks) (and (anthropicChecks) (configChecks))))

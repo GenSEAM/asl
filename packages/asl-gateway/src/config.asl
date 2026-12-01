@@ -428,10 +428,12 @@ fn gatewayKeyFilesFromProps g: (Map String rd/SExpr) -> (List String)
 (schema LimitScope
   (:f groups (List GatewayGroup))
   (:f bases (List (Pair String String)))
-  (:f prices (List (Pair String (Pair Float64 Float64)))))
+  (:f prices (List (Pair String (Pair Float64 Float64))))
+  ; (:m :ref COST-LEDGER-REAL :do "each model's :priceCachedPerM when declared; a model without one bills its cached tokens at :priceInPerM")
+  (:f cachedPrices (List (Pair String Float64))))
 
 fn emptyLimitScope -> LimitScope
-  (LimitScope :groups (list) :bases (list) :prices (list))
+  (LimitScope :groups (list) :bases (list) :prices (list) :cachedPrices (list))
 
 ; (:m :ref GW-LIMIT-SCOPES :do "(:gateway :concurrencyLeaseSec N): a call holding a concurrency slot longer than this is treated as lost and frees it, so a dropped connection never keeps a slot; 10..86400, default 600 adopted")
 fn defaultConcurrencyLeaseSec -> Int64
@@ -706,7 +708,9 @@ fn priceOfProps p: (Map String rd/SExpr) -> (Pair String (Pair Float64 Float64))
 fn gatewayLimitScopeFromProps g: (Map String rd/SExpr) -> LimitScope
   (LimitScope :groups (gatewayGroupsFromProps g)
               :bases (map (fn [(p (Map String rd/SExpr))] -> (Pair String String) (pair (limitStr p "id") (limitStr p "base"))) (rowProps g "providers" ":provider"))
-              :prices (map priceOfProps (rowProps g "models" ":model")))
+              :prices (map priceOfProps (rowProps g "models" ":model"))
+              :cachedPrices (map (fn [(p (Map String rd/SExpr))] -> (Pair String Float64) (pair (limitStr p "id") (limitFloat p "priceCachedPerM")))
+                                 (filter (fn [(p (Map String rd/SExpr))] -> Bool (some? (mapGet p "priceCachedPerM"))) (rowProps g "models" ":model"))))
 
 fn gatewayLimitScopeFromText text: String -> LimitScope
   (match (ast/readForms (lx/tokenize text))

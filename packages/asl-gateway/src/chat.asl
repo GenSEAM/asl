@@ -1138,15 +1138,16 @@ fn anthropicBody body: j/Json target: String -> j/Json
         (b5 (match toolsV ((j/jarr xs) (pt/jset b4 "tools" (j/jarr (map anthropicToolOf xs)))) (_ b4)))
         (rf (getOr body "response_format" (j/jnull)))
         (rfType (if (isObj? rf) (strOr (getOr rf "type" (j/jstr "")) "") ""))
+        (b5e (match (getOr body "output_config" (j/jnull)) ((j/jobj kvs) (pt/jset b5 "output_config" (j/jobj kvs))) (_ b5)))
         (b6 (if (= rfType "json_schema")
               (let [(js (getOr rf "json_schema" (j/jobj (list))))
                     (name (let [(n (strOr (getOr js "name" (j/jstr "")) ""))] (if (stringEmpty? n) "output" n)))
                     (schema (getOr js "schema" (j/jobj (list))))
                     (tool (j/jobj (list (pair "name" (j/jstr name)) (pair "input_schema" schema))))
-                    (existing (match (getOr b5 "tools" (j/jnull)) ((j/jarr xs) xs) (_ (list))))]
-                (pt/jset (pt/jset b5 "tools" (j/jarr (listAppend existing (list tool))))
+                    (existing (match (getOr b5e "tools" (j/jnull)) ((j/jarr xs) xs) (_ (list))))]
+                (pt/jset (pt/jset b5e "tools" (j/jarr (listAppend existing (list tool))))
                          "tool_choice" (j/jobj (list (pair "type" (j/jstr "tool")) (pair "name" (j/jstr name))))))
-              b5))]
+              b5e))]
     b6)
 
 fn geminiFunctionDeclarationOf t: j/Json -> j/Json
@@ -1280,8 +1281,9 @@ fn geminiBody body: j/Json target: String -> j/Json
     b3)
 
 ; (:m :ref LEON-PREFIX-CACHE-20261026 :tags (cache) :do "provider cache hints are added on the wire only, after the body is converted: Anthropic gets cache_control breakpoints on the last tool, the system prompt and the message just before the final one (so everything up to the last user message is one cached prefix, 3 of the 4 allowed breakpoints); Gemini gets cachedContent when the caller names one in cached_content; OpenAI-compatible providers whose config declares :promptCacheKey true get prompt_cache_key (the caller's, else a digest of the system text). Any other provider's body is untouched except that cached_content is dropped")
+; (:m :ref GW-ANTHROPIC-CACHE :do "every gateway mark carries ttl 1h: a tool turn of Opus runs minutes and the 5 minute default expired between turns (node2 live: 11% cached, only the system+tools prefix hit); the longer TTL costs 2x on a write and 0.05x on a read, and one TTL on all marks keeps the longer-before-shorter ordering rule")
 fn cacheMark -> j/Json
-  (j/jobj (list (pair "type" (j/jstr "ephemeral"))))
+  (j/jobj (list (pair "type" (j/jstr "ephemeral")) (pair "ttl" (j/jstr "1h"))))
 
 fn markBlock block: j/Json -> j/Json
   (pt/jset block "cache_control" (cacheMark))
@@ -1326,6 +1328,10 @@ fn markLast xs: (List j/Json) -> (List j/Json)
     (if (= n 0) xs
       (replaceAt xs (- n 1) (markBlock (optionOr (listGet xs (- n 1)) (j/jnull))))))
 
+; (:m :ref GW-ANTHROPIC-CACHE :do "a one-message prompt (a plan or grade call whose long context sits in the single user turn) had no message breakpoint, so only a short system prefix could cache and Opus showed 0% cached; a single message of at least 16000 chars (about 4k tokens, the Opus minimum cacheable prefix) is marked so the next turn of the session, which extends it, reads it")
+fn singleMessageCacheMinChars -> Int64
+  16000
+
 fn anthropicCacheHints up: j/Json -> j/Json
   (let [(room0 (- 4 (countMarks up)))
         (c1 (match (getOr up "tools" (j/jnull))
@@ -1337,8 +1343,15 @@ fn anthropicCacheHints up: j/Json -> j/Json
               (_ c1)))
         (room2 (- 4 (countMarks c2)))
         (msgs (match (getOr c2 "messages" (j/jnull)) ((j/jarr xs) xs) (_ (list))))]
-    (if (or (< (listLength msgs) 2) (<= room2 0)) c2
-      (pt/jset c2 "messages" (j/jarr (markMessageAt msgs (- (listLength msgs) 2))))))
+    (cond
+      ((<= room2 0) c2)
+      ((>= (listLength msgs) 2)
+        (let [(n (listLength msgs))
+              (withPrev (markMessageAt msgs (- n 2)))]
+          (pt/jset c2 "messages" (j/jarr (if (> room2 1) (markMessageAt withPrev (- n 1)) withPrev)))))
+      ((and (= (listLength msgs) 1) (>= (stringLength (pt/jsonDumps (j/jarr msgs) -1)) (singleMessageCacheMinChars)))
+        (pt/jset c2 "messages" (j/jarr (markMessageAt msgs 0))))
+      (else c2)))
 
 fn geminiCacheHints src: j/Json up: j/Json -> j/Json
   (match (getOr src "cached_content" (j/jnull))
@@ -1369,6 +1382,7 @@ fn effortDialectFor providerId: String kind: String override: (Option String) ->
               ((= providerId "openrouter") "openrouter")
               ((= providerId "nim") "chatTemplateThinking")
               ((= kind "openai") "reasoningEffort")
+              ((= kind "anthropic") "anthropicEffort")
               (else "off"))))
 
 fn effortObj kvs: (List (Pair String j/Json)) -> j/Json
@@ -1392,6 +1406,9 @@ fn applyEffort dialect: String eff: (Option String) body: j/Json -> (Pair j/Json
                     (effortObj (listAppend (list (pair "enable_thinking" (j/jbool (not off))) (pair "thinking" (j/jbool (not off))))
                                            (if (= e "low") (list (pair "low_effort" (j/jbool true))) (list)))))
                   (some e)))
+          ((= dialect "anthropicEffort")
+            (if off (pair body none)
+              (pair (pt/jset body "output_config" (effortObj (list (pair "effort" (j/jstr e))))) (some e))))
           ((= dialect "glmThinking")
             (pair (pt/jset body "thinking" (effortObj (list (pair "type" (j/jstr (if off "disabled" "enabled")))))) (some e)))
           (else (pair body none))))))

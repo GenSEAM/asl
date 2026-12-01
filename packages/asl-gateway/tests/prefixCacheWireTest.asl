@@ -49,7 +49,8 @@ fn testAnthropicBreakpoints -> Bool
       (assert (hasMark (optionOr (listGet sysBlocks 0) (j/jnull))) "system carries a cache_control breakpoint")
       (assert (hasMark (optionOr (listLast (items (get up "tools"))) (j/jnull))) "the last tool carries a cache_control breakpoint")
       (assert (hasMark (optionOr (listGet (items (get (optionOr (listGet msgs (- n 2)) (j/jnull)) "content")) 0) (j/jnull))) "the message before the last user message carries the prefix breakpoint")
-      (assert (match (pt/jget (optionOr (listGet msgs (- n 1)) (j/jnull)) "content") ((some (j/jstr _)) true) (_ false)) "the final user message stays an unmarked plain string")
+      (assert (hasMark (optionOr (listGet (items (get (optionOr (listGet msgs (- n 1)) (j/jnull)) "content")) 0) (j/jnull))) "the final message carries the rolling breakpoint")
+      (assert (= (markCount up) (- (listLength (stringSplit (dump up) "1h")) 1)) "every mark carries ttl 1h")
       true))
 
 fn testAnthropicSystemAndToolsStable -> Bool
@@ -123,11 +124,64 @@ fn testUnmarkableBlockSkipped -> Bool
   (let [(content (j/jarr (list (j/jobj (list (pair "type" (j/jstr "tool_use")) (pair "id" (j/jstr "x")))))))
         (up (ch/anthropicCacheHints (j/jobj (list (pair "messages" (j/jarr (list (j/jobj (list (pair "role" (j/jstr "assistant")) (pair "content" content))) (msg "user" "final"))))))))]
     (do
-      (assert (= (markCount up) 0) "a tool_use block is never marked")
+      (assert (= (markCount up) 1) "only the final text message is marked, a tool_use block never is")
+      true))
+
+fn oneMsgBody text: String -> j/Json
+  (j/jobj (list (pair "messages" (j/jarr (list (msg "system" "sys") (msg "user" text))))))
+
+fn testSingleLongMessageMarked -> Bool
+  (let [(long (stringRepeat "context line. " 2000))
+        (up (hinted (oneMsgBody long)))
+        (msgs (items (get up "messages")))
+        (short (hinted (oneMsgBody "hi")))]
+    (do
+      (assert (= (listLength msgs) 1) "one message stays one message")
+      (assert (hasMark (optionOr (listGet (items (get (optionOr (listGet msgs 0) (j/jnull)) "content")) 0) (j/jnull))) "a long single user message carries a breakpoint")
+      (assert (hasMark (optionOr (listGet (items (get up "system")) 0) (j/jnull))) "system keeps its breakpoint")
+      (assert (= (markCount short) 1) "a short single message is not marked (only system)")
+      true))
+
+fn textOfBlock b: j/Json -> String
+  (match (pt/jget b "text") ((some (j/jstr s)) s) (_ ""))
+
+fn textOfMsg m: j/Json -> String
+  (match (pt/jget m "content")
+    ((some (j/jstr s)) s)
+    ((some (j/jarr bs)) (stringJoin (map textOfBlock bs) ""))
+    (_ ""))
+
+; (:m :do "rolling prefix: the message the previous turn marked last sits at the same index with the same text in the next turn, and the next turn marks its penultimate message, so the previous write is always a lookup target")
+fn testRollingPrefixStable -> Bool
+  (let [(a (hinted (turn1)))
+        (b (hinted (turn2)))
+        (ma (items (get a "messages")))
+        (mb (items (get b "messages")))
+        (last1 (- (listLength ma) 1))]
+    (do
+      (assert (= (textOfMsg (optionOr (listGet ma last1) (j/jnull))) (textOfMsg (optionOr (listGet mb last1) (j/jnull)))) "turn 1's marked last message is byte-stable inside turn 2's prefix")
+      (assert (hasMark (optionOr (listGet (items (get (optionOr (listGet mb (- (listLength mb) 2)) (j/jnull)) "content")) 0) (j/jnull))) "turn 2 marks its penultimate message")
+      (assert (<= (markCount b) 4) "turn 2 stays within 4 marks")
+      true))
+
+fn usageResp read: String -> String
+  (str "{\"content\":[{\"type\":\"text\",\"text\":\"x\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":50,\"output_tokens\":20,\"cache_read_input_tokens\":" read ",\"cache_creation_input_tokens\":0}}")
+
+; (:m :do "recorded multi-turn usage fixture: cache_read grows turn over turn and the receipt accounts each read")
+fn testCacheReadGrows -> Bool
+  (let [(r1 (w/chatReplyUsageStr (optionOr (ch/anthropicToChat (usageResp "6200")) "")))
+        (r2 (w/chatReplyUsageStr (optionOr (ch/anthropicToChat (usageResp "9100")) "")))
+        (r3 (w/chatReplyUsageStr (optionOr (ch/anthropicToChat (usageResp "13800")) "")))]
+    (do
+      (assert (match r1 ((some s) (stringContains? s ":cached 6200")) ((none) false)) "turn 1 read accounted")
+      (assert (match r2 ((some s) (stringContains? s ":cached 9100")) ((none) false)) "turn 2 read accounted")
+      (assert (match r3 ((some s) (stringContains? s ":cached 13800")) ((none) false)) "turn 3 read accounted")
       true))
 
 fn ! runTests -> Bool
   (do
+    (assert (testRollingPrefixStable) "testRollingPrefixStable passed")
+    (assert (testCacheReadGrows) "testCacheReadGrows passed")
     (assert (testAnthropicBreakpoints) "testAnthropicBreakpoints passed")
     (assert (testAnthropicSystemAndToolsStable) "testAnthropicSystemAndToolsStable passed")
     (assert (testOpenAiKey) "testOpenAiKey passed")

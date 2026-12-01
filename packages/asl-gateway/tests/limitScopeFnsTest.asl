@@ -18,7 +18,7 @@ fn sent provider: String alias: String -> ul/CallRow
   (rowAt (- (nowMs) 10000) provider alias 10 20 "ok")
 
 fn scope -> c/LimitScope
-  (c/LimitScope :groups (list (c/GatewayGroup :id "G" :provider "nim" :models (list "a1" "a2")))
+  (c/LimitScope :cachedPrices (list) :groups (list (c/GatewayGroup :id "G" :provider "nim" :models (list "a1" "a2")))
                 :bases (list (pair "nim" "http://x") (pair "groq" "http://x") (pair "other" "http://y"))
                 :prices (list (pair "a1" (pair 1.0 2.0))))
 
