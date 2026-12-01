@@ -7,17 +7,17 @@ fn ! cli args: (List String) -> run/Done
 fn ! briefOk? args: (List String) -> Bool
   (let [(r (cli args))]
     (and (= r.exit 0)
-      (and (stringStartsWith? r.out "(:asl :brief")
-        (and (stringContains? r.out "(:tools)")
-          (and (stringContains? r.out "(:help :op NAME)")
-            (and (stringContains? r.out "asl - <<'EOF'")
-              (and (stringContains? r.out "(:flush)")
-                (and (stringContains? r.out "(:intel :op outline")
-                  (and (stringContains? r.out ":human \"asl human help\"")
-                    (and (not (stringContains? r.out "Human CLI Usage"))
-                      (and (not (stringContains? r.out "asl check"))
-                        (and (< (stringLength r.out) 1536)
-                          (none? (dyck/checkString r.out false))))))))))))))
+      (and (stringStartsWith? r.stdout "(:asl :brief")
+        (and (stringContains? r.stdout "(:tools)")
+          (and (stringContains? r.stdout "(:help :op NAME)")
+            (and (stringContains? r.stdout "asl - <<'EOF'")
+              (and (stringContains? r.stdout "(:flush)")
+                (and (stringContains? r.stdout "(:intel :op outline")
+                  (and (stringContains? r.stdout ":human \"asl human help\"")
+                    (and (not (stringContains? r.stdout "Human CLI Usage"))
+                      (and (not (stringContains? r.stdout "asl check"))
+                        (and (< (stringLength r.stdout) 1536)
+                          (none? (dyck/checkString r.stdout false))))))))))))))
 
 fn defsOf text: String -> Int64
   (match (stringIndexOf text ":defs ")
@@ -28,24 +28,24 @@ fn defsOf text: String -> Int64
 
 fn ! same? args: (List String) -> Bool
   (let [(a (cli args)) (b (cli (cons "human" args)))]
-    (and (= a.exit b.exit) (and (= a.out b.out) (not (stringContains? b.out "ERR_UNKNOWN_COMMAND")))))
+    (and (= a.exit b.exit) (and (= a.stdout b.stdout) (not (stringContains? b.stdout "ERR_UNKNOWN_COMMAND")))))
 
 fn ! readOnlyBrief? -> Bool
   (let [(r (cli (list)))
-        (ops (optionOr (listHead (stringSplit r.out " :edit \"")) ""))]
-    (and (stringContains? ops "(:observe") (and (not (stringContains? r.out "(:agent")) (stringContains? r.out "(:flush)"))))
+        (ops (optionOr (listHead (stringSplit r.stdout " :edit \"")) ""))]
+    (and (stringContains? ops "(:observe") (and (not (stringContains? r.stdout "(:agent")) (stringContains? r.stdout "(:flush)"))))
 
 fn ! runTests -> Bool
   (do
     (assert (readOnlyBrief?) "the card names observe and the flush that lands an edit, and no agent hand-off")
     (let [(o (cli (list "(:observe :dim callers :symbol \"helpText\")")))]
-      (assert (and (not (stringContains? o.out ":status :rejected")) (>= (defsOf o.out) 1)) "the observe example is accepted and finds at least one def of its symbol"))
+      (assert (and (not (stringContains? o.stdout ":status :rejected")) (>= (defsOf o.stdout) 1)) (str "observe: exit=" (stringFromInt64 o.exit) " defs=" (stringFromInt64 (defsOf o.stdout)) " out=" (optionOr (stringSlice o.stdout 0 300) ""))))
     (assert (same? (list "asl/packages/asl-cli/tests/argParsersTest.asl")) "asl human PATH.asl is asl PATH.asl")
     (assert (same? (list "-e" "(+ 21 21)")) "asl human -e is asl -e")
     (let [(hc (cli (list "human" "check" "asl/packages/asl-cli/src/agentHelp.asl")))]
-      (assert (and (= hc.exit 0) (and (stringContains? hc.out ":checked ") (not (stringContains? hc.out "ERR_UNKNOWN_COMMAND")))) "asl human check is asl check"))
+      (assert (and (= hc.exit 0) (and (stringContains? hc.stdout ":checked ") (not (stringContains? hc.stdout "ERR_UNKNOWN_COMMAND")))) "asl human check is asl check"))
     (let [(n (cli (list "human" "human" "eval" "(+ 21 21)")))]
-      (assert (and (= n.exit 0) (stringContains? n.out "42")) "asl human human X is asl X"))
+      (assert (and (= n.exit 0) (stringContains? n.stdout "42")) "asl human human X is asl X"))
     (assert (same? (list "test")) "asl human test is asl test")
     (assert (briefOk? (list)) "bare asl prints the agent brief")
     (assert (briefOk? (list "-h")) "asl -h prints the agent brief")
@@ -53,14 +53,14 @@ fn ! runTests -> Bool
     (assert (briefOk? (list "help")) "asl help prints the agent brief")
     (let [(h (cli (list "human" "help")))]
       (do (assert (= h.exit 0) "asl human help exits 0")
-          (assert (stringContains? h.out "Human CLI Usage:") "asl human help prints the human usage")
-          (assert (stringContains? h.out "  check <file|--all>") "asl human help lists check")))
+          (assert (stringContains? h.stdout "Human CLI Usage:") "asl human help prints the human usage")
+          (assert (stringContains? h.stdout "  check <file|--all>") "asl human help lists check")))
     (let [(c (cli (list "human" "help" "build")))]
-      (assert (stringContains? c.out "usage: asl build") "asl human help build prints the build usage"))
+      (assert (stringContains? c.stdout "usage: asl build") "asl human help build prints the build usage"))
     (let [(k (cli (list "check" "asl/packages/asl-cli/src/agentHelp.asl")))]
-      (do (assert (= k.exit 0) "asl check still exits 0") (assert (stringContains? k.out ":checked ") "asl check still reports :checked")))
+      (do (assert (= k.exit 0) "asl check still exits 0") (assert (stringContains? k.stdout ":checked ") "asl check still reports :checked")))
     (let [(t (cli (list "human" "check" "asl/packages/asl-cli/src/agentHelp.asl")))]
-      (assert (stringContains? t.out ":checked ") "asl human check runs check"))
+      (assert (stringContains? t.stdout ":checked ") "asl human check runs check"))
     (let [(e (cli (list "test")))]
       (assert (!= e.exit 0) "asl test with no argument is still refused"))
     true)

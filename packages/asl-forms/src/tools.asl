@@ -430,7 +430,8 @@ fn briefRows -> (List (Pair String String))
         (pair "text" "(:query :text \"lit\" :in text)")
         (pair "files" "(:tree :path \"d\" :depth 2)")
         (pair "ledger" "(:mem :op get :file \"f.asn\" :id \"ID\")")
-        (pair "edit" "(:edit :file \"F\" :oldFile \"O\" :newFile \"N\")"))
+        (pair "edit" "(:edit :file \"F\" :oldFile \"O\" :newFile \"N\")")
+        (pair "claim" "(:claim :unit \"U\" :owns (\"F\"))"))
 
 fn briefOp form: String -> String
   (optionOr (listHead (stringSplit (optionOr (listHead (stringSplit (optionOr (stringSlice form 2 (stringLength form)) "") " ")) "") ")")) "")

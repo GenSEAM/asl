@@ -12,7 +12,9 @@
   (:f exit Int64)
   (:f out String)
   (:f ms Int64)
-  (:f verdict String))
+  (:f verdict String)
+  (:f stdout String :default "")
+  (:f stderr String :default ""))
 
 (schema Limits
   (:f timeoutMs Int64)
@@ -39,7 +41,9 @@
   (:f killed String)
   (:f groups (List Int64))
   (:f known (List Int64))
-  (:f tmp String :default ""))
+  (:f tmp String :default "")
+  (:f outText String :default "")
+  (:f errText String :default ""))
 
 ; (:m :ref ORPHAN-EVAL-ESCAPE :do "the ProcOut shape asl/tools/nativeTest.asl's runProc/runProcIn already returns, kept separate here so a bounded guarded spawn can hand it straight back without that file importing a Running it does not need")
 (schema ProcOut
@@ -415,7 +419,7 @@ fn ! pumpOne r: Running -> (Pair Bool Running)
         (e (readChunk r.errFd r.errOpen))
         (got (str (pairSecond o) (pairSecond e)))]
     (pair (not (stringEmpty? got))
-          (Running :idx r.idx :pid r.pid :outFd r.outFd :errFd r.errFd :text (str r.text got)
+          (Running :idx r.idx :pid r.pid :outFd r.outFd :errFd r.errFd :text (str r.text got) :outText (str r.outText (pairSecond o)) :errText (str r.errText (pairSecond e))
                    :outOpen (pairFirst o) :errOpen (pairFirst e) :startNs r.startNs :killed r.killed :groups r.groups :known r.known :tmp r.tmp)))
 
 fn leadDigits s: String n: Int64 i: Int64 -> String
@@ -474,7 +478,7 @@ fn ! judge lim: Limits now: Int64 snap: (List Proc) self: Int64 checked: Bool r:
         (descN (if (and checked (> lim.maxDesc 0)) (listLength (pairFirst tree)) 0))
         (verdict (cond (overTime "timeout") ((> descN lim.maxDesc) "runaway") (else "")))]
     (if (stringEmpty? verdict)
-      (Running :idx r.idx :pid r.pid :outFd r.outFd :errFd r.errFd :text r.text
+      (Running :idx r.idx :pid r.pid :outFd r.outFd :errFd r.errFd :text r.text :outText r.outText :errText r.errText
                :outOpen r.outOpen :errOpen r.errOpen :startNs r.startNs :killed r.killed :groups groups :known known :tmp r.tmp)
       (let [(left (killTreeWith! r.pid groups known))
             (dc (drainConfig!))
@@ -482,7 +486,7 @@ fn ! judge lim: Limits now: Int64 snap: (List Proc) self: Int64 checked: Bool r:
             (o (drainFd r.outFd r.outOpen dc.bytes dl ""))
             (e (drainFd r.errFd r.errOpen dc.bytes dl ""))
             (note (str "\n(:fleetRun :verdict :" verdict " :pid " r.pid " :desc " descN " :timeoutMs " lim.timeoutMs " :maxDesc " lim.maxDesc " :left " left ")\n"))]
-        (Running :idx r.idx :pid r.pid :outFd r.outFd :errFd r.errFd :text (str r.text (pairSecond o) (pairSecond e) note)
+        (Running :idx r.idx :pid r.pid :outFd r.outFd :errFd r.errFd :text (str r.text (pairSecond o) (pairSecond e) note) :outText (str r.outText (pairSecond o)) :errText (str r.errText (pairSecond e) note)
                  :outOpen (pairFirst o) :errOpen (pairFirst e) :startNs r.startNs :killed verdict :groups groups :known known :tmp r.tmp))))
 
 fn ! closeIfOpen fd: Int64 isOpen: Bool -> Int64
@@ -497,7 +501,7 @@ fn ! finish r: Running -> Done
         (code (match (procWaitPid r.pid false) ((ok status) (optionOr status 1)) ((err _) 1)))
         (_ (dropTmp r.tmp))
         (killed (not (stringEmpty? r.killed)))]
-    (Done :idx r.idx :exit (if killed (killedExit r.killed) code) :out r.text :ms (/ (- (monotonicNs) r.startNs) 1000000)
+    (Done :idx r.idx :exit (if killed (killedExit r.killed) code) :out r.text :stdout r.outText :stderr r.errText :ms (/ (- (monotonicNs) r.startNs) 1000000)
           :verdict (if killed r.killed "exit")))
 
 ; (:m :ref NOSELFHOST-RETRYCONC-20261017 :do "exported so a long-lived server/stub a test needs to interact with WHILE it runs (not just supervise start-to-finish like runOneLimited) still starts only through this module, per rule spawnSafety; the caller owns draining or redirecting Running's outFd/errFd (fr/spawn makes them non-blocking pipes, same as runOneLimited's own pool loop does) and must call killTree! on Running.pid at cleanup, never a bare procKill, so a verdict (or an explicit stop) takes the whole process tree, not just the one pid")
@@ -922,7 +926,7 @@ fn ! poolLoop jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (Li
     (poolPump jobs next slots lim running done lastCheck jsSnap admit onDone state))
 
 fn startedAt r: Running ns: Int64 -> Running
-  (Running :idx r.idx :pid r.pid :outFd r.outFd :errFd r.errFd :text r.text :outOpen r.outOpen :errOpen r.errOpen :startNs ns :killed r.killed :groups r.groups :known r.known :tmp r.tmp)
+  (Running :idx r.idx :pid r.pid :outFd r.outFd :errFd r.errFd :text r.text :outOpen r.outOpen :errOpen r.errOpen :startNs ns :outText r.outText :errText r.errText :killed r.killed :groups r.groups :known r.known :tmp r.tmp)
 
 fn startedAtSep r: RunningSep ns: Int64 -> RunningSep
   (RunningSep :pid r.pid :outFd r.outFd :errFd r.errFd :outText r.outText :errText r.errText :outOpen r.outOpen :errOpen r.errOpen :startNs ns :killed r.killed :groups r.groups :known r.known :tmp r.tmp)
