@@ -1,5 +1,5 @@
 (module asl/bench/startupCost
-  :x [PhaseRow BenchReport phaseNames evalPhases suitePhases measureMs medianMs shMs repeatMs capture runBench fixtureRows hasPhase? hasTotal? renderRow renderTotal renderReport main]
+  :x [InstrRow instrNames shOut instrOf medianInstr numAfter lockInstr lockBandPct overBand violations measureInstrRows measureLiveRows renderInstrRow instrMain isDarwin? PhaseRow BenchReport phaseNames evalPhases suitePhases measureMs medianMs shMs repeatMs capture runBench fixtureRows hasPhase? hasTotal? renderRow renderTotal renderReport main]
   :i [])
 
 (schema PhaseRow (:f path Str) (:f name Str) (:f ms I64))
@@ -141,3 +141,111 @@ fn renderReport rep: BenchReport -> Str
 
 fn main -> Unit
   (println (renderReport (runBench)))
+
+; (:m :do "instruction-count rows: wall time swings 5x under load, retired instructions do not")
+(schema InstrRow (:f name Str) (:f instr I64))
+
+fn instrNames -> (List Str)
+  ["shimCall" "warmCheck" "coldCheck" "warmBuild" "warmTest" "coldTest"]
+
+fn shOut cmd: Str -> Str
+  (let [(p (processRun cmd))]
+    (stringTrim p.stdout))
+
+fn isDarwin? -> Bool
+  (= (shOut "uname -s") "Darwin")
+
+; (:m :do "-1 when /usr/bin/time -l prints no instructions-retired line: the caller fails on it, never reads it as zero")
+fn instrOf cmd: Str -> I64
+  (let [(raw (shOut (str "/usr/bin/time -l " cmd " 2>&1 >/dev/null | grep 'instructions retired' | awk '{print $1}'")))]
+    (optionOr (stringToInt64 raw) -1))
+
+fn repeatInstr n: I64 cmd: Str -> (List I64)
+  (if (<= n 0)
+    []
+    (cons (instrOf cmd) (repeatInstr (- n 1) cmd)))
+
+fn medianInstr n: I64 cmd: Str -> I64
+  (medianMs (repeatInstr n cmd))
+
+; (:m :do "digits right after marker in text, -1 when the marker is absent or no digits follow")
+fn numAfter text: Str marker: Str -> I64
+  (match (stringIndexOf text marker)
+    ((none) -1)
+    ((some i)
+      (let [(from (+ i (stringLength marker)))
+            (rest (optionOr (stringSliceUtf8 text from (stringLength text)) ""))
+            (end (optionOr (stringIndexOf rest " ") (stringLength rest)))
+            (end2 (optionOr (stringIndexOf rest ")") end))]
+        (optionOr (stringToInt64 (stringTrim (optionOr (stringSliceUtf8 rest 0 (min end end2)) ""))) -1))))
+
+fn lockInstr lockText: Str name: Str -> I64
+  (numAfter lockText (str "(:instrRow :name \"" name "\" :instr "))
+
+fn lockBandPct lockText: Str -> I64
+  (numAfter lockText ":bandPct ")
+
+; (:m :do "measured exceeds lock by more than pct percent; a negative measured (counter unavailable) always violates")
+fn overBand measured: I64 lock: I64 pct: I64 -> Bool
+  (or (< measured 0) (> (* measured 100) (* lock (+ 100 pct))))
+
+fn violations rows: (List InstrRow) lockText: Str -> (List Str)
+  (let [(pct (lockBandPct lockText))]
+    (map (fn [(r InstrRow)] r.name)
+      (filter (fn [(r InstrRow)] (or (< pct 0) (overBand r.instr (lockInstr lockText r.name) pct))) rows)))
+
+fn rowCmd name: Str scratch: Str -> Str
+  (match name
+    ("shimCall" "./bin/asl version")
+    ("warmCheck" "./bin/asl check asl/packages/asl-parser/tests/readerTest.asl")
+    ("warmBuild" (str "./bin/asl build " scratch "/probe.asl -o " scratch "/probe.out"))
+    ("warmTest" "./bin/asl test asl/packages/asl-parser/tests/readerTest.asl")
+    (_ ""))
+
+fn prepScratch scratch: Str -> Unit
+  (do
+    (shOut (str "mkdir -p " scratch " && printf 'module perfaProbe\\n  :x [main]\\n  :i []\\n\\nfn main -> Unit\\n  (println \"hi\")\\n' > " scratch "/probe.asl && env -u ASL_ROOT -u ASL_PRELUDE ./bin/asl build " scratch "/probe.asl -o " scratch "/probe.out"))
+    ())
+
+fn envCmd cmd: Str -> Str
+  (str "env -u ASL_ROOT -u ASL_PRELUDE " cmd)
+
+; (:m :do "the three rows cheap enough for a gate: shim, warm check, warm no-op build")
+fn measureLiveRows -> (List InstrRow)
+  (let [(scratch (str "/tmp/asl-bench-" (stringFromInt64 (procSelf))))]
+    (do
+      (prepScratch scratch)
+      (let [(rows (list
+                    (InstrRow :name "shimCall" :instr (medianInstr 3 (envCmd (rowCmd "shimCall" scratch))))
+                    (InstrRow :name "warmCheck" :instr (medianInstr 3 (envCmd (rowCmd "warmCheck" scratch))))
+                    (InstrRow :name "warmBuild" :instr (medianInstr 1 (envCmd (rowCmd "warmBuild" scratch))))))]
+        (do (shOut (str "rm -rf " scratch)) rows))))
+
+fn coldCheckInstr nonce: Str -> I64
+  (let [(src "asl/packages/asl-parser/tests/readerTest.asl")
+        (cp (str "asl/packages/asl-parser/tests/readerTestBenchCold" nonce ".asl"))]
+    (do
+      (shOut (str "cp " src " " cp " && printf '; (:m :do \"bench cold %s\")\\n' " nonce " >> " cp))
+      (let [(n (medianInstr 1 (envCmd (str "./bin/asl check " cp))))]
+        (do (shOut (str "rm -f " cp)) n))))
+
+fn coldTestInstr nonce: Str -> I64
+  (let [(dir (str "/tmp/asl-bench-tc-" nonce))
+        (n (medianInstr 1 (envCmd (str "ASL_NATIVE_TEST_CACHE=" dir " ./bin/asl test asl/packages/asl-parser/tests/readerTest.asl"))))]
+    (do (shOut (str "rm -rf " dir)) n))
+
+fn measureInstrRows -> (List InstrRow)
+  (let [(live (measureLiveRows))
+        (nonce (stringFromInt64 (monotonicNs)))
+        (warmTest (medianInstr 3 (envCmd (rowCmd "warmTest" ""))))]
+    (listAppend live
+      (list
+        (InstrRow :name "coldCheck" :instr (coldCheckInstr nonce))
+        (InstrRow :name "warmTest" :instr warmTest)
+        (InstrRow :name "coldTest" :instr (coldTestInstr nonce)))))
+
+fn renderInstrRow r: InstrRow -> Str
+  (str "(:instrRow :name \"" r.name "\" :instr " (stringFromInt64 r.instr) ")")
+
+fn instrMain -> Unit
+  (println (stringJoin (map renderInstrRow (measureInstrRows)) "\n"))

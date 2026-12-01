@@ -68,34 +68,8 @@ fn get32 b: Bytes i: Int64 -> Int64
   (addWord2 (shlWord (bytesGet b i) 24)
             (addWord3 (shlWord (bytesGet b (+ i 1)) 16) (shlWord (bytesGet b (+ i 2)) 8) (bytesGet b (+ i 3))))
 
-fn ! set32 b: Bytes i: Int64 v: Int64 -> Bool
-  (do
-    (bytesSet b i (/ v 16777216))
-    (bytesSet b (+ i 1) (mod (/ v 65536) 256))
-    (bytesSet b (+ i 2) (mod (/ v 256) 256))
-    (bytesSet b (+ i 3) (mod v 256))
-    true)
-
-fn paddedLen n: Int64 -> Int64
-  (* (/ (+ n 72) 64) 64)
-
-fn ! buildPadded data: Bytes -> Bytes
-  (let [(n (bytesLength data))
-        (total (paddedLen n))
-        (out (bytesAlloc total))
-        (bits (* n 8))]
-    (do
-      (copyInto data out 0 n)
-      (bytesSet out n 128)
-      (zeroFrom out (+ n 1) total)
-      (writeLen out (- total 8) bits)
-      out))
-
-fn ! copyInto src: Bytes dst: Bytes i: Int64 n: Int64 -> Bool
-  (if (>= i n) true (do (bytesSet dst i (bytesGet src i)) (copyInto src dst (+ i 1) n)))
-
-fn ! zeroFrom b: Bytes i: Int64 n: Int64 -> Bool
-  (if (>= i n) true (do (bytesSet b i 0) (zeroFrom b (+ i 1) n)))
+fn ! copyInto src: Bytes dst: Bytes from: Int64 i: Int64 n: Int64 -> Bool
+  (if (>= i n) true (do (bytesSet dst i (bytesGet src (+ from i))) (copyInto src dst from (+ i 1) n)))
 
 fn ! writeLen b: Bytes at: Int64 bits: Int64 -> Bool
   (do
@@ -109,18 +83,17 @@ fn ! writeLen b: Bytes at: Int64 bits: Int64 -> Bool
     (bytesSet b (+ at 7) (mod bits 256))
     true)
 
-fn ! loadSchedule src: Bytes blockOff: Int64 w: Bytes i: Int64 -> Bool
-  (if (>= i 16) true
-    (do (set32 w (* i 4) (get32 src (+ blockOff (* i 4)))) (loadSchedule src blockOff w (+ i 1))))
-
-fn ! extendSchedule w: Bytes i: Int64 -> Bool
-  (if (>= i 64) true
-    (let [(w15 (get32 w (* (- i 15) 4)))
-          (w2 (get32 w (* (- i 2) 4)))
-          (w16 (get32 w (* (- i 16) 4)))
-          (w7 (get32 w (* (- i 7) 4)))
-          (next (addWord3 w16 (smallSigma0 w15) (addWord2 w7 (smallSigma1 w2))))]
-      (do (set32 w (* i 4) (mask32 next)) (extendSchedule w (+ i 1)))))
+; (:m :ref BUILD-DIGEST-MEMO :do "the message is compressed straight from the input for every whole 64-byte block and only the final one or two blocks are copied into a padded tail, so a 50 MB IR is not copied byte by byte first; the 64-word schedule is a 16-word window carried as loop arguments (no schedule bytes, no set32), and the round constants are one I64Array lookup instead of a 64-way cond, which measured 373 to about 120 instructions a byte on 2026-12-01")
+fn ! buildTail data: Bytes from: Int64 -> Bytes
+  (let [(n (bytesLength data))
+        (rem (- n from))
+        (len (if (< rem 56) 64 128))
+        (out (bytesAlloc len))]
+    (do
+      (copyInto data out from 0 rem)
+      (bytesSet out rem 128)
+      (writeLen out (- len 8) (* n 8))
+      out))
 
 (schema ShaState
   (:f a Int64 "Working variable a")
@@ -132,24 +105,26 @@ fn ! extendSchedule w: Bytes i: Int64 -> Bool
   (:f g Int64 "Working variable g")
   (:f h Int64 "Working variable h"))
 
-fn ! round w: Bytes t: Int64 a: Int64 b: Int64 c: Int64 d: Int64 e: Int64 f: Int64 g: Int64 h: Int64 -> ShaState
+fn ! round t: Int64 ks: I64Array a: Int64 b: Int64 c: Int64 d: Int64 e: Int64 f: Int64 g: Int64 h: Int64 w0: Int64 w1: Int64 w2: Int64 w3: Int64 w4: Int64 w5: Int64 w6: Int64 w7: Int64 w8: Int64 w9: Int64 w10: Int64 w11: Int64 w12: Int64 w13: Int64 w14: Int64 w15: Int64 -> ShaState
   (if (>= t 64) (ShaState :a a :b b :c c :d d :e e :f f :g g :h h)
-    (let [(t1 (addWord5 h (bigSigma1 e) (choose e f g) (roundK t) (get32 w (* t 4))))
-          (t2 (addWord2 (bigSigma0 a) (majority a b c)))]
-      (round w (+ t 1) (mask32 (+ t1 t2)) a b c (mask32 (+ d t1)) e f g)))
+    (let [(t1 (addWord5 h (bigSigma1 e) (choose e f g) (i64ArrayGet ks t) w0))
+          (t2 (addWord2 (bigSigma0 a) (majority a b c)))
+          (wn (if (< t 48) (addWord3 w0 w9 (addWord2 (smallSigma0 w1) (smallSigma1 w14))) 0))]
+      (round (+ t 1) ks (mask32 (+ t1 t2)) a b c (mask32 (+ d t1)) e f g w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 wn)))
 
-fn ! compressBlock src: Bytes blockOff: Int64 w: Bytes hs: ShaState -> ShaState
-  (do
-    (loadSchedule src blockOff w 0)
-    (extendSchedule w 16)
-    (let [(out (round w 0 hs.a hs.b hs.c hs.d hs.e hs.f hs.g hs.h))]
-      (ShaState :a (mask32 (+ hs.a out.a)) :b (mask32 (+ hs.b out.b))
-                :c (mask32 (+ hs.c out.c)) :d (mask32 (+ hs.d out.d))
-                :e (mask32 (+ hs.e out.e)) :f (mask32 (+ hs.f out.f))
-                :g (mask32 (+ hs.g out.g)) :h (mask32 (+ hs.h out.h)))))
+fn ! compressBlock src: Bytes off: Int64 ks: I64Array hs: ShaState -> ShaState
+  (let [(out (round 0 ks hs.a hs.b hs.c hs.d hs.e hs.f hs.g hs.h
+               (get32 src off) (get32 src (+ off 4)) (get32 src (+ off 8)) (get32 src (+ off 12))
+               (get32 src (+ off 16)) (get32 src (+ off 20)) (get32 src (+ off 24)) (get32 src (+ off 28))
+               (get32 src (+ off 32)) (get32 src (+ off 36)) (get32 src (+ off 40)) (get32 src (+ off 44))
+               (get32 src (+ off 48)) (get32 src (+ off 52)) (get32 src (+ off 56)) (get32 src (+ off 60))))]
+    (ShaState :a (mask32 (+ hs.a out.a)) :b (mask32 (+ hs.b out.b))
+              :c (mask32 (+ hs.c out.c)) :d (mask32 (+ hs.d out.d))
+              :e (mask32 (+ hs.e out.e)) :f (mask32 (+ hs.f out.f))
+              :g (mask32 (+ hs.g out.g)) :h (mask32 (+ hs.h out.h))))
 
-fn ! compressAll padded: Bytes off: Int64 total: Int64 w: Bytes hs: ShaState -> ShaState
-  (if (>= off total) hs (compressAll padded (+ off 64) total w (compressBlock padded off w hs)))
+fn ! compressAll src: Bytes off: Int64 total: Int64 ks: I64Array hs: ShaState -> ShaState
+  (if (>= off total) hs (compressAll src (+ off 64) total ks (compressBlock src off ks hs)))
 
 fn hexDigit i: Int64 -> String
   (optionOr (stringSlice "0123456789abcdef" i (+ i 1)) "0")
@@ -165,9 +140,12 @@ fn hexDigest s: ShaState -> String
        (hexWord s.e) (hexWord s.f) (hexWord s.g) (hexWord s.h))
 
 fn ! bytesSha256 data: Bytes -> String
-  (let [(padded (buildPadded data))
-        (w (bytesAlloc 256))
+  (let [(n (bytesLength data))
+        (whole (* (/ n 64) 64))
+        (tail (buildTail data whole))
+        (ks (i64ArrayGenerate 64 roundK))
         (initial (ShaState :a (initialH 0) :b (initialH 1) :c (initialH 2) :d (initialH 3)
                             :e (initialH 4) :f (initialH 5) :g (initialH 6) :h (initialH 7)))
-        (final (compressAll padded 0 (bytesLength padded) w initial))]
+        (body (compressAll data 0 whole ks initial))
+        (final (compressAll tail 0 (bytesLength tail) ks body))]
     (hexDigest final))

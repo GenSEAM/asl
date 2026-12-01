@@ -25,4 +25,15 @@
     (:path "suiteWarm" :name "compile" :ms 0)
     (:path "suiteWarm" :name "run" :ms 64)
     (:path "suiteWarm" :name "exit" :ms 0))
-  :targets (:evalMs 100 :suiteMs 300 :adopted 2026-11-29))
+  :targets (:evalMs 100 :suiteMs 300 :adopted 2026-11-29)
+  :bandPct 15
+  :instrMeasured "2026-12-01"
+  :instrLoad "41-60"
+  :instrHostSha "dbf0c5f8c"
+  :instrRows (
+    (:instrRow :name "shimCall" :instr 432226652 :cmd "./bin/asl version" :method "/usr/bin/time -l instructions retired, median of 3" :scope "bin/asl shim plus native CLI, release dev, warm" :date "2026-12-01")
+    (:instrRow :name "warmCheck" :instr 3909327556 :cmd "./bin/asl check asl/packages/asl-parser/tests/readerTest.asl" :method "/usr/bin/time -l instructions retired, median of 3" :scope "repeat check of an unchanged file" :date "2026-12-01")
+    (:instrRow :name "coldCheck" :instr 3848135494 :cmd "./bin/asl check <copy of readerTest with a unique trailing (:m) line>" :method "/usr/bin/time -l instructions retired, 1 run" :scope "unique digest, 7 imports summarised" :date "2026-12-01")
+    (:instrRow :name "warmBuild" :instr 13783000000 :cmd "./bin/asl build <10-line probe> -o OUT, after one build" :method "/usr/bin/time -l instructions retired, 1 run" :scope "no-op rebuild of an unchanged program, about 85 percent in pure-ASL sha256" :date "2026-12-01")
+    (:instrRow :name "warmTest" :instr 718379704 :cmd "./bin/asl test asl/packages/asl-parser/tests/readerTest.asl" :method "/usr/bin/time -l instructions retired, median of 3" :scope "default test cache, suite unchanged" :date "2026-12-01")
+    (:instrRow :name "coldTest" :instr 48383281355 :cmd "ASL_NATIVE_TEST_CACHE=<fresh dir> ./bin/asl test asl/packages/asl-parser/tests/readerTest.asl" :method "/usr/bin/time -l instructions retired, 1 run" :scope "empty test cache, compile plus run" :date "2026-12-01")))
