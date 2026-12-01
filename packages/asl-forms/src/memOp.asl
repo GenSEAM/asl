@@ -1,4 +1,4 @@
-(module asl-forms/memOp :x [memStep!] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/taskLedger :a tl) (asl-syntax/asl/asn :a asn) (asl-syntax/asl/paren :a prn) (asl-syntax/core/tree :a tr)])
+(module asl-forms/memOp :x [memStep!] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/taskLedger :a tl) (asl-syntax/asl/asn :a asn) (asl-syntax/asl/paren :a prn) (asl-syntax/asl/lex :a lx) (asl-syntax/core/tree :a tr)])
 
 (schema MemRow (:f raw String) (:f id String) (:f start Int64) (:f end Int64))
 
@@ -255,10 +255,27 @@ fn putOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
     (cond
       ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
       ((stringEmpty? row) (fail id ":ERR_MISSING_ARG" "put requires :row"))
-      ((and (err? parsed) (not (rowStructOk? row))) (fail id ":ERR_INVALID_ROW" "put row is not valid ASN"))
+      ((err? parsed) (strictFail id (rowIdLexical row) row "put"))
       (else (let [(key (rowIdLexical row))]
         (if (stringEmpty? key) (fail id ":ERR_INVALID_ROW" "row must have an id")
           (stageRow! id root rel key row false))))))
+
+fn atomToken? s: String -> Bool
+  (and (not (stringEmpty? (stringTrim s))) (not (listContains? (list "(" ")" "[" "]" "{" "}") s)) (not (stringStartsWith? s "\"")) (not (stringStartsWith? s ";")))
+
+fn badAtom? s: String -> Bool
+  (and (atomToken? s) (err? (asn/asnRead (str "(:u :v " s ")"))))
+
+fn errTokenText raw: String -> (Option String)
+  (listHead (filter (fn [(s String)] -> Bool (badAtom? s)) (map (fn [(t tr/Token)] -> String (optionOr (stringSlice raw t.start t.end) "")) (lx/tokenize raw))))
+
+fn strictDetail raw: String -> String
+  (match (errTokenText raw)
+    ((some tok) (str ": token " tok " is not strict ASN, quote it as " (q tok)))
+    ((none) ": unbalanced or malformed form"))
+
+fn strictFail id: Int64 key: String raw: String what: String -> k/EditOutcome
+  (fail id ":ERR_INVALID_ROW" (str what " row " (if (stringEmpty? key) "(no id)" key) " is not strict ASN" (strictDetail raw)))
 
 fn stagedRows! root: String rel: String path: String -> (Result (Pair String (List MemRow)) String)
   (match (v/vfsContext! root)
@@ -322,7 +339,7 @@ fn setOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
       ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
       ((or (stringEmpty? key) (stringEmpty? field) (not hasVal)) (fail id ":ERR_MISSING_ARG" "set requires :file :id :field :value"))
       ((= field "state") (fail id ":ERR_USE_MOVE" "state changes only through (:mem :op move)"))
-      ((err? parsed) (fail id ":ERR_INVALID_ARG" "set :value is not valid ASN"))
+      ((err? parsed) (fail id ":ERR_INVALID_ARG" (str "set :value is not strict ASN" (strictDetail (optionOr (mapGet kw "value") "")))))
       (else
         (match (stagedRows! root rel (memPath root rel))
           ((err e) (fail id ":ERR_MEM_READ" e))
@@ -331,7 +348,7 @@ fn setOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
               ((none) (fail id ":ERR_NOT_FOUND" "memory row not found"))
               ((some row)
                 (match (asn/asnRead row.raw)
-                  ((err _) (fail id ":ERR_INVALID_ROW" "stored row is not valid ASN"))
+                  ((err _) (strictFail id key row.raw "stored"))
                   ((ok rv)
                     (match (rowFields rv)
                       ((none) (fail id ":ERR_INVALID_ROW" "row has no keyword fields"))
@@ -358,7 +375,7 @@ fn addOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
     (cond
       ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
       ((stringEmpty? row) (fail id ":ERR_MISSING_ARG" "add requires :row"))
-      ((err? parsed) (fail id ":ERR_INVALID_ROW" "add row is not valid ASN"))
+      ((err? parsed) (strictFail id (rowIdLexical row) row "add"))
       (else (let [(key (rowIdLexical row))]
         (if (stringEmpty? key) (fail id ":ERR_INVALID_ROW" "row must have an id")
           (let [(issues (rowIssues (resultOr parsed (asn/asnNil))))]
@@ -393,7 +410,7 @@ fn moveOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
       ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
       ((or (stringEmpty? key) (stringEmpty? to)) (fail id ":ERR_MISSING_ARG" "move requires :file :id :to"))
       ((not (tl/knownState? to)) (fail id ":ERR_TASK_SCHEMA" (str "unknown state " to)))
-      ((err? evParsed) (fail id ":ERR_INVALID_ARG" "move :ev is not valid ASN"))
+      ((err? evParsed) (fail id ":ERR_INVALID_ARG" (str "move :ev is not strict ASN" (strictDetail (k/kwOr kw "ev" "")))))
       ((and (= to "superseded") (stringEmpty? by)) (fail id ":ERR_TASK_SCHEMA" "move to superseded requires :by (the superseding id)"))
       ((and (= to "parked") (stringEmpty? why)) (fail id ":ERR_TASK_SCHEMA" "move to parked requires :why"))
       (else
@@ -404,7 +421,7 @@ fn moveOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
               ((none) (fail id ":ERR_NOT_FOUND" "memory row not found"))
               ((some row)
                 (match (asn/asnRead row.raw)
-                  ((err _) (fail id ":ERR_INVALID_ROW" "stored row is not valid ASN"))
+                  ((err _) (strictFail id key row.raw "stored"))
                   ((ok rv)
                     (match (taskFields rv)
                       ((none) (fail id ":ERR_INVALID_ROW" "move needs a (:u ...) task row"))

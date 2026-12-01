@@ -1,5 +1,5 @@
 (module asl-coord/core
-  :x [Ctx Held receipt claimsOf claimLease releaseLease heartbeatLease pathAllowedIn importLegacy legacyDone? sweepHeld sweepAll retireStale staleAt? leaseKey epochIn]
+  :x [Ctx Held receipt receiptHeld claimsOf claimLease releaseLease heartbeatLease pathAllowedIn importLegacy legacyDone? sweepHeld sweepAll retireStale staleAt? leaseKey epochIn]
   :i [(asl-store/types :a ty) (asl-coord/lease :a ls) (asl-coord/paths :a pa)])
 
 ; (:m :ref VS-COORD :do "everything the claim rules need from the world is a field: call is one adapter round trip, scope names the repository whose files are claimed, now is epoch ms, gone says the lease's worktree or branch no longer exists, alive says its declared holder process still runs, legacy lists every lease file of the per-repository claims directory, which old binaries still write, held read-only with the file mtime as heartbeat, and retireLegacy deletes the file of a unit the new rules claimed or released; the rules themselves touch no host")
@@ -11,6 +11,13 @@
 
 fn receipt unit: String by: String path: String -> String
   (str "(:refused :unit " (ls/q unit) " :by " (ls/q by) " :path " (ls/q path) ")")
+
+; (:m :ref CLAIM-DISCOVERABLE :do "a refusal by a live holder carries who holds (agent host branch worktree pid), the holder owns, since when, its ttl and how to release, so the refused agent can act without reading the vault")
+fn receiptHeld unit: String by: String path: String lease: ls/Lease -> String
+  (str "(:refused :unit " (ls/q unit) " :by " (ls/q by) " :path " (ls/q path)
+       " :holder (:agent " (ls/q lease.agent) " :host " (ls/q lease.host) " :pid " (stringFromInt64 lease.pid) " :branch " (ls/q lease.branch) " :worktree " (ls/q lease.worktree) ")"
+       " :owns (" (stringJoin (map ls/q lease.owns) " ") ") :since " (stringFromInt64 lease.at) " :ttl " (stringFromInt64 lease.ttl)
+       " :release " (ls/q (str "(:release :unit " (ls/q lease.unit) ") by the holder, or wait for the ttl")) ")")
 
 fn leaseKey ctx: Ctx unit: String -> ty/Key
   (ty/Key :collection "claims" :id (str ctx.scope "/" unit))
@@ -111,7 +118,7 @@ fn conflictOf unit: String owns: (List String) held: (List Held) -> String
             (first (pa/overlapBetween owns h.lease.owns))]
         (if (or (= unit h.lease.unit) (stringEmpty? first))
           (conflictOf unit owns rest)
-          (receipt unit h.lease.unit first)))))
+          (receiptHeld unit h.lease.unit first h.lease)))))
 
 fn gateRev ctx: Ctx -> Int64
   (match (ctx.call (ty/opGet (gateKey ctx) ctx.now))
@@ -145,7 +152,7 @@ fn claimTry ctx: Ctx self: ls/Lease n: Int64 -> (Result String String)
             (cond
               ((not (stringEmpty? refusal)) (err refusal))
               ((some? foreign)
-                (err (receipt self.unit self.unit (optionOr (listHead self.owns) ""))))
+                (err (receiptHeld self.unit self.unit (optionOr (listHead self.owns) "") (match foreign ((some f) f.lease) ((none) self)))))
               (else
                 (let [(expect (match previous ((some p) p.rev) ((none) 0)))]
                   (match (ctx.call (ty/opCas (leaseKey ctx self.unit) expect text 0 ctx.now))
@@ -171,7 +178,7 @@ fn releaseLease ctx: Ctx unit: String caller: String self: ls/Lease -> (Result S
           ((none) (ok (str "(:released :unit " (ls/q unit) " :absent true)")))
           ((some h)
             (if (or (!= caller unit) (listAny? (fn [(x Held)] -> Bool (not (sameOwner? x.lease self))) holders))
-              (err (receipt caller unit (optionOr (listHead h.lease.owns) "")))
+              (err (receiptHeld caller unit (optionOr (listHead h.lease.owns) "") h.lease))
               (match (heldFor vault unit)
                 ((some v)
                   (match (ctx.call (ty/opDel (leaseKey ctx unit) v.rev ctx.now))
@@ -214,7 +221,7 @@ fn allowedIn ctx: Ctx caller: String path: String live: (List Held) all: (List H
             (if (and (not (listEmpty? h.lease.owns)) (not (pa/pathUnderOwns? path h.lease.owns)))
               (err (receipt caller caller path))
               (allowedIn ctx caller path rest all)))
-          ((not (stringEmpty? found)) (err (receipt caller h.lease.unit path)))
+          ((not (stringEmpty? found)) (err (receiptHeld caller h.lease.unit path h.lease)))
           (else (allowedIn ctx caller path rest all))))))
 
 fn pathAllowedIn ctx: Ctx caller: String rel: String -> (Result String String)

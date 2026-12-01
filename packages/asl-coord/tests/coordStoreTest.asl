@@ -150,6 +150,7 @@ fn ! runTests -> Bool
           (do
             (assert (ok? firstClaim) "the first claim in scope asex succeeds")
             (assert (and (not (ok? second)) (stringContains? (errText second) ":unit \"VS-B\" :by \"VS-A\" :path \"asl/packages/asl-coord/src/core.asl\"")) (str "an agent of another project claiming a path below a live claim is refused with the holder: " (errText second)))
+            (assert (and (stringContains? (errText second) ":holder (:agent ") (stringContains? (errText second) ":branch ") (stringContains? (errText second) ":owns (") (stringContains? (errText second) ":since ") (stringContains? (errText second) ":release \"(:release :unit \\\"VS-A\\\")")) (str "a refused claim names the holder, its owns, since when and how to release: " (errText second)))
             (assert (ok? otherScope) "the same owns in another repository scope do not clash")
             (assert (ok? independent) "a disjoint path in the same scope is claimed")
             (assert (> epochA 0) "a lease carries an epoch from the scope gate")
