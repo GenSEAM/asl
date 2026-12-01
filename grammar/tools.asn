@@ -197,6 +197,7 @@
         (:filter :type str :default "" :note "graph node filter")
         (:limit :type int :default 20 :note "result limit")
         (:module :type str :default "" :note "module path filter")
+        (:sig :type bool :default false :note "outline: each item also carries its balanced signature")
       )
       :ops (:coupling :impact :outline :query :deadcode :vacuity :graph :complexity :stubs :vitality :trace)
       :examples (
@@ -227,10 +228,11 @@
     (:op :query
       :scope any
       :public "Search code for definitions and uses of a name; :in text searches comments, docs, memories and data instead, each labelled."
-      :form "(:query :text <str> [:in code|text|all] [:limit <int>])"
+      :form "(:query :text <str> [:in code|text|all|strings] [:shape rows|files|count] [:limit <int>])"
       :params (
         (:text :type str :req true :note "substring or symbol query text")
-        (:in :type sym :default :code :note "code: definitions confirmed against the symbol index, then code lines where the text is code, and a :text count of what else matched; text: sections :comment (comments and strings in code) :doc :memory :data; all: both")
+        (:in :type sym :default :code :note "code: definitions as path:line#name confirmed against the content-keyed symbol index, then code lines where the text is code, and a :text count of what else matched; text: sections :comment :strings (string literals in code) :doc :memory :data; all: both; strings: string literals in code only, e.g. dispatch keys")
+        (:shape :type sym :default :rows :note "rows: hits as listed; files: one path and hit count per file; count: totals only")
         (:limit :type int :default 20 :note "maximum definition and hit count per section, at most 200")
       )
       :examples (

@@ -63,6 +63,15 @@ fn rawCRName! root: String -> String
         (names (resultOr (dirList dir) (list)))]
     (optionOr (listHead (filter (fn [(name String)] -> Bool (listAny? (fn [(c String)] -> Bool (= (charCode c) 13)) (stringChars name))) names)) ""))
 
+; (:m :do "the :index tail of a query receipt reports cache state of the shared symbol index, which depends on earlier runs; parity compares the answer without it, symIndexTest owns the index claims")
+fn dropIndex s: String -> String
+  (match (stringIndexOf s " :index (")
+    ((none) s)
+    ((some i) (let [(rest (optionOr (stringSlice s (+ i 9) (stringLength s)) ""))]
+                (match (stringIndexOf rest ")")
+                  ((none) s)
+                  ((some j) (dropIndex (str (optionOr (stringSlice s 0 i) "") (optionOr (stringSlice rest (+ j 1) (stringLength rest)) ""))))))))
+
 fn checkCase! root: String snapshot: String line: String tally: ParityTally -> ParityTally
   (let [(parsed (k/parseStep line))
         (kw parsed.kwargs)
@@ -74,7 +83,7 @@ fn checkCase! root: String snapshot: String line: String tally: ParityTally -> P
         (aslOut (pairFirst asl))
         (want (stringReplace (optionOr (mapGet kw "want") "") "@ROOT@" root))
         (wantExit (optionOr (stringToInt64 (optionOr (mapGet kw "exit") "")) -1))
-        (got aslOut.stdout)
+        (got (dropIndex aslOut.stdout))
         (unported (stringContains? got "ERR_NOT_PORTED"))
         (same (if (= expect "fallback")
                 (and (stringContains? got ":error ERR_NOT_PORTED") (= wantExit 1) (= want got) (= wantExit aslOut.exitCode))

@@ -1,6 +1,6 @@
 (module asl-forms/search
   :x [KnowCtx KnowOutcome queryStep! noteStep! whereStep! observeStep! observeResult kwOrder localDate! localDateAt! pyStrip pyDecode pySplitWs pyInt utf8Take utf8TakeLast splitLinesPy quoted stepHead okLine badLine procErrorMessage]
-  :i [(asl-forms/kernel :a k) (asl-proc/coreProcess :a cp) (asl-forms/vfs :a v) (asl-forms/evalOp :a ev) (asl-runtime/civilDate :a cd)])
+  :i [(asl-forms/kernel :a k) (asl-proc/coreProcess :a cp) (asl-forms/vfs :a v) (asl-forms/evalOp :a ev) (asl-runtime/civilDate :a cd) (asl-intel/symIndex :a si)])
 
 
 (schema KnowCtx (:f ws String) (:f toolRoot String) (:f binDir String) (:f vfsDir String) (:f toolsFile String) (:f home String))
@@ -13,7 +13,7 @@
 
 (schema Cand (:f score Int64) (:f rel String) (:f no Int64) (:f name String) (:f line String))
 
-(schema QueryResult (:f defs (List String)) (:f hits (List String)) (:f more Int64) (:f capped Bool) (:f binSkipped Int64) (:f sections (List (Pair String (List String)))) (:f elsewhere (List (Pair String Int64))) (:f failed String))
+(schema QueryResult (:f defs (List Cand)) (:f code (List Hit)) (:f comment (List Hit)) (:f strings (List Hit)) (:f doc (List Hit)) (:f memory (List Hit)) (:f data (List Hit)) (:f capped Bool) (:f binSkipped Int64) (:f infos (Map String FileInfo)) (:f stats si/IndexStats) (:f failed String))
 
 
 fn stepHead id: Int64 op: String -> String
@@ -904,14 +904,25 @@ fn binaryMatch line: String -> String
     (slice line 12 (- (stringLength line) 8))
     "")
 
-fn gitScan! ws: String lines: (List String) cap: Int64 acc: ScanAcc -> ScanAcc
+fn gitScan! lines: (List String) cap: Int64 acc: ScanAcc -> ScanAcc
   (match (listHead lines)
     ((none) acc)
     ((some line)
       (let [(next (match (gitHitOf line)
-                    ((some h) (if (binaryOf! (k/joinPath ws h.rel)) (addSkipped acc h.rel) (addHit acc h cap)))
+                    ((some h) (addHit acc h cap))
                     ((none) (let [(bin (binaryMatch line))] (if (stringEmpty? bin) acc (addSkipped acc bin))))))]
-        (if next.capped next (gitScan! ws (tailOf lines) cap next)))))
+        (if next.capped next (gitScan! (tailOf lines) cap next)))))
+
+fn uniqueRels hits: (List Hit) -> (List String)
+  (listReverse (pairSecond (fold (fn [(st (Pair (Map String Bool) (List String))) (h Hit)] -> (Pair (Map String Bool) (List String))
+                                   (if (mapHas? (pairFirst st) h.rel) st (pair (mapSet (pairFirst st) h.rel true) (cons h.rel (pairSecond st)))))
+                                 (pair (mapEmpty) (list)) hits)))
+
+; (:m :ref TP-SYMINDEX :do "a file is judged binary once per query, not once per matching line")
+fn ! dropBinary! ws: String acc: ScanAcc -> ScanAcc
+  (let [(bins (fold (fn [(m (Map String Bool)) (r String)] -> (Map String Bool) (if (binaryOf! (k/joinPath ws r)) (mapSet m r true) m)) (mapEmpty) (uniqueRels acc.hits)))
+        (kept (filter (fn [(h Hit)] -> Bool (not (mapHas? bins h.rel))) acc.hits))]
+    (fold addSkipped (with acc :hits kept :count (listLength kept)) (mapKeys bins)))
 
 fn textLines text: String -> (List String)
   (let [(parts (stringSplit text "\n"))]
@@ -960,56 +971,136 @@ fn memScan! ws: String low: String cap: Int64 acc: ScanAcc -> ScanAcc
         (skip (fold (fn [(m (Map String Bool)) (r String)] -> (Map String Bool) (mapSet m r true)) skipHits acc.skipped))]
     (walkScan! ws (k/joinPath (k/joinPath ws ".asl") "mem") low cap skip acc))
 
+fn ! gitGrep! ws: String argv: (List String) cap: Int64 acc: ScanAcc -> (Result ScanAcc String)
+  (match (runArgv! argv ws 600000)
+    ((ok out) (ok (gitScan! (stringSplit (k/universalNewlines (pyDecode out.stdout)) "\n") cap acc)))
+    ((err e) (match e
+               ((cp/timeout ms) (err (procErrorMessage argv e)))
+               (_ (err "")))))
+
+fn failedScan msg: String -> ScanAcc
+  (ScanAcc :hits (list) :count 0 :capped false :skipped (list) :failed msg)
+
+; (:m :ref TP-SYMINDEX :do "two native greps replace the ASL walk of .asl/mem: the tree without .asl/mem, then .asl/mem with ignored files included (session ledgers are gitignored but are memory); a grep that cannot start falls back to the walk, a timeout fails the query")
 fn queryLines! ws: String q: String cap: Int64 -> ScanAcc
   (let [(isGit (or (k/isDir! (k/joinPath ws ".git")) (k/isFile! (k/joinPath ws ".git"))))
-        (argv (list "git" "-C" ws "grep" "-n" "-i" "-F" "--no-color" "--untracked" "-e" q))
-        (viaGit (if isGit (some (runArgv! argv ws 600000)) (none)))]
-    (match viaGit
-      ((none) (walkFallback! ws q cap))
-      ((some res)
-        (match res
-          ((ok out) (memScan! ws (stringLower q) cap (gitScan! ws (stringSplit (k/universalNewlines (pyDecode out.stdout)) "\n") cap (emptyScan))))
-          ((err e)
-            (match e
-              ((cp/timeout ms) (ScanAcc :hits (list) :count 0 :capped false :skipped (list) :failed (procErrorMessage argv e)))
-              (_ (walkFallback! ws q cap))))))))
+        (base (list "git" "-C" ws "grep" "-n" "-i" "-F" "--no-color" "--untracked"))]
+    (if (not isGit)
+      (walkFallback! ws q cap)
+      (match (gitGrep! ws (listAppend base (list "-e" q "--" "." ":(exclude).asl/mem")) cap (emptyScan))
+        ((err m) (if (stringEmpty? m) (walkFallback! ws q cap) (failedScan m)))
+        ((ok tree)
+          (if tree.capped
+            (dropBinary! ws tree)
+            (match (gitGrep! ws (listAppend base (list "--no-exclude-standard" "-e" q "--" ".asl/mem")) cap tree)
+              ((err m) (if (stringEmpty? m) (walkFallback! ws q cap) (failedScan m)))
+              ((ok all) (dropBinary! ws all))))))))
 
 fn walkFallback! ws: String q: String cap: Int64 -> ScanAcc
   (memScan! ws (stringLower q) cap (walkScan! ws ws (stringLower q) cap (mapEmpty) (emptyScan)))
 
-fn queryKind! ws: String rel: String -> String
-  (let [(low (str "/" rel)) (base (k/baseName rel)) (lang (languageOf! (k/joinPath ws rel)))]
+fn kindOf rel: String lang: String -> String
+  (let [(low (str "/" rel)) (base (k/baseName rel))]
     (cond
       ((or (stringStartsWith? low "/.asl/mem/") (stringContains? low "/memory/") (= base "MEMORY.md") (= base "memory.md")) "memory")
       ((listContains? (list "asl" "typescript" "javascript" "python" "go" "rust" "c" "java" "shell") lang) "code")
       ((or (= lang "markdown") (= lang "text")) "doc")
       (else "data")))
 
-(schema FileView (:f rel String) (:f text (Option String)) (:f masked (List String)))
+(schema FileInfo (:f lang String) (:f kind String) (:f hasText Bool) (:f masked (List String)) (:f bare (List String)) (:f defs (List (Pair Int64 String))))
 
-fn viewOf! ws: String rel: String -> FileView
-  (let [(t (readText! (k/joinPath ws rel))) (lang (languageOf! (k/joinPath ws rel)))]
-    (FileView :rel rel :text t
-              :masked (match t ((some x) (stringSplit (if (= lang "asl") (maskAsl x) (maskCode x lang)) "\n")) ((none) (list)))))
+fn defLangs -> (List String)
+  (list "asl" "asn" "typescript" "javascript" "go" "rust" "python")
 
-fn codeUse? v: FileView h: Hit low: String -> Bool
-  (if (or (none? v.text) (>= (- h.no 1) (listLength v.masked)))
-    true
-    (stringContains? (stringLower (optionOr (listGet v.masked (- h.no 1)) "")) low))
+; (:m :ref TP-SYMINDEX :do "bump when defLines or a pattern it uses changes: the tag is part of every index key, so entries from the old extractor stop answering")
+fn defsTag -> String
+  "searchDefLines/1"
 
-(schema Split (:f code (List Hit)) (:f comment (List Hit)) (:f doc (List Hit)) (:f memory (List Hit)) (:f data (List Hit)) (:f view (Option FileView)))
+fn rowsOf ps: (List (Pair Int64 String)) -> (List si/DefRow)
+  (map (fn [(p (Pair Int64 String))] -> si/DefRow (si/DefRow :line (pairFirst p) :name (pairSecond p))) ps)
 
-fn splitHit! ws: String low: String sp: Split h: Hit -> Split
-  (let [(kind (queryKind! ws h.rel))]
-    (if (= kind "code")
-      (let [(v (match sp.view ((some cur) (if (= cur.rel h.rel) cur (viewOf! ws h.rel))) ((none) (viewOf! ws h.rel))))]
-        (if (codeUse? v h low)
-          (with sp :code (cons h sp.code) :view (some v))
-          (with sp :comment (cons h sp.comment) :view (some v))))
-      (cond
-        ((= kind "doc") (with sp :doc (cons h sp.doc)))
-        ((= kind "memory") (with sp :memory (cons h sp.memory)))
-        (else (with sp :data (cons h sp.data))))))
+fn pairsOf rows: (List si/DefRow) -> (List (Pair Int64 String))
+  (map (fn [(r si/DefRow)] -> (Pair Int64 String) (pair r.line r.name)) rows)
+
+fn emptyInfo -> FileInfo
+  (FileInfo :lang "text" :kind "data" :hasText false :masked (list) :bare (list) :defs (list))
+
+; (:m :ref TP-SYMINDEX :do "pin each definition file to a git blob oid of its raw bytes in one native git hash-object call; a file whose bytes differ between the read before and after hashing is left unpinned, so no entry is ever stored under an oid its rows were not built from")
+fn ! pinned! ws: String rels: (List String) -> (Map String (Pair String String))
+  (let [(want (filter (fn [(r String)] -> Bool (listContains? (defLangs) (languageOf! (k/joinPath ws r)))) rels))
+        (before (map (fn [(r String)] -> (Pair String String) (pair r (resultOr (fileReadString (k/joinPath ws r)) ""))) want))
+        (oids (if (listEmpty? want) (list)
+                (match (runArgv! (listAppend (list "git" "-C" ws "hash-object" "--no-filters" "--") want) ws 60000)
+                  ((ok out) (if (= out.exitCode 0) (filter (fn [(l String)] -> Bool (= (stringLength l) 40)) (stringSplit out.stdout "\n")) (list)))
+                  ((err _) (list)))))
+        (aligned (= (listLength oids) (listLength want)))]
+    (fold (fn [(m (Map String (Pair String String))) (ip (Pair Int64 (Pair String String)))] -> (Map String (Pair String String))
+            (let [(rel (pairFirst (pairSecond ip))) (raw (pairSecond (pairSecond ip)))
+                  (after (resultOr (fileReadString (k/joinPath ws rel)) ""))
+                  (id (if (and aligned (= raw after)) (str "git:" (optionOr (listGet oids (pairFirst ip)) "")) ""))]
+              (mapSet m rel (pair id raw))))
+          (mapEmpty) (enumerate before)))
+
+fn decodeText raw: String -> String
+  (k/universalNewlines (pyDecode raw))
+
+fn ! infoOf! ws: String store: String pins: (Map String (Pair String String)) rel: String -> (Pair FileInfo (Option si/Lookup))
+  (let [(path (k/joinPath ws rel)) (lang (languageOf! path)) (kind (kindOf rel lang))
+        (pin (mapGet pins rel))
+        (text (match pin
+                ((some p) (some (decodeText (pairSecond p))))
+                ((none) (if (= kind "code") (readText! path) (none)))))]
+    (match text
+      ((none) (pair (with (emptyInfo) :lang lang :kind kind) (none)))
+      ((some t)
+        (let [(b (stringToBytes t))
+              (ranges (if (= lang "asl") (maskAslLoop b (stringLength t) 0 (list)) (list)))
+              (masked (if (= kind "code") (stringSplit (if (= lang "asl") (applyBlanks t ranges 0 (list)) (maskCode t lang)) "\n") (list)))
+              (bare (if (and (= kind "code") (= lang "asl"))
+                      (stringSplit (applyBlanks t (filter (fn [(r (Pair Int64 Int64))] -> Bool (= (bytesGet b (pairFirst r)) 59)) ranges) 0 (list)) "\n")
+                      masked))
+              (id (match pin ((some p) (pairFirst p)) ((none) "")))
+              (look (if (listContains? (defLangs) lang)
+                      (some (si/defsFor! store (if (stringEmpty? id) "" (si/indexKey (defsTag) lang id)) t (fn [(x String)] -> (List si/DefRow) (rowsOf (defLines x lang)))))
+                      (none)))]
+          (pair (FileInfo :lang lang :kind kind :hasText true :masked masked :bare bare
+                          :defs (match look ((some l) (pairsOf l.rows)) ((none) (list))))
+                look)))))
+
+fn ! infosOf! ws: String store: String rels: (List String) -> (Pair (Map String FileInfo) si/IndexStats)
+  (let [(pins (pinned! ws rels))]
+    (fold (fn [(acc (Pair (Map String FileInfo) si/IndexStats)) (rel String)] -> (Pair (Map String FileInfo) si/IndexStats)
+            (let [(r (infoOf! ws store pins rel))]
+              (pair (mapSet (pairFirst acc) rel (pairFirst r))
+                    (match (pairSecond r) ((some l) (si/addLookup (pairSecond acc) l)) ((none) (pairSecond acc))))))
+          (pair (mapEmpty) (si/noStats store)) rels))
+
+fn infoFor infos: (Map String FileInfo) rel: String -> FileInfo
+  (optionOr (mapGet infos rel) (emptyInfo))
+
+fn lineHas? lines: (List String) no: Int64 low: String -> Bool
+  (stringContains? (stringLower (optionOr (listGet lines (- no 1)) "")) low)
+
+; (:m :ref TP-SYMINDEX :do "a hit in a code file is code when the text survives masking of strings and comments, a string literal when it survives masking of comments only (dispatch keys, error codes), else a comment")
+fn hitClass info: FileInfo h: Hit low: String -> String
+  (cond
+    ((!= info.kind "code") info.kind)
+    ((or (not info.hasText) (>= (- h.no 1) (listLength info.masked))) "code")
+    ((lineHas? info.masked h.no low) "code")
+    ((lineHas? info.bare h.no low) "strings")
+    (else "comment"))
+
+(schema Split (:f code (List Hit)) (:f comment (List Hit)) (:f strings (List Hit)) (:f doc (List Hit)) (:f memory (List Hit)) (:f data (List Hit)))
+
+fn splitHit infos: (Map String FileInfo) low: String sp: Split h: Hit -> Split
+  (let [(c (hitClass (infoFor infos h.rel) h low))]
+    (cond
+      ((= c "code") (with sp :code (cons h sp.code)))
+      ((= c "strings") (with sp :strings (cons h sp.strings)))
+      ((= c "comment") (with sp :comment (cons h sp.comment)))
+      ((= c "doc") (with sp :doc (cons h sp.doc)))
+      ((= c "memory") (with sp :memory (cons h sp.memory)))
+      (else (with sp :data (cons h sp.data)))))
 
 fn padNo no: Int64 -> String
   (let [(s (stringFromInt64 no))] (str (stringRepeat "0" (max 0 (- 12 (stringLength s)))) s))
@@ -1017,23 +1108,8 @@ fn padNo no: Int64 -> String
 fn candKey c: Cand -> String
   (str (stringFromInt64 c.score) c.rel "\x00" (padNo c.no))
 
-(schema Confirm (:f defs (List Cand)) (:f rejected (List Hit)) (:f index (Map String (List (Pair Int64 String)))))
-
-fn confirmCands! ws: String cands: (List Cand) limit: Int64 st: Confirm -> Confirm
-  (match (listHead cands)
-    ((none) st)
-    ((some c)
-      (if (>= (listLength st.defs) limit)
-        st
-        (let [(idx (match (mapGet st.index c.rel)
-                     ((some x) x)
-                     ((none) (match (readText! (k/joinPath ws c.rel)) ((some t) (defLines t (languageOf! (k/joinPath ws c.rel)))) ((none) (list))))))
-              (index (mapSet st.index c.rel idx))
-              (ok (listAny? (fn [(p (Pair Int64 String))] -> Bool (and (= (pairFirst p) c.no) (= (pairSecond p) c.name))) idx))]
-          (confirmCands! ws (optionOr (listTail cands) (list)) limit
-                        (if ok
-                          (with st :defs (listAppend st.defs (list c)) :index index)
-                          (with st :rejected (listAppend st.rejected (list (Hit :rel c.rel :no c.no :line c.line))) :index index)))))))
+fn confirmed? infos: (Map String FileInfo) c: Cand -> Bool
+  (listAny? (fn [(p (Pair Int64 String))] -> Bool (and (= (pairFirst p) c.no) (= (pairSecond p) c.name))) (infoFor infos c.rel).defs)
 
 fn hitDelim? c: Int64 -> Bool
   (listContains? (list 32 9 10 13 40 41 91 93 123 125 34 39 44 59 96) c)
@@ -1083,68 +1159,108 @@ fn enclosingDef idx: (List (Pair Int64 String)) no: Int64 -> String
                       (if (and (<= (pairFirst p) no) (>= (pairFirst p) (pairFirst best))) p best))
                     (pair 0 "") idx))
 
-fn hitForm! ws: String low: String h: Hit -> String
-  (let [(path (k/joinPath ws h.rel))
-        (def (match (readText! path) ((some t) (enclosingDef (defLines t (languageOf! path)) h.no)) ((none) "")))]
+fn hitForm infos: (Map String FileInfo) low: String h: Hit -> String
+  (let [(def (enclosingDef (infoFor infos h.rel).defs h.no))]
     (str "(:at " (quoted (str h.rel ":" (stringFromInt64 h.no))) (if (stringEmpty? def) "" (str " :in " (quoted (str h.rel "#" def)))) " :text " (quoted (hitExcerpt h.line low)) ")"))
 
-fn groupCells! ws: String low: String hits: (List Hit) -> (List String)
-  (map (fn [(h Hit)] -> String (hitForm! ws low h)) hits)
+fn defForm c: Cand -> String
+  (quoted (str c.rel ":" (stringFromInt64 c.no) "#" c.name))
 
-fn countPairs sp: Split -> (List (Pair String Int64))
-  (filter (fn [(p (Pair String Int64))] -> Bool (> (pairSecond p) 0))
-          (list (pair "comment" (listLength sp.comment)) (pair "doc" (listLength sp.doc)) (pair "memory" (listLength sp.memory)) (pair "data" (listLength sp.data))))
-
-fn workspaceQuery! ws: String q: String limit: Int64 scope: String -> QueryResult
+fn ! workspaceQuery! ws: String store: String q: String -> QueryResult
   (let [(scan (queryLines! ws q 5000))]
     (if (not (stringEmpty? scan.failed))
-      (QueryResult :defs (list) :hits (list) :more 0 :capped false :binSkipped 0 :sections (list) :elsewhere (list) :failed scan.failed)
+      (QueryResult :defs (list) :code (list) :comment (list) :strings (list) :doc (list) :memory (list) :data (list) :capped false :binSkipped 0
+                   :infos (mapEmpty) :stats (si/noStats store) :failed scan.failed)
       (let [(low (stringLower q))
-            (sp0 (fold (fn [(s Split) (h Hit)] -> Split (splitHit! ws low s h)) (Split :code (list) :comment (list) :doc (list) :memory (list) :data (list) :view (none)) (listReverse scan.hits)))
-            (sp (Split :code (listReverse sp0.code) :comment (listReverse sp0.comment) :doc (listReverse sp0.doc) :memory (listReverse sp0.memory) :data (listReverse sp0.data) :view (none)))
-            (lines (if (or (= scope "code") (= scope "all")) sp.code (list)))
-            (named (map (fn [(h Hit)] -> (Pair Hit String) (pair h (definitionName h.line (languageOf! (k/joinPath ws h.rel))))) lines))
+            (hits (listReverse scan.hits))
+            (built (infosOf! ws store (uniqueRels hits)))
+            (infos (pairFirst built))
+            (sp0 (fold (fn [(s Split) (h Hit)] -> Split (splitHit infos low s h)) (Split :code (list) :comment (list) :strings (list) :doc (list) :memory (list) :data (list)) hits))
+            (named (map (fn [(h Hit)] -> (Pair Hit String) (pair h (definitionName h.line (infoFor infos h.rel).lang))) (listReverse sp0.code)))
             (isCand (fn [(p (Pair Hit String))] -> Bool (and (not (stringEmpty? (pairSecond p))) (stringContains? (stringLower (pairSecond p)) low))))
             (cands (listSortBy candKey
                      (map (fn [(p (Pair Hit String))] -> Cand
                             (let [(nm (pairSecond p)) (lnm (stringLower (pairSecond p))) (h (pairFirst p))]
                               (Cand :score (cond ((= lnm low) 0) ((stringStartsWith? lnm low) 1) (else 2)) :rel h.rel :no h.no :name nm :line h.line)))
                           (filter isCand named))))
-            (plain (map pairFirst (filter (fn [(p (Pair Hit String))] -> Bool (not (isCand p))) named)))
-            (conf (confirmCands! ws cands limit (Confirm :defs (list) :rejected (list) :index (mapEmpty))))
-            (texts (listAppend conf.rejected plain))
-            (shownDefs (map (fn [(c Cand)] -> String (quoted (str c.rel "#" c.name))) (listTake conf.defs limit)))
-            (shownTexts (listTake texts (max 0 (- limit (listLength shownDefs)))))
-            (hits (groupCells! ws low shownTexts))
-            (more0 (+ (max 0 (- (listLength conf.defs) (listLength shownDefs))) (max 0 (- (listLength texts) (listLength shownTexts)))))
-            (kinds (list (pair "comment" sp.comment) (pair "doc" sp.doc) (pair "memory" sp.memory) (pair "data" sp.data)))
-            (textScope (or (= scope "text") (= scope "all")))
-            (sections (if textScope
-                        (filter (fn [(p (Pair String (List String)))] -> Bool (not (listEmpty? (pairSecond p))))
-                                (map (fn [(kp (Pair String (List Hit)))] -> (Pair String (List String)) (pair (pairFirst kp) (groupCells! ws low (listTake (pairSecond kp) limit)))) kinds))
-                        (list)))
-            (moreText (if textScope (listSum (map (fn [(kp (Pair String (List Hit)))] -> Int64 (max 0 (- (listLength (pairSecond kp)) limit))) kinds)) 0))]
-        (QueryResult :defs shownDefs :hits hits :more (+ more0 moreText) :capped scan.capped :binSkipped (listLength scan.skipped)
-                     :sections sections :elsewhere (if (= scope "code") (countPairs sp) (list)) :failed ""))))
+            (defs (filter (fn [(c Cand)] -> Bool (confirmed? infos c)) cands))
+            (rejected (map (fn [(c Cand)] -> Hit (Hit :rel c.rel :no c.no :line c.line)) (filter (fn [(c Cand)] -> Bool (not (confirmed? infos c))) cands)))
+            (plain (map pairFirst (filter (fn [(p (Pair Hit String))] -> Bool (not (isCand p))) named)))]
+        (QueryResult :defs defs :code (listAppend rejected plain) :comment (listReverse sp0.comment) :strings (listReverse sp0.strings)
+                     :doc (listReverse sp0.doc) :memory (listReverse sp0.memory) :data (listReverse sp0.data)
+                     :capped scan.capped :binSkipped (listLength scan.skipped) :infos infos :stats (pairSecond built) :failed ""))))
 
-fn queryStep! ctx: KnowCtx id: Int64 kw: (Map String String) args: (List String) -> KnowOutcome
+fn textKinds r: QueryResult -> (List (Pair String (List Hit)))
+  (list (pair "comment" r.comment) (pair "strings" r.strings) (pair "doc" r.doc) (pair "memory" r.memory) (pair "data" r.data))
+
+fn scopeKinds r: QueryResult scope: String -> (List (Pair String (List Hit)))
+  (cond
+    ((= scope "strings") (list (pair "strings" r.strings)))
+    ((= scope "text") (textKinds r))
+    ((= scope "all") (textKinds r))
+    (else (list)))
+
+fn codeScope? scope: String -> Bool
+  (or (= scope "code") (= scope "all"))
+
+fn countForms ps: (List (Pair String Int64)) -> String
+  (stringJoin (map (fn [(p (Pair String Int64))] -> String (str ":" (pairFirst p) " " (stringFromInt64 (pairSecond p)))) (filter (fn [(p (Pair String Int64))] -> Bool (> (pairSecond p) 0)) ps)) " ")
+
+fn scopeHits r: QueryResult scope: String -> (List Hit)
+  (listAppend (if (codeScope? scope) (listAppend (map (fn [(c Cand)] -> Hit (Hit :rel c.rel :no c.no :line c.line)) r.defs) r.code) (list))
+              (fold (fn [(acc (List Hit)) (kp (Pair String (List Hit)))] -> (List Hit) (listAppend acc (pairSecond kp))) (list) (scopeKinds r scope)))
+
+fn fileCounts hits: (List Hit) -> (List (Pair String Int64))
+  (let [(m (fold (fn [(acc (Map String Int64)) (h Hit)] -> (Map String Int64) (mapSet acc h.rel (+ 1 (optionOr (mapGet acc h.rel) 0)))) (mapEmpty) hits))]
+    (map (fn [(rel String)] -> (Pair String Int64) (pair rel (optionOr (mapGet m rel) 0))) (uniqueRels hits)))
+
+fn rowsPart r: QueryResult scope: String limit: Int64 low: String -> String
+  (let [(shownDefs (listTake r.defs limit))
+        (shownCode (listTake r.code (max 0 (- limit (listLength shownDefs)))))
+        (codeMore (if (codeScope? scope) (+ (- (listLength r.defs) (listLength shownDefs)) (- (listLength r.code) (listLength shownCode))) 0))
+        (codePart (if (codeScope? scope) (str " :defs (" (stringJoin (map defForm shownDefs) " ") ") :hits (" (stringJoin (map (fn [(h Hit)] -> String (hitForm r.infos low h)) shownCode) " ") ")") ""))
+        (kinds (filter (fn [(kp (Pair String (List Hit)))] -> Bool (not (listEmpty? (pairSecond kp)))) (scopeKinds r scope)))
+        (secPart (stringJoin (map (fn [(kp (Pair String (List Hit)))] -> String (str " :" (pairFirst kp) " (" (stringJoin (map (fn [(h Hit)] -> String (hitForm r.infos low h)) (listTake (pairSecond kp) limit)) " ") ")")) kinds) ""))
+        (secMore (listSum (map (fn [(kp (Pair String (List Hit)))] -> Int64 (max 0 (- (listLength (pairSecond kp)) limit))) kinds)))
+        (more (+ codeMore secMore))
+        (elsewhere (if (= scope "code") (countForms (map (fn [(kp (Pair String (List Hit)))] -> (Pair String Int64) (pair (pairFirst kp) (listLength (pairSecond kp)))) (textKinds r))) ""))]
+    (str codePart secPart (if (> more 0) (str " :more " (stringFromInt64 more)) "")
+         (if (> r.binSkipped 0) (str " :binarySkipped " (stringFromInt64 r.binSkipped)) "")
+         (if (stringEmpty? elsewhere) "" (str " :text (" elsewhere ") :see \"(:query :text ... :in text)\""))))
+
+fn filesPart r: QueryResult scope: String limit: Int64 -> String
+  (let [(rows (fileCounts (scopeHits r scope)))
+        (shown (listTake rows limit))]
+    (str " :shape :files :files (" (stringJoin (map (fn [(p (Pair String Int64))] -> String (quoted (str (pairFirst p) " " (stringFromInt64 (pairSecond p))))) shown) " ") ")"
+         " :total " (stringFromInt64 (listLength rows))
+         (if (> (listLength rows) (listLength shown)) (str " :more " (stringFromInt64 (- (listLength rows) (listLength shown)))) "")))
+
+fn countPart r: QueryResult scope: String -> String
+  (let [(codeCounts (if (codeScope? scope) (list (pair "defs" (listLength r.defs)) (pair "code" (listLength r.code))) (list)))
+        (kindCounts (map (fn [(kp (Pair String (List Hit)))] -> (Pair String Int64) (pair (pairFirst kp) (listLength (pairSecond kp)))) (if (= scope "code") (textKinds r) (scopeKinds r scope))))
+        (inScope (listLength (scopeHits r scope)))]
+    (str " :shape :count :total " (stringFromInt64 inScope) " :files " (stringFromInt64 (listLength (uniqueRels (scopeHits r scope))))
+         " :counts (" (countForms (listAppend codeCounts kindCounts)) ")"
+         (if (> r.binSkipped 0) (str " :binarySkipped " (stringFromInt64 r.binSkipped)) "")))
+
+fn ! queryStep! ctx: KnowCtx id: Int64 kw: (Map String String) args: (List String) -> KnowOutcome
   (let [(qText (k/kwOr kw "text" (k/kwOr kw "query" (optionOr (listHead args) ""))))
         (limit (max 1 (min 200 (optionOr (pyInt (k/kwOr kw "limit" "20")) 20))))
-        (qIn (k/lstripColons (k/kwOr kw "in" "code")))]
+        (qIn (k/lstripColons (k/kwOr kw "in" "code")))
+        (shape (k/lstripColons (k/kwOr kw "shape" "rows")))]
     (cond
       ((stringEmpty? qText) (rejectedLine id "q" "ERR_MISSING_ARG" " :message \"Missing query text\""))
-      ((not (listContains? (list "code" "text" "all") qIn)) (rejectedLine id "q" "ERR_QUERY_FAILED" (str " :message " (quoted (str ":in takes code, text or all, got " qIn)))))
+      ((not (listContains? (list "code" "text" "all" "strings") qIn)) (rejectedLine id "q" "ERR_QUERY_FAILED" (str " :message " (quoted (str ":in takes code, text, all or strings, got " qIn)))))
+      ((not (listContains? (list "rows" "files" "count") shape)) (rejectedLine id "q" "ERR_QUERY_FAILED" (str " :message " (quoted (str ":shape takes rows, files or count, got " shape)))))
       (else
-        (let [(r (workspaceQuery! ctx.ws qText limit qIn))]
+        (let [(r (workspaceQuery! ctx.ws (si/defaultStore ctx.home) qText))]
           (if (not (stringEmpty? r.failed))
             (rejectedLine id "q" "ERR_QUERY_FAILED" (str " :message " (quoted r.failed)))
-            (let [(more (str (if (> r.more 0) (str " :more " (stringFromInt64 r.more)) "")
-                             (if (> r.binSkipped 0) (str " :binarySkipped " (stringFromInt64 r.binSkipped)) "")
-                             (if (listEmpty? r.elsewhere) ""
-                               (str " :text (" (stringJoin (map (fn [(p (Pair String Int64))] -> String (str ":" (pairFirst p) " " (stringFromInt64 (pairSecond p)))) r.elsewhere) " ") ") :see \"(:query :text ... :in text)\""))))
-                  (codePart (if (or (= qIn "code") (= qIn "all")) (str " :defs (" (stringJoin r.defs " ") ") :hits (" (stringJoin r.hits " ") ")") ""))
-                  (secPart (stringJoin (map (fn [(p (Pair String (List String)))] -> String (str " :" (pairFirst p) " (" (stringJoin (pairSecond p) " ") ")")) r.sections) ""))]
-              (okLine (str (stepHead id "q") " :status \"ok\" :in :" qIn codePart secPart more (if r.capped " :scanCapped true" "") ")"))))))))
+            (let [(body (cond
+                          ((= shape "files") (filesPart r qIn limit))
+                          ((= shape "count") (countPart r qIn))
+                          (else (rowsPart r qIn limit (stringLower qText)))))]
+              (okLine (str (stepHead id "q") " :status \"ok\" :in :" qIn body (if r.capped " :scanCapped true" "") (si/statsText r.stats) ")"))))))))
 
 fn notesSkeleton -> String
   ";; Machine-Native Observations & Technical Notes Ledger\n(:notesLedger\n  :version \"1.0.0\"\n  :notes [\n  ]\n)\n"
