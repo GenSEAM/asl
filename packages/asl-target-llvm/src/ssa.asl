@@ -4094,8 +4094,14 @@ fn entryBuiltins m: ty/SsaModule -> ty/SsaModule
                   f.blocks)))
          m.functions))
 
+; (:m :ref EXTERN-ABI-CHECK :do "a typed extern with no ptr or i32 in its signature is called with tailcc, the ASL convention; when the runtime itself defines the name (a host piece or a value shim, all C functions) assembleWith emits no declare, so nothing compares the two conventions and LLVM turns the mismatched call into unreachable, a trap at run time (aslOutFlush in PRINT-BUFFERED); such an extern must be ssaExternNative, so emit refuses it instead")
+fn externAbiDiags m: ty/SsaModule -> (List ty/IrDiag)
+  (map (fn [(e ty/SsaExtern)] -> ty/IrDiag
+         (ty/makeIrDiag "ERR_LLVM_EXTERN_ABI" (str "extern '" e.name "' is declared with the ASL calling convention (tailcc), but the runtime defines it as a C function; declare it with ssaExternNative") e.name))
+       (filter (fn [(e ty/SsaExtern)] -> Bool (and e.typed (and (not (nativeExtern? e)) (or (hostDefined? e.name) (listContains? (valrt/valueShimNames) e.name))))) m.externs))
+
 fn emitDiags m: ty/SsaModule -> (List ty/IrDiag)
-  (listAppend (spillDiags m) (builtinDiags m))
+  (listAppend (externAbiDiags m) (listAppend (spillDiags m) (builtinDiags m)))
 
 fn emitLlvmModule m: ty/SsaModule -> (Result String (List ty/IrDiag))
   (emitModuleWith m false)
