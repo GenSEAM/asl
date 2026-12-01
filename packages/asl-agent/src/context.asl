@@ -1796,6 +1796,20 @@ fn itemsIn s: String p: Int64 acc: (List (List String)) -> (List (List String))
                 ((some r) (itemsIn s (pairSecond r) (cons (pairFirst r) acc)))
                 (none (itemsIn s (+ (+ p k) 1) acc)))))
 
+; (:m :ref TP-OUTLINE-IMPACT :do "compact ASL outline rows \"name start-end kind\" read as (name kind start end), the shape itemsIn gives for (:item ...) forms")
+fn compactItemsIn s: String -> (List (List String))
+  (match (stringIndexOf s ":items [\"")
+    (none (list))
+    ((some i) (let [rest (sub s (+ i 9) (stringLength s))
+                    e (optionOr (stringIndexOf rest "\"]") 0)]
+                (filter (fn [it] (= (listLength it) 4))
+                  (map (fn [r] (let [ws (stringSplit r " ")
+                                     rg (stringSplit (optionOr (listGet ws 1) "") "-")]
+                                 (if (and (= (listLength rg) 2) (and (>= (listLength ws) 3) (and (some? (stringToInt64 (optionOr (listGet rg 0) ""))) (some? (stringToInt64 (optionOr (listGet rg 1) ""))))))
+                                   (list (optionOr (listGet ws 0) "") (optionOr (listGet ws 2) "") (optionOr (listGet rg 0) "") (optionOr (listGet rg 1) ""))
+                                   (list))))
+                       (stringSplit (sub rest 0 e) "\" \""))))))
+
 fn prefetchWholeBytes -> Int64
   8192
 
@@ -1809,7 +1823,7 @@ fn ! prefetchEntry! rel: String root: String outline: (fn [String] -> (Pair Int6
           none
           (some (pair (str "(:file \"" (esc rel) "\" :lines (1 " (stringFromInt64 lines) ") :content \"" (esc text) "\")") "file"))))
       (let [res (outline (str "(:intel :op outline :file \"" (esc rel) "\")"))
-            its (itemsIn (pairSecond res) 0 (list))]
+            its (let [full (itemsIn (pairSecond res) 0 (list))] (if (listEmpty? full) (compactItemsIn (pairSecond res)) full))]
         (if (or (!= (pairFirst res) 0) (listEmpty? its))
           none
           (let [ol (joinSep (map (fn [it] (str (nth2 it 2) "-" (nth2 it 3) " " (nth2 it 1) " " (nth2 it 0))) its) "\n")]
