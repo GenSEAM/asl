@@ -321,6 +321,7 @@ fn setOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
     (cond
       ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
       ((or (stringEmpty? key) (stringEmpty? field) (not hasVal)) (fail id ":ERR_MISSING_ARG" "set requires :file :id :field :value"))
+      ((= field "state") (fail id ":ERR_USE_MOVE" "state changes only through (:mem :op move)"))
       ((err? parsed) (fail id ":ERR_INVALID_ARG" "set :value is not valid ASN"))
       (else
         (match (stagedRows! root rel (memPath root rel))
@@ -365,6 +366,62 @@ fn addOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
               (fail id ":ERR_TASK_SCHEMA" (str "task row refused: " (stringJoin issues ", "))))))))))
 
 
+fn fieldValue fs: (List asn/AsnField) name: String -> asn/AsnValue
+  (match (listHead (filter (fn [(f asn/AsnField)] -> Bool (= (keyName f.key) name)) fs))
+    ((some f) f.val)
+    ((none) (asn/asnNil)))
+
+fn journalRow id: String from: String to: String by: String at: String ev: String why: String -> String
+  (str "(:t :id " (q id) " :from " from " :to " to " :by " (q by) " :at " at " :ev " ev (if (stringEmpty? why) "" (str " :why " (q why))) ")")
+
+fn appendJournal! root: String rel: String line: String -> (Result Unit String)
+  (let [(path (memPath root rel))]
+    (match (v/vfsContext! root)
+      ((err e) (err e))
+      ((ok vs)
+        (let [(base (match (v/stagedContent! vs path)
+                      ((some t) t)
+                      ((none) (resultOr (fileReadString path) ""))))]
+          (v/stage! vs path (str (if (or (stringEmpty? base) (stringEndsWith? base "\n")) base (str base "\n")) line "\n"))))))
+
+fn moveOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
+  (let [(rel (k/kwOr kw "file" "")) (key (k/kwOr kw "id" "")) (to (keyName (k/kwOr kw "to" "")))
+        (by (k/kwOr kw "by" "")) (why (k/kwOr kw "why" ""))
+        (at (k/kwOr kw "at" (stringFromInt64 (/ (nowNs) 1000000))))
+        (evParsed (parseValue (k/kwOr kw "ev" "()")))]
+    (cond
+      ((not (safeRel? rel)) (fail id ":ERR_BOUNDARY_VIOLATION" "memory path must be relative under .asl/mem"))
+      ((or (stringEmpty? key) (stringEmpty? to)) (fail id ":ERR_MISSING_ARG" "move requires :file :id :to"))
+      ((not (tl/knownState? to)) (fail id ":ERR_TASK_SCHEMA" (str "unknown state " to)))
+      ((err? evParsed) (fail id ":ERR_INVALID_ARG" "move :ev is not valid ASN"))
+      ((and (= to "superseded") (stringEmpty? by)) (fail id ":ERR_TASK_SCHEMA" "move to superseded requires :by (the superseding id)"))
+      ((and (= to "parked") (stringEmpty? why)) (fail id ":ERR_TASK_SCHEMA" "move to parked requires :why"))
+      (else
+        (match (stagedRows! root rel (memPath root rel))
+          ((err e) (fail id ":ERR_MEM_READ" e))
+          ((ok p)
+            (match (findRow (pairSecond p) key)
+              ((none) (fail id ":ERR_NOT_FOUND" "memory row not found"))
+              ((some row)
+                (match (asn/asnRead row.raw)
+                  ((err _) (fail id ":ERR_INVALID_ROW" "stored row is not valid ASN"))
+                  ((ok rv)
+                    (match (taskFields rv)
+                      ((none) (fail id ":ERR_INVALID_ROW" "move needs a (:u ...) task row"))
+                      ((some fs)
+                        (let [(from (tl/valText (fieldValue fs "state")))]
+                          (if (not (tl/moveAllowed? from to))
+                            (fail id ":ERR_ILLEGAL_TRANSITION" (str "no move from " (if (stringEmpty? from) "none" from) " to " to))
+                            (let [(fs1 (setFieldIn fs "state" (asn/asnSym to)))
+                                  (fs2 (if (= to "superseded") (setFieldIn fs1 "by" (asn/asnSym by)) fs1))
+                                  (fs3 (if (= to "parked") (setFieldIn fs2 "parkedWhy" (asn/asnStr (q why))) fs2))
+                                  (jr (journalRow key from to (if (stringEmpty? by) "agent" by) at (asn/asnWrite (resultOr evParsed (asn/asnNil))) why))]
+                              (let [(out (stageRow! id root rel key (asn/asnWrite (withFields rv fs3)) false))]
+                                (if (> out.errCount 0) out
+                                  (match (appendJournal! root (tl/journalRel rel) jr)
+                                    ((err e) (fail id ":ERR_STAGE_FAILED" (str "ledger staged, journal failed, discard: " e)))
+                                    ((ok _) (memOk id (str " :file " (q rel) " :rowId " (q key) " :from " from " :to " to " :journal " (q (tl/journalRel rel)) " :staged true"))))))))))))))))))))
+
 fn auditLines rows: (List MemRow) limit: Int64 -> (Pair Int64 (List String))
   (let [(bad (filter (fn [(x String)] -> Bool (not (stringEmpty? x))) (map (fn [(r MemRow)] -> String
                 (match (asn/asnRead r.raw)
@@ -408,4 +465,5 @@ fn memStep! root: String id: Int64 kw: (Map String String) args: (List String) h
       ((= op "set") (setOp! id root kw))
       ((= op "add") (addOp! id root kw))
       ((= op "audit") (auditOp! id root kw))
-      (else (fail id ":ERR_INVALID_OP" "mem op must be list, get, query, put, set, add, or audit"))))
+      ((= op "move") (moveOp! id root kw))
+      (else (fail id ":ERR_INVALID_OP" "mem op must be list, get, query, put, set, add, audit, or move"))))

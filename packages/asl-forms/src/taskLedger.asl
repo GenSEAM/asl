@@ -1,4 +1,4 @@
-(module asl-forms/taskLedger :x [taskStates taskIssues taskFieldIssue knownState? valText] :i [(asl-syntax/asl/asn :a asn)])
+(module asl-forms/taskLedger :x [taskStates taskIssues taskFieldIssue knownState? valText moveAllowed? journalRel] :i [(asl-syntax/asl/asn :a asn)])
 
 fn taskStates -> (List String)
   (list "open" "claimed" "writing" "review" "landed" "closedUnmerged" "superseded" "parked")
@@ -39,3 +39,21 @@ fn taskFieldIssue field: String t: String -> (List String)
     ((= field "state") (if (knownState? t) (list) (list (str "unknown state " t))))
     ((listContains? (list "id" "what" "do" "why" "src" "p") field) (missing (str ":" field) t))
     (else (list)))
+
+fn terminalState? s: String -> Bool
+  (listContains? (list "landed" "closedUnmerged" "superseded") s)
+
+fn moveAllowed? from: String to: String -> Bool
+  (cond
+    ((terminalState? from) false)
+    ((= from "open") (listContains? (list "claimed" "landed" "superseded" "parked") to))
+    ((= from "claimed") (listContains? (list "writing" "superseded" "parked") to))
+    ((= from "writing") (listContains? (list "review" "superseded" "parked") to))
+    ((= from "review") (listContains? (list "landed" "closedUnmerged" "superseded" "parked") to))
+    ((= from "parked") (listContains? (list "open" "superseded") to))
+    (else false))
+
+fn journalRel rel: String -> String
+  (if (stringEndsWith? rel ".asn")
+    (str (optionOr (stringSlice rel 0 (- (stringLength rel) 4)) rel) ".journal.asn")
+    (str rel ".journal.asn"))

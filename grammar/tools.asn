@@ -71,9 +71,9 @@
     (:op :mem
       :scope any
       :public "List, get, query, and stage row-keyed memory ledger changes."
-      :form "(:mem :op list|get|query|put|set|add|audit ...)"
+      :form "(:mem :op list|get|query|put|set|add|audit|move ...)"
       :params (
-        (:op :type sym :req true :note "operation: list, get, query, put, set, add, or audit")
+        (:op :type sym :req true :note "operation: list, get, query, put, set, add, audit, or move")
         (:dir :type str :default ".asl/mem" :note "ledger directory for list")
         (:file :type str :note "ledger path confined to .asl/mem")
         (:id :type str :note "row id to retrieve")
@@ -84,9 +84,9 @@
         (:value :type str :note "set: new ASN value of the field")
       )
       :examples ("(:mem :op list)" "(:mem :op get :file \"intent.asn\" :id TOOLS-memEval)")
-      :errors (ERR_INVALID_ARG ERR_BOUNDARY_VIOLATION ERR_MEM_READ ERR_NOT_FOUND ERR_INVALID_ROW ERR_STAGE_FAILED ERR_INVALID_OP ERR_TASK_SCHEMA)
+      :errors (ERR_INVALID_ARG ERR_BOUNDARY_VIOLATION ERR_MEM_READ ERR_NOT_FOUND ERR_INVALID_ROW ERR_STAGE_FAILED ERR_INVALID_OP ERR_TASK_SCHEMA ERR_USE_MOVE ERR_ILLEGAL_TRANSITION)
       :related (edit flush)
-      :doc "Operate on parsed ASN rows in .asl/mem. Rows of kind (:u ...) added or changed by add and set must carry :id, :what or :do, :why or :src, :p and a known :state (ERR_TASK_SCHEMA); audit :file F [:limit N] counts task rows that miss fields without changing them. Put, set and add stage via the edit VFS (set changes one field of the row :id, appending it when absent) and are committed only by flush; staged edits to one ledger compose.")
+      :doc "Operate on parsed ASN rows in .asl/mem. Rows of kind (:u ...) added or changed by add and set must carry :id, :what or :do, :why or :src, :p and a known :state (ERR_TASK_SCHEMA); audit :file F [:limit N] counts task rows that miss fields without changing them. move :file F :id X :to STATE [:by :why :ev :at] is the only way to change :state (set refuses it): open -> claimed -> writing -> review -> landed|closedUnmerged, also open -> landed, any open state -> superseded (:by required) or parked (:why required), parked -> open; each move appends a (:t :id :from :to :by :at :ev) row to the ledger journal file F.journal.asn. Put, set and add stage via the edit VFS (set changes one field of the row :id, appending it when absent) and are committed only by flush; staged edits to one ledger compose.")
 
     (:op :doc
       :scope any
