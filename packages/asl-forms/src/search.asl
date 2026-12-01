@@ -1,6 +1,6 @@
 (module asl-forms/search
-  :x [KnowCtx KnowOutcome queryStep! knowStep! knowAnswer! noteStep! whereStep! observeStep! observeResult kwOrder localDate! localDateAt! pyStrip pyDecode pySplitWs pyInt utf8Take utf8TakeLast splitLinesPy quoted stepHead okLine badLine procErrorMessage]
-  :i [(asl-forms/kernel :a k) (asl-proc/coreProcess :a cp) (asl-forms/vfs :a v) (asl-forms/evalOp :a ev) (asl-runtime/civilDate :a cd) (asl-know/query :a kq)])
+  :x [KnowCtx KnowOutcome queryStep! noteStep! whereStep! observeStep! observeResult kwOrder localDate! localDateAt! pyStrip pyDecode pySplitWs pyInt utf8Take utf8TakeLast splitLinesPy quoted stepHead okLine badLine procErrorMessage]
+  :i [(asl-forms/kernel :a k) (asl-proc/coreProcess :a cp) (asl-forms/vfs :a v) (asl-forms/evalOp :a ev) (asl-runtime/civilDate :a cd)])
 
 
 (schema KnowCtx (:f ws String) (:f toolRoot String) (:f binDir String) (:f vfsDir String) (:f toolsFile String) (:f home String))
@@ -1127,28 +1127,12 @@ fn workspaceQuery! ws: String q: String limit: Int64 scope: String -> QueryResul
         (QueryResult :defs shownDefs :hits hits :more (+ more0 moreText) :capped scan.capped :binSkipped (listLength scan.skipped)
                      :sections sections :elsewhere (if (= scope "code") (countPairs sp) (list)) :failed ""))))
 
-fn ! knowAnswer! ws: String q: String budget: Int64 -> String
-  (kq/answer (kq/loadEntries! (str ws "/asl/packages/asl-know/cards")) q budget)
-
-; (:m :ref LEON-INTEL-KNOW-OP :do "the :know form and (:query :in know): the same IDF-ranked L0/L1 cards the agent op renders, in a token budget of 1500 unless :budget says otherwise, clamped to 4000; a termless call is a named rejection")
-fn knowBudget kw: (Map String String) -> Int64
-  (match (pyInt (k/kwOr kw "budget" "1500"))
-    ((some n) (max 50 (min 4000 n)))
-    ((none) 1500))
-
-fn ! knowStep! ctx: KnowCtx id: Int64 kw: (Map String String) args: (List String) -> KnowOutcome
-  (let [q (k/kwOr kw "q" (k/kwOr kw "query" (k/kwOr kw "text" (optionOr (listHead args) ""))))]
-    (if (stringEmpty? q)
-      (rejectedLine id "know" "ERR_MISSING_ARG" " :message \"Missing know terms\"")
-      (KnowOutcome :lines (stringLines (knowAnswer! ctx.ws q (knowBudget kw))) :errCount 0)))
-
 fn queryStep! ctx: KnowCtx id: Int64 kw: (Map String String) args: (List String) -> KnowOutcome
   (let [(qText (k/kwOr kw "text" (k/kwOr kw "query" (optionOr (listHead args) ""))))
         (limit (max 1 (min 200 (optionOr (pyInt (k/kwOr kw "limit" "20")) 20))))
         (qIn (k/lstripColons (k/kwOr kw "in" "code")))]
     (cond
       ((stringEmpty? qText) (rejectedLine id "q" "ERR_MISSING_ARG" " :message \"Missing query text\""))
-      ((= qIn "know") (KnowOutcome :lines (stringLines (knowAnswer! ctx.ws qText (knowBudget kw))) :errCount 0))
       ((not (listContains? (list "code" "text" "all") qIn)) (rejectedLine id "q" "ERR_QUERY_FAILED" (str " :message " (quoted (str ":in takes code, text or all, got " qIn)))))
       (else
         (let [(r (workspaceQuery! ctx.ws qText limit qIn))]

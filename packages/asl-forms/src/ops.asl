@@ -572,9 +572,6 @@ fn runStepHeld! root: String id: Int64 op: String kw: (Map String String) args: 
     ((or (= op "q") (= op "query"))
       (let [(out (s/queryStep! (knowContext! root) id kw args))]
         (StepOutcome :lines out.lines :errCount out.errCount)))
-    ((= op "know")
-      (let [(out (s/knowStep! (knowContext! root) id kw args))]
-        (StepOutcome :lines out.lines :errCount out.errCount)))
     ((= op "where")
       (let [(out (s/whereStep! (knowContext! root) id kw args))]
         (StepOutcome :lines out.lines :errCount out.errCount)))

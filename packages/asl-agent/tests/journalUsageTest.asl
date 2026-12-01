@@ -2,7 +2,7 @@
   :x [runTests]
   :i [(aslAgent/providers :a pv) (asl-tools/fleet/run :a fr)])
 
-; (:m :ref JOURNAL-USAGE-ROWS :do "a provider reply's usage block lands in the session journal as (:usage :in :cached :cacheWrite :out :model): the OpenAI-shaped block the gateway and hub return (prompt_tokens, prompt_tokens_details.cached_tokens, completion_tokens) and the ASN reply's own usage; a reply without usage writes nothing")
+; (:m :ref JOURNAL-USAGE-ROWS :do "a provider reply's usage block lands in the session journal as (:usage :in :cached :out :model): the OpenAI-shaped block the gateway and hub return (prompt_tokens, prompt_tokens_details.cached_tokens, completion_tokens) and the ASN reply's own usage; a reply without usage writes nothing")
 fn cfgFor temp: String -> pv/VendorConfig
   (pv/VendorConfig :vendor "agy" :mode "scout" :rootDir temp :model "m-asked" :timeout 20 :queueTimeout 20 :sessionId "s1" :intent "auto" :timeoutSet true
     :env (pv/ProviderEnv :gatewayUrl "http://127.0.0.1:1/v1/chat/completions" :inProcess false :profile "" :gatewayConfig (str temp "/.asl/gateway.asn") :tmpDir (str temp "/tmp") :childEnv (mapEmpty))
@@ -30,7 +30,7 @@ fn ! runTests -> Bool
         (afterAsn (journalOf temp))
         (cleaned (fr/shellOut (str "/bin/rm -rf " temp) 5000))]
     (do (assert (not (stringContains? afterNone "(:usage")) (str "a reply without usage writes nothing: " afterNone))
-        (assert (stringContains? afterJson "(:usage :in 120 :cached 80 :cacheWrite 0 :out 15 :model \"m-served\")") (str "the openai usage block lands in the journal with the stub's numbers: " afterJson))
-        (assert (stringContains? afterAsn "(:usage :in 7 :cached 3 :cacheWrite 0 :out 2 :model \"m-asn\")") (str "the ASN reply's usage lands too: " afterAsn))
+        (assert (stringContains? afterJson "(:usage :in 120 :cached 80 :out 15 :model \"m-served\")") (str "the openai usage block lands in the journal with the stub's numbers: " afterJson))
+        (assert (stringContains? afterAsn "(:usage :in 7 :cached 3 :out 2 :model \"m-asn\")") (str "the ASN reply's usage lands too: " afterAsn))
         (assert (match withUsage.meta.usage ((some _) true) ((none) false)) "the turn meta still carries the usage")
         true))

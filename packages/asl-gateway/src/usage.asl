@@ -52,7 +52,6 @@ fn pyTruthy? v: j/Json -> Bool
     ((j/jnull) false)
     ((j/jbool b) b)
     ((j/jint i) (not (= i 0)))
-    ((j/jbig _) true)
     ((j/jfloat f) (not (= f 0.0)))
     ((j/jnum f) (not (= f 0.0)))
     ((j/jstr s) (not (stringEmpty? s)))

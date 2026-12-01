@@ -31,13 +31,15 @@ fn ! testDepsPure -> Bool
         (extra (ad/depsChecks (fixtureBaseline) (cons "asl/packages/asl-intel/src/d.asl" (baseFiles)) edges))
         (coreEdge (ad/depsChecks (fixtureBaseline) (baseFiles) (cons "asl/packages/asl-checker/src/b.asl asl/packages/asl-intel/src/c.asl" edges)))
         (shrunk (ad/depsChecks (fixtureBaseline) (list "asl/packages/asl-cli/src/a.asl") (list)))
-        (noHead (ad/depsChecks "" (baseFiles) edges))]
+        (noHead (ad/depsChecks "" (baseFiles) edges))
+        (drift (ad/depsChecks (stringReplace (fixtureBaseline) ":count 3" ":count 4") (baseFiles) edges))]
     (do (assert (listEmpty? (failedOf green)) (str "the recorded set and the recorded debt edge pass: " (evs green)))
         (assert (and (= (firstErr extra) "ERR_CLI_DEP_NEW") (stringContains? (evs extra) "asl-intel/src/d.asl")) (str "a new dep fails with its path: " (evs extra)))
         (assert (listContains? (failedIds extra) "cliDepCount") "and the count above the baseline fails too")
         (assert (and (= (firstErr coreEdge) "ERR_CORE_IMPORTS_TOOL") (stringContains? (evs coreEdge) "b.asl->asl-intel")) (str "a core file importing a tool package that is no debt fails: " (evs coreEdge)))
         (assert (and (= (firstErr shrunk) "ERR_CLI_DEP_STALE") (listContains? (failedIds shrunk) "cliDebtStale")) (str "baseline rows the computation no longer yields fail, so a lost closure is red: " (evs shrunk)))
         (assert (= (firstErr noHead) "ERR_NO_BASELINE") "no head row fails")
+        (assert (and (= (firstErr drift) "ERR_CLI_DEP_ROWS") (listContains? (failedIds drift) "cliDepCount")) (str "a :count that differs from the :dep rows fails even when the files are within it: " (evs drift)))
         (assert (= (ad/packageOf "asl/packages/asl-cli/src/a.asl") "asl-cli") "package of a package file")
         (assert (= (ad/packageOf "asl/tools/x/y.asl") "tools") "package of asl/tools")
         (assert (= (ad/packageOf "asl/prelude/prelude.asl") "prelude") "package of the prelude")

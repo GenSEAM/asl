@@ -3,6 +3,7 @@
   :i [(aslAgent/core :a c) (aslAgent/context :a ctx) (aslAgent/dedupe :a dd) (asl-json/json :a j)])
 
 ; (:m :ref LEON-CONTEXT-DEDUPE :do "a gitLog resent for five turns keeps one full receipt and four (:same :as turnN) markers, older receipts clip to head, tail and a digest, three identical replies swap the transcript for the witness, and a turn's rendering is a byte prefix of the next turn's")
+
 fn logBody -> String
   (stringJoin (map (fn [i] (str "commit " (stringFromInt64 i) "abcdef0123456789\\nAuthor: x\\nDate: d\\n\\n    change number " (stringFromInt64 i) " of the log")) (range 0 40)) "\\n")
 
@@ -50,9 +51,6 @@ fn ! runTests -> Bool
         withW (listAppend hist3 (list (dd/withWitness cur witness)))
         longGot (stringJoin (map (fn [i] (str "line " (stringFromInt64 i) " of a long receipt")) (range 0 300)) "\n")
         clipped (ctx/renderTranscriptKept (list (entry 1 longGot) (entry 2 "(:step :op \"read\")") (entry 3 "(:step :op \"read\")")) 1 1500 50 1500 1500)
-        bigLog (logGot "big")
-        bigHist (ctx/freezeTranscriptHistory (list (entry 1 bigLog) (entry 2 bigLog)) 8 100 100 1000)
-        bigOut (ctx/renderTranscriptKept bigHist 8 100 50 100 1000)
         _ (eprintln (str "dedupe tokens: five gitLog turns " (stringFromInt64 (tokens raw5)) " raw, " (stringFromInt64 (tokens out5)) " rendered"))]
     (do
       (assert (= (occurrences out5 "commit 39abcdef0123456789") 1) (str "one full gitLog copy among five turns, got " (stringFromInt64 (occurrences out5 "commit 39abcdef0123456789"))))
@@ -64,8 +62,6 @@ fn ! runTests -> Bool
       (assert (stringContains? out5 (c/escapeAsn "(:receipt :id \"g2\" :op \"gitLog\" :status :ok :content (:same :as turn1))")) "the marker keeps the receipt's own id and op")
       (assert (stringContains? clipped "more bytes clipped, digest ") "an old long receipt names its digest and the journal turn")
       (assert (and (stringContains? clipped "line 0 of") (stringContains? clipped "line 299 of")) "clipped to head and tail")
-      (assert (stringContains? bigOut "more bytes clipped, digest ") "a large gitLog is clipped in its first kept rendering")
-      (assert (stringContains? bigOut "(:same :as turn1)") "a large receipt clipped in its earlier rendering is still deduped on a repeat by its stored content digest")
       (assert (= (dd/sameReplyStreak hist3 cur) 3) "the third identical reply with nothing written is streak 3")
       (assert (= (dd/sameReplyStreak (list (three 1) (entry 2 "(:step :op \"tree\")")) cur) 1) "a different reply between breaks the streak")
       (assert (= (dd/sameReplyStreak wordedHist wordedCur) 3) "three replies with the same op and args but different wording are streak 3")

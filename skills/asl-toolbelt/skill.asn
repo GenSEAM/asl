@@ -8,7 +8,6 @@
     (:doc)
     (:read)
     (:query)
-    (:know)
     (:edit)
     (:write)
     (:mutant)

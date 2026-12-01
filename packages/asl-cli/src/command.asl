@@ -1,6 +1,6 @@
 (module asl-cli/command
   :x [main dispatch! route! remote! asnEcho testFiles! readStdin! ownPrelude? preludeHostAbsent profileFlag profiled? unprofiled runProfileTokens profileSplit profileEnv! profileCmd!]
-  :i [(asl/packages/asl-cli/src/system :a sys) (asl-target-llvm/cpuProfileView :a cpv) (asl/packages/asl-cli/src/agentHelp :a agentHelp) (asl/packages/asl-cli/src/cacheGc :a cg) (asl/packages/asl-cli/src/lensCmd :a lens) (asl/packages/asl-cli/src/consiliumCmd :a consilium) (asl/packages/asl-cli/src/verify :a verify) (asl/packages/asl-cli/src/pack :a pack) (asl/packages/asl-cli/src/target :a target) (asl/packages/asl-cli/src/build :a build) (asl/packages/asl-cli/src/repairCmd :a repairC) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/heal :a healCli) (asl/packages/asl-gates/src/suiteRunner :a runner) (asl/packages/asl-cli/src/release :a rel) (asl/packages/asl-remote/src/target :a rt) (asl-know/know :a kn)])
+  :i [(asl/packages/asl-cli/src/system :a sys) (asl-target-llvm/cpuProfileView :a cpv) (asl/packages/asl-cli/src/agentHelp :a agentHelp) (asl/packages/asl-cli/src/cacheGc :a cg) (asl/packages/asl-cli/src/lensCmd :a lens) (asl/packages/asl-cli/src/consiliumCmd :a consilium) (asl/packages/asl-cli/src/verify :a verify) (asl/packages/asl-cli/src/pack :a pack) (asl/packages/asl-cli/src/target :a target) (asl/packages/asl-cli/src/build :a build) (asl/packages/asl-cli/src/repairCmd :a repairC) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/heal :a healCli) (asl/packages/asl-gates/src/suiteRunner :a runner) (asl/packages/asl-cli/src/release :a rel) (asl/packages/asl-remote/src/target :a rt)])
 
 (schema Open
   (:f closer String)
@@ -218,13 +218,6 @@ fn ! toolRun! ctx: sys/Context entryRel: String args: (List String) -> Int64
     (if (sys/isFile? entry)
       (sys/execv! (cons (str ctx.root "/bin/asl") (cons "run" (cons entry args))) (list))
       (do (sys/sayErr! (str "Error: the tool entry " entryRel " was not found")) 1)))
-
-; (:m :ref LEON-INTEL-KNOW-OP :do "asl know SUB ARGS runs asl-know/src/know.asl in-process: q words, index GROUP, gen, check, missing or ratchet; the workspace root is inserted after SUB, as the knowledge tool expects")
-fn ! know! ctx: sys/Context args: (List String) -> Int64
-  (let [(mapped (if (listEmpty? args) (list) (cons (first args) (cons ctx.root (rest args)))))]
-    (match (kn/main mapped)
-      ((ok code) code)
-      ((err e) (do (sys/sayErr! e) 1))))
 
 fn ! train! ctx: sys/Context args: (List String) -> Int64
   (let [(entry (str ctx.root "/tools/fleet/train.asl"))]
@@ -681,7 +674,6 @@ fn ! dispatch! ctx: sys/Context cmd: String args: (List String) -> Int64
     ((= cmd "engine") (engine! ctx args))
     ((= cmd "run-bounded") (runBounded! ctx args))
     ((= cmd "note") (note! ctx args))
-    ((= cmd "know") (know! ctx args))
     ((= cmd "test") (test! ctx args))
     ((or (stringStartsWith? cmd "(") (stringStartsWith? cmd ":")) (forms! ctx (cons cmd args)))
     ((= cmd "rpc") (forms! ctx args))

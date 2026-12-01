@@ -178,46 +178,8 @@ fn testCacheReadGrows -> Bool
       (assert (match r3 ((some s) (stringContains? s ":cached 13800")) ((none) false)) "turn 3 read accounted")
       true))
 
-fn blocksMsg lines: (List String) -> j/Json
-  (j/jobj (list (pair "role" (j/jstr "user"))
-                (pair "content" (j/jarr (map (fn [l] (j/jobj (list (pair "type" (j/jstr "text")) (pair "text" (j/jstr l))))) lines)))))
-
-; (:m :ref PREFIX-APPEND-ONLY :do "the agent sends the stable task plus transcript as one user message of per-line blocks and the turn's own tail as the second; the gateway's existing penultimate mark then lands on the last stable block, and the next turn's stable message keeps every block it sent")
-fn stableBody n: Int64 -> j/Json
-  (let [lines (listAppend (list "Task: write") (map (fn [i] (str "(:turn " (stringFromInt64 i) " :got x)")) (range 1 (+ n 1))))]
-    (j/jobj (list (pair "messages" (j/jarr (list (msg "system" "sys") (blocksMsg lines) (msg "user" "tail"))))
-                  (pair "tools" (j/jarr (list (tool)))))))
-
-fn testTwoMessageStablePenultimate -> Bool
-  (let [(a (hinted (stableBody 2)))
-        (b (hinted (stableBody 3)))
-        (ma (items (get a "messages")))
-        (mb (items (get b "messages")))
-        (penA (optionOr (listGet ma (- (listLength ma) 2)) (j/jnull)))
-        (penB (optionOr (listGet mb (- (listLength mb) 2)) (j/jnull)))
-        (blocksA (items (get penA "content")))]
-    (do
-      (assert (= (listLength ma) 2) "the stable message and the tail are two messages")
-      (assert (hasMark (optionOr (listLast blocksA) (j/jnull))) "the penultimate stable message carries the breakpoint on its last block")
-      (assert (stringStartsWith? (textOfMsg penB) (textOfMsg penA)) "the next turn's stable message keeps every block the marked one sent")
-      (assert (stringContains? (textOfMsg (optionOr (listLast mb) (j/jnull))) "tail") "the dynamic tail rides its own message")
-      true))
-
-; (:m :ref PREFIX-APPEND-ONLY :do "Gemini carries one text per part, so the agent's block-array user turn is joined in order into the one string it wants instead of being sent as an array it cannot read")
-fn testGeminiBlockArray -> Bool
-  (let [up (ch/geminiBody (stableBody 2) "gemini-x")
-        contents (items (get up "contents"))
-        parts (items (get (optionOr (listHead contents) (j/jnull)) "parts"))
-        text (match (pt/jget (optionOr (listHead parts) (j/jnull)) "text") ((some (j/jstr s)) s) (_ ""))]
-    (do
-      (assert (stringContains? text "Task: write") "a block-array user turn reaches Gemini as one text part")
-      (assert (stringContains? text "(:turn 2 :got x)") "every block is joined in order")
-      true))
-
 fn ! runTests -> Bool
   (do
-    (assert (testGeminiBlockArray) "testGeminiBlockArray passed")
-    (assert (testTwoMessageStablePenultimate) "testTwoMessageStablePenultimate passed")
     (assert (testRollingPrefixStable) "testRollingPrefixStable passed")
     (assert (testCacheReadGrows) "testCacheReadGrows passed")
     (assert (testAnthropicBreakpoints) "testAnthropicBreakpoints passed")

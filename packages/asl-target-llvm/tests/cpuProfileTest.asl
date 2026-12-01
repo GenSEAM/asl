@@ -106,7 +106,7 @@ fn ! checkRun dir: String code: String -> Bool
               (cold (rowFor rows "hotCold.cold"))
               (folded (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (stringSplit (resultOr (fileReadString (str out ".folded")) "") "\n")))
               (foldedTotal (fold (fn [(acc Int64) (l String)] -> Int64 (+ acc (foldedCount l))) 0 folded))
-              (underWork (fold (fn [(acc Int64) (l String)] -> Int64 (if (and (stringContains? l "main;") (or (stringContains? l "hotCold.hot ") (stringContains? l "hotCold.cold "))) (+ acc (foldedCount l)) acc)) 0 folded))]
+              (underWork (fold (fn [(acc Int64) (l String)] -> Int64 (if (and (stringContains? l "rtAbi.mainThread;") (or (stringContains? l "hotCold.hot ") (stringContains? l "hotCold.cold "))) (+ acc (foldedCount l)) acc)) 0 folded))]
           (do (assert (= linked.exitCode 0) (str "the profile build links: " linked.stderr))
               (assert (= run.exitCode 0) (str "the profile build exits 0: " run.stderr))
               (assert (not (stringEmpty? (stringTrim run.stdout))) (str "the profile build prints what the program prints: " run.stdout))
@@ -215,7 +215,7 @@ fn ! checkPaging dir: String -> Bool
               (assert (= (intField (footerOf cutPage) ":total") (listLength sites)) "the footer total counts every site")
               (assert (listEmpty? (filter (fn [(s Int64)] -> Bool (< (* s 1000) (* 20 samples))) (selfsOf cutPage))) "no shown site is below --min-pct")
               (assert (nonIncreasing? totals) "--sort total orders by total")
-              (assert (stringContains? folded "main;") "folded stacks go to OUT.folded")
+              (assert (stringContains? folded "rtAbi.mainThread;") "folded stacks go to OUT.folded")
               (assert (= (cpv/permilleOf "0.5") (some 5)) "0.5 percent is 5 permille")
               (assert (= (cpv/permilleOf "12.25") (some 122)) "a percent keeps one decimal")
               (assert (none? (cpv/permilleOf "x")) "a malformed percent is refused")

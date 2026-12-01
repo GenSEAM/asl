@@ -22,10 +22,6 @@ fn largeKept n: Int64 -> Int64
         kept (optionOr (listSlice lines 0 (- (listLength lines) 1)) (list))]
     (listLength (filter (fn [l] (> (stringLength l) 1000)) kept)))
 
-; (:m :ref COMPACTION-CACHE-AWARE :do "the exact rendered line of one turn, to compare its bytes across a compaction cut")
-fn turnLineOf text: String turn: Int64 -> String
-  (optionOr (listHead (filter (fn [l] (stringStartsWith? l (str "(:turn " (stringFromInt64 turn) " :sent "))) (stringSplit text "\n"))) "")
-
 fn ! runTests -> Bool
   (let [root (rk/freshRecorderRoot! "transcriptBudget")
         cfg (ok? (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 100 :readOnlyTurnCap 200))\n"))
@@ -41,9 +37,7 @@ fn ! runTests -> Bool
         tooLong (filter (fn [l] (> (stringLength l) (+ budget overhead))) run.sentLines)
         summarized (filter (fn [l] (stringContains? l "(:turnSummary")) run.sentLines)
         earlySummarized (filter (fn [l] (stringContains? l "(:turnSummary")) earlyLines)
-        latestWhole (filter (fn [l] (stringContains? l " padding line 25 ")) run.sentLines)
-        line23Before (turnLineOf (ctx/renderTranscriptKept (grownTo 23) 8 50 50 100 4000) 23)
-        line23After (turnLineOf (ctx/renderTranscriptKept (grownTo 24) 8 50 50 100 4000) 23)
+        latestWhole (filter (fn [l] (stringContains? l " padding line 60 ")) run.sentLines)
         cleaned (ok? (pathRemove root))]
     (do
       (assert cfg "the fixture config lifts the read-streak stops so the 70-file read run completes")
@@ -54,10 +48,9 @@ fn ! runTests -> Bool
       (assert (listEmpty? earlySummarized) (str "no turn is summarized yet while the run is still within the first " (stringFromInt64 keepTurns) " turns (contextKeepTurns)"))
       (assert (> (listLength summarized) 0) "a turnSummary marker appears once the run runs past contextKeepTurns turns")
       (assert (>= (* 2 (listLength latestWhole)) n)
-        (str "the newest turn's read reaches the model past contextToolCapBytes (line 25 of a padding file is ~1.6 KB in), seen in " (stringFromInt64 (listLength latestWhole)) " of " (stringFromInt64 n) " turns"))
+        (str "the newest turn's read reaches the model past contextToolCapBytes (line 60 of a padding file is ~4 KB in), seen in " (stringFromInt64 (listLength latestWhole)) " of " (stringFromInt64 n) " turns"))
       (assert (= (largeKept 8) (- (ctx/contextCompactStep) 1)) (str "before the kept window fills, at most step-1 kept turns keep a rendering above the kept cap, got " (stringFromInt64 (largeKept 8))))
-      (assert (= (largeKept 12) (- (ctx/contextCompactStep) 1)) (str "a compaction point no longer re-renders the kept window, so the room bound (step-1) still holds, got " (stringFromInt64 (largeKept 12)) " above it"))
-      (assert (and (not (stringEmpty? line23Before)) (= line23Before line23After))
-        "the bytes of a kept turn are identical across a compaction cut (23 to 24, where the cut moves 8 to 16): no kept turn re-renders at the cut")
+      (assert (= (largeKept 9) 0) (str "when the kept window first fills every kept turn re-renders at the kept cap, got " (stringFromInt64 (largeKept 9)) " above it"))
+      (assert (= (largeKept 12) 0) (str "at a compaction point every kept turn re-renders at the kept cap, got " (stringFromInt64 (largeKept 12)) " above it"))
       (assert cleaned "the fixture root is removed")
       true))

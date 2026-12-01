@@ -433,7 +433,6 @@ fn pyJsonEmit val: j/Json -> String
     ((j/jnull) "null")
     ((j/jbool b) (if b "true" "false"))
     ((j/jint i) (stringFromInt64 i))
-    ((j/jbig t) t)
     ((j/jfloat f) (stringFromFloat64 f))
     ((j/jnum n) (stringFromFloat64 n))
     ((j/jstr s) (emitPythonJsonString s))

@@ -101,7 +101,6 @@ fn jsonEqual? a: j/Json b: j/Json -> Bool
        ((j/jint ib) (= na (int64ToFloat64 ib)))
        ((j/jfloat fb) (= na fb))
        (_ false)))
-    ((j/jbig sa) (match b ((j/jbig sb) (= sa sb)) (_ false)))
     ((j/jstr sa) (match b ((j/jstr sb) (= sa sb)) (_ false)))
     ((j/jarr xa)
      (match b
@@ -137,7 +136,6 @@ fn prettyJson val: j/Json indent: Int64 -> String
     ((j/jint i) (stringFromInt64 i))
     ((j/jfloat f) (stringFromFloat64 f))
     ((j/jnum n) (stringFromFloat64 n))
-    ((j/jbig s) s)
     ((j/jstr s) (j/jsonEmit (j/jstr s)))
     ((j/jarr xs)
      (if (listEmpty? xs)

@@ -65,7 +65,7 @@ fn ! runTests -> Bool
       (assert (stringContains? sameWhole ":content (:same :turn 1)") "an earlier rendering that shows the read whole yields the marker")
       (assert (not (stringContains? sameClipped ":same")) "no marker points at a rendering that clipped the content")
       (assert (stringContains? (renderedOf w8 2) ":content (:same :turn 1)") "turn 2 is marked while turn 1 shows the read whole")
-      (assert (stringContains? (renderedOf w9 2) ":content (:same :turn 1)") "filling the kept window no longer re-renders an earlier kept turn, so turn 2 keeps its marker instead of going stale")
+      (assert (not (stringContains? (renderedOf w9 2) ":same")) "when the window first fills and turn 1 re-renders clipped at the kept cap, turn 2 re-renders without the stale marker")
       (assert (and (stringContains? staleR2 "alpha two") (not (stringContains? staleR2 ":same"))) (str "a stored marker whose target no longer shows the read whole re-renders with the content: " staleR2))
       (assert (stringContains? digest ":read \"a.txt:1-2 b.txt:1-1\"") (str "a dropped turn's digest names the ranges it read: " digest))
       (assert (stringContains? must ":known (\"a.txt:1-2\" \"b.txt:1-1\")") (str "mustEdit lists each read range once: " must))

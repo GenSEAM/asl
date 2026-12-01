@@ -99,7 +99,7 @@ fn stateFor env: s/LoopEnv -> s/LoopState
         resumeTurn (match env.resume ((some resume) (intField resume "turn" 0)) ((none) 0))]
     (s/LoopState :turn resumeTurn :contextTokens (some tokens) :core (j/jobj (list)) :wallBudget env.wallBudget
       :intent env.intent :plan (j/jobj (list)) :mode "auto"
-      :sizingModel (optionOr env.model "") :explicitContext env.explicitContext
+      :sizingModel (optionOr env.model "") :explicitContext (some? env.contextTokens)
       :transcriptChars (* tokens 4) :readCap (ctx/readPayloadChars tokens) :startHead ""
       :turnsWithoutEvidence 0 :readStreak 0 :phases (list) :deliver none :gatewayIntent (optionOr env.intent "auto")
       :researchKind false :turnFacts (j/jobj (list)) :reinforceWhy none :advisorCalls 0 :advisorAsked false

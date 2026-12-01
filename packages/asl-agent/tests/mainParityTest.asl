@@ -1,6 +1,6 @@
 (module aslAgent/tests/mainParityTest
   :x [runTests]
-  :i [(aslAgent/core :a c) (aslAgent/context :a ctx) (asl-json/json :a j) (asl-proc/runnerBin :a rb) (asl-tools/fleet/run :a fr)])
+  :i [(aslAgent/core :a c) (asl-proc/runnerBin :a rb) (asl-tools/fleet/run :a fr)])
 
 ; (:m :ref LEON-HARNESS5 :do "the dry-run systemPrompt value is compared as {PROMPT}: it carries the date, platform, cwd and branch rows of harness5 and is asserted by leonHarness5Test")
 
@@ -360,7 +360,7 @@ fn ! runTests -> Bool
       (assert fixtureCopied "live root holds the honest script fixture")
       (assert (= live.exitCode 0) "a live run whose script yields one findings reply exits 0")
       (assert (stringStartsWith? live.stdout "(:agentReceipt :status :ok :stop done :lastStep (:turn 1 :op \"findings\") :modeHint \"scout\" :phases (scout) :session \"") "live receipt: ok, scout phase, mode hint and session first")
-      (assert (stringContains? live.stdout (str ":journal \".asl/run/agentLoop/" session ".journal\" :unbacked 0 :contextTokens " (stringFromInt64 (ctx/contextTokensForIn none (j/jnull) true "")) " :turns 1 :findings ((:findings (:f :claim \"read file contents without assertion\" :at \"file.txt\"))) :batching (")) "live receipt names its journal and the one turn the real loop ran and its findings")
+      (assert (stringContains? live.stdout (str ":journal \".asl/run/agentLoop/" session ".journal\" :unbacked 0 :contextTokens 8000 :turns 1 :findings ((:findings (:f :claim \"read file contents without assertion\" :at \"file.txt\"))) :batching (")) "live receipt names its journal and the one turn the real loop ran and its findings")
       (assert (isHex16 session) "a new session id is 16 hex digits")
       (assert (!= session (fieldAfter liveAgain.stdout ":session \"")) "each live run draws a new session id")
       (assert (and (stringContains? journal "(:turn 1 :reply \"(:findings (:f :claim") (not (stringContains? journal "(:turn 2 "))) "the live journal records the scripted findings reply at turn one and no second turn")

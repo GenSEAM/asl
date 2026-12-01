@@ -3,7 +3,7 @@
       ProviderEnv VendorConfig HubCall Ask askDone askHub nextTurnAsk! nextTurnReply hubBusy? hubAsk? Provider ScriptStep ScriptData scriptProvider scriptFixtureProvider replayProvider vendorProvider Timing TurnMeta Turn emptyMeta
       pyStrip pyRepr pyReprString pyStr pyJsonDumps universalNewlines
       parseAsnReply parseScriptFixture asnNumbers servedFields isLoopback parseScriptTurns parseReplayLines testBackendPrefixes gatewayModelIds!
-      curlConfig parseCurlResponse tempDir! freshDir! attribHeaders buildDryRunInfo! buildDryRunPreview! providerEnv! makeProvider! nextTurn! withPrefill withStable withTools withExclude acceptHeader readJsonReply outgoingMessages profileMessages profileMessagesStable textBlock blockLines msgBlocks advise! review! grade! graderAvailable? providerName vendorName splitContext cleanup! toolsField capTimeouts]
+      curlConfig parseCurlResponse tempDir! freshDir! attribHeaders buildDryRunInfo! buildDryRunPreview! providerEnv! makeProvider! nextTurn! withPrefill withTools withExclude acceptHeader readJsonReply outgoingMessages profileMessages advise! review! grade! graderAvailable? providerName vendorName splitContext cleanup! toolsField capTimeouts]
   :i [(asl-json/json :a j) (aslAgent/journal :a jr) (asl-proc/coreProcess :a cp) (aslGateway/server :a gs) (aslGateway/dispatch :a gd) (aslGateway/upstream :a gu) (aslGateway/config :a cfg) (aslAgent/nativeTools :a nt) (asl-net/socket :a sk)])
 
 enum ProviderError
@@ -46,7 +46,6 @@ enum ProviderError
   (:f hub (Option HubCall) :default none)
   ; (:m :ref TOOLS-400-FALLBACK :do "set once a route answered HTTP 400 to a request carrying tools: cfgTools then keeps the tool list empty for the rest of the session, so every later turn speaks the text protocol")
   (:f noTools Bool :default false)
-  (:f stable String :default "")
   (:f excludeModel String :default ""))
 
 enum Provider
@@ -266,7 +265,6 @@ fn pyRepr v: j/Json -> String
     ((j/jnull) "None")
     ((j/jbool b) (if b "True" "False"))
     ((j/jint i) (stringFromInt64 i))
-    ((j/jbig t) t)
     ((j/jfloat f) (stringFromFloat64 f))
     ((j/jnum f) (stringFromFloat64 f))
     ((j/jstr s) (pyReprString s))
@@ -283,7 +281,6 @@ fn pyTruthy v: j/Json -> Bool
     ((j/jnull) false)
     ((j/jbool b) b)
     ((j/jint i) (!= i 0))
-    ((j/jbig _) true)
     ((j/jfloat f) (!= f 0.0))
     ((j/jnum f) (!= f 0.0))
     ((j/jstr s) (not (stringEmpty? s)))
@@ -326,7 +323,6 @@ fn pyJsonDumps v: j/Json -> String
     ((j/jnull) "null")
     ((j/jbool b) (if b "true" "false"))
     ((j/jint i) (stringFromInt64 i))
-    ((j/jbig t) t)
     ((j/jfloat f) (jsonFloat f))
     ((j/jnum f) (jsonFloat f))
     ((j/jstr s) (jsonString s))
@@ -674,11 +670,10 @@ fn searchResponse s: String bs: Bytes n: Int64 i: Int64 -> (Option String)
         ((some body) (some body))
         (none (searchResponse s bs n (+ p 1))))))
 
-; (:m :ref JSON-STRICT-NUM :do "a recorded replay line is read as Python reads it: a repeated key is last-wins (jsonLookup takes the last pair), so the reader uses jsonParseLenient and a duplicate-key rejection never turns a recorded response into a plain line")
 fn jsonResponse line: String -> (Option String)
   (if (not (stringStartsWith? line "{"))
     none
-    (match (j/jsonParseLenient line)
+    (match (j/jsonParse line)
       ((ok obj) (match (jsonLookup obj "response")
                   ((some v) (match v ((j/jstr r) (if (stringEmpty? r) none (some r))) (_ none)))
                   (none none)))
@@ -916,36 +911,6 @@ fn outgoingMessages p: Provider system: String user: String -> (List j/Json)
 fn profileMessages system: String user: String prefill: String -> (List j/Json)
   (listAppend (list (msg "system" system) (msg "user" user))
               (if (stringEmpty? prefill) (list) (list (msg "assistant" prefill))))
-
-; (:m :ref LEONFIX-09 :do "a provider cache writes only at a breakpoint and reads back block by block, so a single growing user string can never grow its cached share: the stable part (task once plus the transcript) goes as one text block per line, so each turn appends a block the next request reads, and the turn's own tail rides a second user message after it")
-fn textBlock s: String -> j/Json
-  (j/jobj (list (pair "type" (j/jstr "text")) (pair "text" (j/jstr s))))
-
-fn blockLines text: String -> (List j/Json)
-  (map textBlock (filter (fn [l] (not (stringEmpty? l))) (stringSplit text "\n")))
-
-fn msgBlocks role: String blocks: (List j/Json) -> j/Json
-  (j/jobj (list (pair "role" (j/jstr role)) (pair "content" (j/jarr blocks))))
-
-; (:m :ref LEONFIX-09 :do "the messages of a turn whose text has a stable prefix: the system, the stable lines as blocks, the tail as its own message, then the prefill; a text that does not start with the stable prefix keeps the old single user message")
-fn profileMessagesStable system: String stable: String user: String prefill: String -> (List j/Json)
-  (let [split (and (not (stringEmpty? stable)) (stringStartsWith? user stable))
-        blocks (if split (blockLines stable) (list))
-        tail (if split (stringTrim (optionOr (stringSlice user (stringLength stable) (stringLength user)) "")) user)
-        userMsgs (if (or (not split) (listEmpty? blocks))
-                   (list (msg "user" user))
-                   (listAppend (list (msgBlocks "user" blocks))
-                     (if (stringEmpty? tail) (list) (list (msg "user" tail)))))]
-    (listAppend (listAppend (list (msg "system" system)) userMsgs)
-      (if (stringEmpty? prefill) (list) (list (msg "assistant" prefill)))))
-
-fn withStableOf cfg: VendorConfig stable: String -> VendorConfig
-  (with cfg :stable stable)
-
-fn withStable p: Provider stable: String -> Provider
-  (match p
-    ((vendorProvider cfg) (vendorProvider (withStableOf cfg stable)))
-    (_ p))
 
 fn withLink cfg: VendorConfig link: gs/GatewayLoop -> VendorConfig
   (with cfg :link (some link))
@@ -1234,39 +1199,16 @@ fn replyContent resp: j/Json -> (Result (Option String) ProviderError)
                         (v (ok (some (pyStrip (pyStr v))))))))))))))
       (_ (noReply "Empty choices in gateway response"))))
 
-; (:m :ref CACHE-TELEMETRY-ANTHROPIC :do "the anthropic adapter answers with cached tokens at the top level of usage (cached_tokens, cache_creation_tokens), so a reader that looks only inside prompt_tokens_details records 0 cached on every opus turn while the gateway ledger shows the reads; the top-level pair is read as cached and as the cache write")
-fn usageNumber u: j/Json k: String -> j/Json
-  (optionOr (jsonLookup u k) (j/jint 0))
-
-fn cachedTokensOf u: j/Json -> j/Json
-  (match (jsonLookup u "prompt_tokens_details")
-    ((some d) (if (isObject d) (usageNumber d "cached_tokens") (usageNumber u "cached_tokens")))
-    ((none) (usageNumber u "cached_tokens")))
-
-; (:m :ref CACHE-TELEMETRY-ANTHROPIC :do "the asl envelope names usage in the short keys (:input :cached :cacheWrite :output) while the internal map names them inputTokens and so on; the alias makes an envelope delivered as an object read the same numbers")
-fn usageFieldsOf u: j/Json -> (List (Pair String j/Json))
-  (let [got (fn [k] (optionOr (jsonLookup u k) (optionOr (jsonLookup u (usageAlias k)) (j/jint 0))))
-        base (list (pair "inputTokens" (got "inputTokens")) (pair "cachedTokens" (got "cachedTokens")) (pair "outputTokens" (got "outputTokens")))
-        writeTok (match (got "cacheWriteTokens") ((j/jint n) n) (_ 0))]
-    (if (> writeTok 0) (listAppend base (list (pair "cacheWriteTokens" (j/jint writeTok)))) base))
-
-fn usageAlias k: String -> String
-  (cond
-    ((= k "inputTokens") "input")
-    ((= k "cachedTokens") "cached")
-    ((= k "cacheWriteTokens") "cacheWrite")
-    ((= k "outputTokens") "output")
-    (else k))
-
+; (:m :ref JOURNAL-USAGE-ROWS :do "a gateway or hub that answers the plain OpenAI usage block (no asl envelope) still reports tokens: prompt_tokens is the input, prompt_tokens_details.cached_tokens the cached share, completion_tokens the output; a reply without prompt_tokens has no usage")
 fn openAiUsage resp: j/Json -> (Option (List (Pair String j/Json)))
   (match (jsonLookup resp "usage")
     ((some u)
      (if (and (isObject u) (some? (jsonLookup u "prompt_tokens")))
-       (let [writeTok (match (jsonLookup u "cache_creation_tokens") ((some (j/jint n)) n) (_ 0))]
-         (some (listAppend (list (pair "inputTokens" (optionOr (jsonLookup u "prompt_tokens") (j/jint 0)))
-                                 (pair "cachedTokens" (cachedTokensOf u))
-                                 (pair "outputTokens" (optionOr (jsonLookup u "completion_tokens") (j/jint 0))))
-                           (if (> writeTok 0) (list (pair "cacheWriteTokens" (j/jint writeTok))) (list)))))
+       (some (list (pair "inputTokens" (optionOr (jsonLookup u "prompt_tokens") (j/jint 0)))
+                   (pair "cachedTokens" (match (jsonLookup u "prompt_tokens_details")
+                                          ((some d) (if (isObject d) (optionOr (jsonLookup d "cached_tokens") (j/jint 0)) (j/jint 0)))
+                                          ((none) (j/jint 0))))
+                   (pair "outputTokens" (optionOr (jsonLookup u "completion_tokens") (j/jint 0)))))
        none))
     ((none) none))
 
@@ -1283,7 +1225,9 @@ fn readJsonReply body: String -> (Pair (Result (Option String) ProviderError) Tu
             ((ok timing)
               (let [(usageV (if aslIsDict (jsonLookup asl "usage") none))
                     (internalUsage (match usageV
-                             ((some u) (if (isObject u) (some (usageFieldsOf u)) none))
+                             ((some u) (if (isObject u)
+                                         (some (map (fn [k] (pair k (optionOr (jsonLookup u k) (j/jint 0)))) (list "inputTokens" "cachedTokens" "outputTokens")))
+                                         none))
                              (none none)))
                     (usage (match internalUsage ((some u) (some u)) ((none) (openAiUsage resp))))
                     (served (servedFields (dictPut (jsonDict asl) "model" (optionOr (jsonLookup resp "model") (j/jnull)))))
@@ -1555,7 +1499,7 @@ fn ! callProfileOnce! cfg: VendorConfig system: String user: String model: Strin
                            (listAppend
                              (list (pair "model" (j/jstr model))
                                    (pair "intent" (j/jstr cfg.intent))
-                                   (pair "messages" (j/jarr (profileMessagesStable (if (listEmpty? cfg.tools) system (str system (nt/toolsHint))) cfg.stable user cfg.prefill))))
+                                   (pair "messages" (j/jarr (profileMessages (if (listEmpty? cfg.tools) system (str system (nt/toolsHint))) user cfg.prefill))))
                              (listAppend (toolsField cfg.tools) (list (pair "workspace" (j/jstr ws)))))
                            (listAppend (if cfg.timeoutSet (list (pair "timeout" (j/jint cfg.timeout))) (list))
                                        (list (pair "queue_timeout" (j/jint cfg.queueTimeout)))))))]
@@ -1628,7 +1572,7 @@ fn ! logUsage! cfg: VendorConfig meta: TurnMeta -> Bool
        (let [(num (fn [k] (match (optionOr (jsonLookup (j/jobj fields) k) (j/jint 0)) ((j/jint n) n) (_ 0))))
              (model (match meta.served ((some s) (optionOr (dictGet s "model") cfg.model)) ((none) cfg.model)))
              (path (sessionJournal cfg))]
-         (match (jr/journalWrite path (jr/usageRowText (num "inputTokens") (num "cachedTokens") (num "cacheWriteTokens") (num "outputTokens") model))
+         (match (jr/journalWrite path (jr/usageRowText (num "inputTokens") (num "cachedTokens") (num "outputTokens") model))
            ((ok _) true)
            ((err _) false))))))
 

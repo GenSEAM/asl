@@ -94,7 +94,7 @@ fn gitOpNames -> (List String)
   (list "gitDiff" "gitLog" "gitShow")
 
 fn aslOpNames -> (List String)
-  (list "write" "edit" "replaceDef" "read" "check" "diff" "flush" "discard" "query" "q" "know" "test" "tree" "fix" "tools" "help" "observe"
+  (list "write" "edit" "replaceDef" "read" "check" "diff" "flush" "discard" "query" "q" "test" "tree" "fix" "tools" "help" "observe"
         "outline" "intel" "search" "research" "crawl")
 
 
@@ -376,9 +376,7 @@ fn opShapes -> (List (Pair String String))
     (pair "replaceDef" "(:step :op \"replaceDef\" :file f :symbol name :content :raw) ; :content is the whole definition from its head line to its last paren, nothing else")
     (pair "read" "(:step :op \"read\" :file f [:symbol name] [:anchor s] [:start n :end m])")
     (pair "query" "(:step :op \"query\" :query s [:in code|text|all] [:limit n])")
-    (pair "know" "(:step :op \"know\" :q terms [:budget n]) ; L0/L1 asl-know cards for an intent, a package or a symbol")
     (pair "outline" "(:step :op \"outline\" :file f)")
-    (pair "intel" "(:step :op \"intel\" :sub impact [:file f] [:symbol s])")
     (pair "check" "(:step :op \"check\" :file f)")
     (pair "diff" "(:step :op \"diff\")")
     (pair "flush" "(:step :op \"flush\")")
@@ -1085,7 +1083,6 @@ fn ! execOp! opIn: (List (Pair String c/KvVal)) env: ExecEnv procs: r/Procs newI
         (eo (list (vs "id" (newId)) (vs "op" "help") (vs "status" "ok") (vs "name" (opStr op "name" "")) (vs "content" (builtinHelp (opStr op "name" "")))) procs))
       (else (eo (withRawPlace op opName (withCanonical op (execRest! op opType opName env newId snap run))) procs))))
 
-; (:m :ref LEONFIX-04 :do "a run of edits of one module that txn.asl replyUnits! folded into one op runs as one batch unit, before the per-op edit path reads :old and :new")
 fn ! execRest! op: (List (Pair String c/KvVal)) opType: String opName: String env: ExecEnv newId: (fn [] -> String) snap: (fn [String] -> Bool) run: (fn [String String] -> t/AslRun) -> (List (Pair String Val))
   (let [step (= opType "step")
         refused (if (and step (or (= opName "write") (or (= opName "edit") (= opName "replaceDef")))) (writeCheck op opName env newId) (none))]
@@ -1093,8 +1090,6 @@ fn ! execRest! op: (List (Pair String c/KvVal)) opType: String opName: String en
       ((some? refused) (optionOr refused (list)))
       ((and step (= opName "txn"))
         (mapRec (t/execTxn! (opStr op "form" "") env.owns env.root env.effects newId snap run) fromTxn))
-      ((and step (and (= opName "edit") (opTruthy op "unit")))
-        (mapRec (t/execEditUnit! (opStr op "form" "") env.owns env.root newId snap run) fromTxn))
       ((and step (or (stringEmpty? opName) (= opName "step"))) (noOpReceipt op (newId)))
       ((and step (and (= opName "flush") env.writesPersisted))
         (list (vs "id" (newId)) (vs "op" "flush") (vs "status" "ok") (pair "exit" (vInt 0)) (vs "message" "no-op: writes already persisted")))

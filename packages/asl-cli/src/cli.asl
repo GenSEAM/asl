@@ -12,7 +12,6 @@ fn formatHelp -> Str
        "   or: asl build <file>                 [Compile module to C99]\n"
        "   or: asl run <file>                   [Execute main function of module]\n"
        "   or: asl test <file>                  [Run module test assertions]\n"
-       "   or: asl know q <words...>            [asl-know L0/L1 cards for an intent, in a token budget]\n"
        "   or: asl migrate [--dry-run|--check] <file> [Syntax migration utility]\n"
        "   or: asl '(:tools)'                   [Introspect self-describing tool catalog]\n"
        "   or: asl '(:where)'                   [Situational guidance & active invariants]\n\n"
@@ -67,19 +66,6 @@ fn ! cmdSysDelegate targetBin: Str args: (List Str) -> (Result Str Str)
       (ok res.stdout)
       (err (if (stringEmpty? res.stderr) res.stdout res.stderr))))
 
-fn ! cmdKnow args: (List Str) -> (Result Str Str)
-  (let [(root (let [r (optionOr (envGet "ASL_CLI_ROOT") "")] (if (stringEmpty? r) "." r)))
-        (script (str root "/asl/packages/asl-know/src/know.asl"))
-        (rest (optionOr (listTail args) (list)))]
-    (match (listHead args)
-      ((none) (ok "Usage: asl know q <words...> [--budget N] | asl know index [GROUP] | asl know gen|check|missing|ratchet"))
-      ((some sub)
-        (cond
-          ((= sub "q") (cmdRun (listAppend (list script "q" root) rest)))
-          ((or (= sub "gen") (or (= sub "check") (or (= sub "missing") (= sub "ratchet")))) (cmdRun (list script sub root)))
-          ((= sub "index") (cmdRun (listAppend (list script "index" root) rest)))
-          (else (cmdRun (listAppend (list script sub root) rest)))))))
-
 fn ! dispatchCmd cmd: Str args: (List Str) -> (Result Str Str)
   (cond ((= cmd "rpc") (dispatchRpc args))
         ((or (stringStartsWith? cmd "(") (stringStartsWith? cmd ":batch")) (dispatchRpc (cons cmd args)))
@@ -112,7 +98,6 @@ fn ! dispatchCmd cmd: Str args: (List Str) -> (Result Str Str)
         ((= cmd "watch") (watchCli/runWatchCommand! args))
         ((= cmd "heal") (healCli/runHealCommand! args))
         ((= cmd "outline") (digestCli/runOutlineCommand! args))
-        ((= cmd "know") (cmdKnow args))
         (else (err (str "Unknown command '" cmd "'. Run 'asl help' for usage."))))
 
 fn ! cmdCheck args: (List Str) -> (Result Str Str)

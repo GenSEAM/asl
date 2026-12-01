@@ -858,7 +858,6 @@ fn jsonTruthy? v: j/Json -> Bool
     ((j/jint i) (not (= i 0)))
     ((j/jfloat f) (not (= f 0.0)))
     ((j/jnum f) (not (= f 0.0)))
-    ((j/jbig _) true)
     ((j/jstr s) (not (stringEmpty? s)))
     ((j/jarr xs) (not (listEmpty? xs)))
     ((j/jobj kvs) (not (listEmpty? kvs))))

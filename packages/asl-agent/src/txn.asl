@@ -1,11 +1,10 @@
 (module aslAgent/txn
   :x [RVal AslRun TxnStep TxnPrep AbortAid WidenItem Effect FileText
-      execTxn! execEditUnit! txnPrepare txnFinish! serReceipt serValue balanceAid balanceFix balanceRepair txnRefusal abortAid! abortAidOn applySteps stepsOf
+      execTxn! txnPrepare txnFinish! serReceipt serValue balanceAid balanceFix balanceRepair txnRefusal abortAid! abortAidOn applySteps stepsOf
       intelSubop widenWanted widenPick widenForm widenToSymbol! insideRoot normPath parseEffects loadEffects! checkEffect readText! splitLines outlineItems stripRightAt
-      langForPath tryRepairText! orderSubs moduleHints moduleOf importsOf expectedModule txnSubs retryTemplate largeFileHint replyUnits!]
+      langForPath tryRepairText! orderSubs moduleHints moduleOf importsOf expectedModule txnSubs retryTemplate largeFileHint]
   :i [(aslAgent/core :a c)
       (aslAgent/diff :a diff)
-      (aslAgent/pathResolve :a pres)
       (asl-forms/repair :a rep)
       (asl-forms/heal :a heal)])
 
@@ -885,62 +884,6 @@ fn txnSubs form: String -> (List String)
         inner (if (>= n 2) (c/sliceOf form 1 (- n 1)) "")]
     (filter (fn [f] (stringStartsWith? (pyStrip f) "(:")) (c/parseForms inner)))
 
-; (:m :ref LEONFIX-04 :do "the audit's defUseExportSplit (82 of 164 sampled write rejections): a reply sends a definition, its call and its export as three edits of one module, each edit alone is checked, so the export or the call while the definition is not on disk yet is ERR_UNDEFINED_EXPORT, ERR_NOT_EXPORTED or ERR_UNKNOWN_SYMBOL and the write is refused; consecutive edit steps of one reply that name the same resolved file now run as one batch unit, whose type check the kernel defers to the end of the run and applies once to the combined text, so a name the reply defines in that module is never red; a write, a raw edit, a remote step or a read between two edits keeps the old order")
-fn linkText op: (List (Pair String c/KvVal)) key: String -> String
-  (match (c/dictGet op key)
-    ((some v) (match v ((c/kvStr t) t) (_ "")))
-    ((none) ""))
-
-fn linkPath op: (List (Pair String c/KvVal)) -> String
-  (let [f (linkText op "file")]
-    (if (= f "") (linkText op "path") f))
-
-; (:m :ref LEONFIX-04 :do "a text field is bound when its key is present and it is not the :raw placeholder, so a raw edit keeps its per-step check and the raw binder's errors")
-fn linkBound? op: (List (Pair String c/KvVal)) key: String -> Bool
-  (let [t (linkText op key)]
-    (and (c/dictHas op key) (and (!= t ":raw") (!= t "raw"))))
-
-fn linkEdit? op: (List (Pair String c/KvVal)) -> Bool
-  (and (= (linkText op "type") "step")
-    (and (= (linkText op "op") "edit")
-      (and (not (c/dictHas op "remote"))
-        (and (linkBound? op "old") (linkBound? op "new")))))
-
-fn ! linkFile! root: String op: (List (Pair String c/KvVal)) -> String
-  (linkPath (pairFirst (pres/resolveOp! op "edit" root)))
-
-; (:m :ref LEONFIX-04 :do "the edit as the batch unit sends it, with the resolved path so a module-name path resolves once here and once in liveExecOps! to the same file")
-fn linkSub file: String op: (List (Pair String c/KvVal)) -> String
-  (str "(:edit :file \"" (c/escapeAsn file) "\" :old \"" (c/escapeAsn (linkText op "old"))
-    "\" :new \"" (c/escapeAsn (linkText op "new")) "\")")
-
-; (:m :ref LEONFIX-04 :do "the unit op: one edit op whose :form carries the run's edit forms and a closing flush, so one process stages them, checks the combined module once and writes it; :unit says how many edits the one receipt stands for")
-fn linkUnitOp file: String items: (List (List (Pair String c/KvVal))) -> (List (Pair String c/KvVal))
-  (list (pair "type" (c/kvStr "step"))
-    (pair "op" (c/kvStr "edit"))
-    (pair "file" (c/kvStr file))
-    (pair "unit" (c/kvStr (stringFromInt64 (listLength items))))
-    (pair "form" (c/kvStr (c/joinSep (map (fn [op] (linkSub file op)) items) "\n"))))
-
-; (:m :ref LEONFIX-04 :do "the reversed chunk a run emits: one unit for two or more edits of one file, the edits themselves otherwise; reversed because outRev is folded backwards")
-fn linkEmit file: String runRev: (List (List (Pair String c/KvVal))) -> (List (List (Pair String c/KvVal)))
-  (if (and (!= file "") (> (listLength runRev) 1)) (list (linkUnitOp file (listReverse runRev))) runRev)
-
-fn ! replyUnitsGo! root: String ops: (List (List (Pair String c/KvVal))) file: String runRev: (List (List (Pair String c/KvVal))) outRev: (List (List (Pair String c/KvVal))) -> (List (List (Pair String c/KvVal)))
-  (match (listHead ops)
-    ((none) (listReverse (listAppend (linkEmit file runRev) outRev)))
-    ((some op)
-      (if (linkEdit? op)
-        (let [f (linkFile! root op)]
-          (if (= f file)
-            (replyUnitsGo! root (optionOr (listTail ops) (list)) file (cons op runRev) outRev)
-            (replyUnitsGo! root (optionOr (listTail ops) (list)) f (list op) (listAppend (linkEmit file runRev) outRev))))
-        (replyUnitsGo! root (optionOr (listTail ops) (list)) "" (list) (listAppend (list op) (listAppend (linkEmit file runRev) outRev))))))
-
-; (:m :ref LEONFIX-04 :do "the entry: one reply's ops in, the same ops with each run of two or more edits of one module replaced by one unit op; nothing else moves")
-fn ! replyUnits! root: String ops: (List (List (Pair String c/KvVal))) -> (List (List (Pair String c/KvVal)))
-  (replyUnitsGo! root ops "" (list) (list))
-
 enum SubAcc
   (subGo forms: (List String) targets: (List String))
   (subStop receipt: (List (Pair String RVal)))
@@ -1174,31 +1117,3 @@ fn ! execTxn! form: String owns: (List String) root: String effects: (List (Pair
           (if (!= failed "")
             (simpleReject rid (rStr "txn") "ERR_SNAPSHOT" (str "'" failed "' could not be snapshotted before the write; nothing was sent"))
             (withHint (txnFinish! prep (run sent root) root rid) (moduleHints (txnSubs form))))))))
-
-; (:m :ref LEONFIX-04 :do "the run of edits of one module lands as one batch unit: the forms go to one asl call with a closing flush, the kernel stages them, checks the combined text once when the run ends and writes it, and a refused run stages back nothing, so one receipt stands for the whole run and no single edit of it reports a code the combined module does not have")
-fn ! execEditUnit! form: String owns: (List String) root: String newId: (fn [] -> String) snap: (fn [String] -> Bool) run: (fn [String String] -> AslRun) -> (List (Pair String RVal))
-  (let [rid (newId)
-        edits (filter (fn [f] (stringStartsWith? (pyStrip f) "(:edit")) (c/parseForms form))
-        targets (dedup (map (fn [f] (kvGet (c/parseKv f) "file")) edits))
-        tf (if (listEmpty? targets) "" (c/firstOf targets))
-        sent (c/joinSep (listAppend edits (list (str "(:flush :file \"" (c/escapeAsn tf) "\")"))) "\n")
-        failed (snapAll snap targets)]
-    (if (!= failed "")
-      (simpleReject rid (rStr "edit") "ERR_SNAPSHOT" (str "'" failed "' could not be snapshotted before the write; nothing was sent"))
-      (match (run sent root)
-        ((aslRun code out errText)
-          (let [okRun (= code 0)
-                err (runErr out)
-                msg0 (optionOr (messageIn out) (stringTrim (cpSuffix (pyStrip errText) 300)))]
-            (list (pair "id" (rStr rid)) (pair "op" (rStr "edit"))
-              (pair "file" (rStr tf))
-              (pair "unit" (rInt (listLength edits)))
-              (pair "status" (rStr (if okRun "ok" "rejected")))
-              (pair "error" (if okRun (rNone) (rStr err)))
-              (pair "message" (if okRun (rNone) (rStr (if (stringEmpty? msg0)
-                                                         "the edits of this reply were checked together and refused; nothing was written"
-                                                         msg0))))
-              (pair "cmd" (rStr (str "asl edit " tf)))
-              (pair "exit" (rInt code))
-              (pair "stdout" (rStr out))
-              (pair "persisted" (rBool okRun))))))))

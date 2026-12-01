@@ -26,7 +26,6 @@
    "aslAgent/gitOps"
    "aslAgent/grounding"
    "aslAgent/journal"
-   "aslAgent/knowWiring"
    "aslAgent/leonPool"
    "aslAgent/leonServe"
    "aslAgent/loop"
@@ -55,4 +54,4 @@
    "aslAgent/txn"
    "aslAgent/unbiasedContext"
  ]
- :dependencies ["asl-text" "asl-json" "asl-proc" "asl-forms" "asl-gateway" "asl-harness" "asl-engine" "asl-checker" "asl-gates" "asl-know"])
+ :dependencies ["asl-text" "asl-json" "asl-proc" "asl-forms" "asl-gateway" "asl-harness" "asl-engine" "asl-checker" "asl-gates"])

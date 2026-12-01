@@ -1,5 +1,5 @@
 (module ws/asl/tools/observe/observe
-  :x [runObserve main suiteTokens importPairs exportsIn suiteReach overlapOf suiteReceipt]
+  :x [runObserve main]
   :i [(ws/asl/tools/observe/common :a c)
       (ws/asl/tools/observe/args :a a)
       (ws/asl/tools/observe/memory :a mem)
@@ -52,7 +52,6 @@ fn ! dispatch! ctx: c/Ctx args: a/Args dim: String limit: Int64 root: String sco
           (match (if (stringEmpty? pathArg) (ok "") (c/relPath! root pathArg ":path"))
             ((err line) (c/rejected line))
             ((ok path) (warned (sts/observeStatus! root symbol path limit ctx))))))
-      ((and (= dim "coverage") (not (stringEmpty? pathArg))) (suiteBranch! root pathArg (c/pyStrip args.spec)))
       ((= dim "coverage")
         (if (stringEmpty? (c/pyStrip args.spec))
           (c/rejected (c/rejectLine "ERR_BAD_ARG" "coverage needs :spec <file>" ""))
@@ -71,96 +70,7 @@ fn ! dispatch! ctx: c/Ctx args: a/Args dim: String limit: Int64 root: String sco
       ((= dim "tokenCost") (finish (tc/observeTokenCost! root scope limit ctx)))
       (else (c/rejected (c/rejectLine "ERR_UNKNOWN_DIM" (str "unknown dimension " dim) "")))))
 
-fn suiteTokens text: String -> (List String)
-  (let [(t1 (stringReplace (stringReplace (stringReplace (stringReplace text "(" " ") ")" " ") "[" " ") "]" " "))
-        (t2 (stringReplace (stringReplace (stringReplace (stringReplace t1 "\n" " ") "\t" " ") "\"" " ") "\r" " "))]
-    (filter (fn [(s String)] -> Bool (not (stringEmpty? s))) (stringSplit t2 " ")))
-
-fn importPairs toks: (List String) -> (List (Pair String String))
-  (listFlatMap
-    (fn [(p (Pair Int64 String))] -> (List (Pair String String))
-      (if (and (= (pairSecond p) ":a") (> (pairFirst p) 0))
-        (match (listGet toks (- (pairFirst p) 1))
-          ((none) (list))
-          ((some m) (match (listGet toks (+ (pairFirst p) 1)) ((some al) (list (pair al m))) ((none) (list)))))
-        (list)))
-    (enumerate toks))
-
-fn takeNames xs: (List String) acc: (List String) -> (List String)
-  (match (listHead xs)
-    ((none) (listReverse acc))
-    ((some t) (if (stringStartsWith? t ":") (listReverse acc) (takeNames (optionOr (listTail xs) (list)) (cons t acc)))))
-
-fn exportsIn text: String -> (List String)
-  (let [(toks (suiteTokens text))]
-    (match (listIndexOf toks ":x")
-      ((none) (list))
-      ((some k) (takeNames (listDrop toks (+ k 1)) (list)))))
-
-fn symbolOf imports: (List (Pair String String)) exports: (Map String (List String)) t: String -> (List String)
-  (match (stringIndexOf t "/")
-    ((none) (list))
-    ((some i)
-      (let [(alias (optionOr (stringSlice t 0 i) "")) (name (optionOr (stringSlice t (+ i 1) (stringLength t)) ""))]
-        (match (c/mapGetOr imports alias)
-          ((none) (list))
-          ((some m)
-            (if (or (stringEmpty? name) (match (mapGet exports m) ((some xs) (not (listContains? xs name))) ((none) false)))
-              (list)
-              (list (str m "#" name))))))))
-
-fn uniqSorted xs: (List String) -> (List String)
-  (listSort (fold (fn [(acc (List String)) (x String)] -> (List String) (if (listContains? acc x) acc (cons x acc))) (list) xs))
-
-fn suiteReach text: String exports: (Map String (List String)) -> (List String)
-  (let [(toks (suiteTokens text)) (imps (importPairs toks))]
-    (uniqSorted (listFlatMap (fn [(t String)] -> (List String) (symbolOf imps exports t)) toks)))
-
-fn overlapOf a: (List String) b: (List String) -> (List String)
-  (filter (fn [(s String)] -> Bool (listContains? b s)) a)
-
-fn quotedList xs: (List String) -> String
-  (str "(" (stringJoin (map (fn [(s String)] -> String (c/quoted s)) xs) " ") ")")
-
-fn suiteReceipt path: String other: String a: (List String) b: (List String) -> String
-  (if (stringEmpty? other)
-    (str "(:observe :dim coverage :path " (c/quoted path) " :symbols " (quotedList a) ")")
-    (str "(:observe :dim coverage :path " (c/quoted path) " :symbols " (quotedList a)
-         " :with " (c/quoted other) " :overlap " (quotedList (overlapOf a b))
-         " :uncovered " (quotedList (filter (fn [(s String)] -> Bool (not (listContains? b s))) a)) ")"))
-
-fn ! exportsMap! root: String mods: (List String) acc: (Map String (List String)) -> (Map String (List String))
-  (match (listHead mods)
-    ((none) acc)
-    ((some m)
-      (let [(rest (optionOr (listTail mods) (list)))
-            (f (c/joinPath root (str (optionOr (stringSlice m 3 (stringLength m)) "") ".asl")))]
-        (if (and (stringStartsWith? m "ws/") (fileExists? f))
-          (exportsMap! root rest (mapSet acc m (exportsIn (resultOr (fileReadString f) ""))))
-          (exportsMap! root rest acc)))))
-
-fn ! suiteReachAt! root: String path: String -> (List String)
-  (let [(text (resultOr (fileReadString (c/joinPath root path)) ""))
-        (imps (importPairs (suiteTokens text)))]
-    (suiteReach text (exportsMap! root (map (fn [(p (Pair String String))] -> String (pairSecond p)) imps) (mapEmpty))))
-
-fn ! suiteBranch! root: String pathArg: String specArg: String -> c/Outcome
-  (match (c/relPath! root pathArg ":path")
-    ((err line) (c/rejected line))
-    ((ok path)
-      (if (not (c/isFile? (c/joinPath root path)))
-        (c/rejected (c/rejectLine "ERR_BAD_ARG" (str ":path is not a file: " pathArg) ""))
-        (if (stringEmpty? specArg)
-          (finish (ok (suiteReceipt path "" (suiteReachAt! root path) (list))))
-          (match (c/relPath! root specArg ":spec")
-            ((err line) (c/rejected line))
-            ((ok spec)
-              (if (not (c/isFile? (c/joinPath root spec)))
-                (c/rejected (c/rejectLine "ERR_BAD_ARG" (str ":spec is not a file: " specArg) ""))
-                (finish (ok (suiteReceipt path spec (suiteReachAt! root path) (suiteReachAt! root spec)))))))))))
-
 fn classEnd bs: Bytes i: Int64 n: Int64 first: Bool -> Int64
-
   (cond
     ((>= i n) n)
     ((and first (= (bytesGet bs i) 94)) (classEnd bs (+ i 1) n true))
@@ -219,7 +129,6 @@ fn envPair row: String -> (Pair String String)
     ((none) (pair row "")))
 
 fn ! main args: (List String) -> (Result Int64 String)
-
   (match (realPath ".")
     ((err e) (err e))
     ((ok cwd)

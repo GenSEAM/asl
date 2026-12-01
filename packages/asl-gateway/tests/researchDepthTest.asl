@@ -114,20 +114,9 @@ fn cannedOpen prompt: String -> String
     ((pt/hasSubstr prompt "\"https://parts.test/c1\"") " :openQuestions (\"alpha rotor bearing grease\")")
     (else ""))
 
-; (:m :do "a strict auditor supports every fact but one, so a run exercises a rejection attributed to the call that produced it")
-fn strictChecks prompt: String -> String
-  (pt/joinSep (map (fn [(k Int64)] -> String
-                     (let [(fid (str "fact-" (stringFromInt64 k)))]
-                       (if (= k 2)
-                         (str "(:check :id \"" fid "\" :verdict :unsupported :why \"the text does not state it\")")
-                         (str "(:check :id \"" fid "\" :verdict :supported :why \"stated\")"))))
-                   (filter (fn [(k Int64)] -> Bool (pt/hasSubstr prompt (str "(:fact :id \"fact-" (stringFromInt64 k) "\""))) (range 1 40)))
-               "\n")
-
 ; (:m :do "the canned model: a writer reply holds the canned fact of every fixture page its prompt carries, an audit reply supports every fact it is shown, a planning reply splits into two sub-questions")
 fn cannedModel cli: String model: j/Json effort: j/Json prompt: String -> (Result j/Json pt/PyErr)
   (let [(reply (cond
-                 ((and (pt/pyEq model (j/jstr "m-strict")) (stringStartsWith? prompt "AUDIT.")) (strictChecks prompt))
                  ((stringStartsWith? prompt "AUDIT.")
                    (pt/joinSep (map (fn [(k Int64)] -> String (str "(:check :id \"fact-" (stringFromInt64 k) "\" :verdict :supported :why \"stated\")"))
                                     (filter (fn [(k Int64)] -> Bool (pt/hasSubstr prompt (str "(:fact :id \"fact-" (stringFromInt64 k) "\""))) (range 1 40)))
@@ -212,9 +201,6 @@ fn asked? o: Out query: String -> Bool
 fn fetched? o: Out url: String -> Bool
   (pt/hasSubstr o.wire (str "url = \"" url "\""))
 
-fn listJ v: j/Json -> (List j/Json)
-  (match v ((j/jarr xs) xs) (_ (list)))
-
 fn strs v: j/Json -> (List String)
   (match v ((j/jarr xs) (map (fn [(x j/Json)] -> String (pt/pyStr x)) xs)) (_ (list)))
 
@@ -231,24 +217,11 @@ fn row o: Out sid: String -> String
   (let [(r (rowOf o sid)) (g (fn [(k String)] -> String (pt/pyStr (optionOr (pt/jget r k) (j/jstr "")))))]
     (str (g "state") "/" (g "stop") "/" (g "facts") "/" (g "sourcesTaken")))
 
-fn searchesOf o: Out sid: String -> Int64
-  (match (optionOr (pt/jget (rowOf o sid) "searches") (j/jnull)) ((j/jint v) v) (_ 0))
-
-fn wallStr o: Out k: String -> String
-  (let [(p (optionOr (pt/jget o.rep "plan") (j/jnull)))
-        (w (optionOr (pt/jget p "wall") (j/jnull)))]
-    (pt/pyStr (optionOr (pt/jget w k) (j/jstr ""))))
-
 fn parentOf o: Out sid: String -> String
   (pt/pyStr (optionOr (pt/jget (rowOf o sid) "parent") (j/jstr "")))
 
 fn planStr o: Out k: String -> String
   (pt/pyStr (optionOr (pt/jget (optionOr (pt/jget o.rep "plan") (j/jnull)) k) (j/jstr "")))
-
-fn gSpent o: Out k: String -> String
-  (let [(p (optionOr (pt/jget o.rep "plan") (j/jnull)))
-        (s (optionOr (pt/jget p "spent") (j/jnull)))]
-    (pt/pyStr (optionOr (pt/jget s k) (j/jstr ""))))
 
 fn uncovered o: Out -> (List String)
   (strs (optionOr (pt/jget o.rep "uncovered") (j/jnull)))
@@ -258,21 +231,6 @@ fn subOfFact o: Out url: String -> String
     ((j/jarr xs) (pt/joinSep (map (fn [(f j/Json)] -> String (pt/pyStr (optionOr (pt/jget f "sub") (j/jstr ""))))
                                   (filter (fn [(f j/Json)] -> Bool (pt/pyEq (optionOr (pt/jget f "sourceUrl") (j/jnull)) (j/jstr url))) xs)) ","))
     (_ ""))
-
-fn factsOf o: Out -> (List j/Json)
-  (listJ (optionOr (pt/jget o.rep "facts") (j/jnull)))
-
-fn rejectedOf o: Out -> (List String)
-  (strs (optionOr (pt/jget o.rep "rejected") (j/jnull)))
-
-fn auditCallsOf o: Out -> (List j/Json)
-  (listJ (optionOr (pt/jget o.rep "auditCalls") (j/jnull)))
-
-fn auditSum rows: (List j/Json) -> Int64
-  (fold (fn [(acc Int64) (r j/Json)] -> Int64 (+ acc (match (optionOr (pt/jget r "accepted") (j/jnull)) ((j/jint v) v) (_ 0)))) 0 rows)
-
-fn auditRejectedIds rows: (List j/Json) -> (List String)
-  (fold (fn [(acc (List String)) (r j/Json)] -> (List String) (listAppend acc (strs (optionOr (pt/jget r "rejected") (j/jnull))))) (list) rows)
 
 fn modeErr text: String id: String -> String
   (match (rs/researchModeOf text id) ((ok _) "") ((err e) e.msg))
@@ -292,7 +250,6 @@ fn ! runTests -> Bool
         (unsplit (map (fn [(s String)] -> Int64 (listLength (pairSecond (rs/researchParts s)))) (list "Pick option 1) or 2) for the build" "phase 1) design; phase 2) build" "Upgrade from 1. 2 to 2. 0 breaks things" "(1) a; (3) c; (2) b")))
         (deep (runDeep! (str base "/deep") c (topic) both 0))
         (sameAuditor (runDeep! (str base "/same") c (topic) (list (entry "W" "m-w")) 0))
-        (strict (runDeep! (str base "/strict") c (topic) (list (entry "A" "m-strict")) 0))
         (oneSource (runDeep! (str base "/ceiling") (capsOf 3 1 20 20 20 "model" 8 1) (topic) both 0))
         (fewSearches (runDeep! (str base "/searches") (capsOf 3 6 2 20 20 "model" 8 1) (topic) both 0))
         (fewFetches (runDeep! (str base "/fetches") (capsOf 3 6 20 3 20 "model" 8 1) (topic) both 0))
@@ -303,12 +260,6 @@ fn ! runTests -> Bool
         (fewNodes (runDeep! (str base "/nodes") (capsOf 3 6 20 20 20 "model" 4 1) (topic) both 0))
         (deeper (runDeep! (str base "/deeper") (capsOf 3 6 20 20 20 "model" 8 2) (topic) both 0))
         (whole (runDeep! (str base "/whole") (capsOf 3 6 20 20 20 "enumerated" 8 1) "Small pump faults" both 0))
-        (auto (runMode! (str base "/auto") (pt/replaceAll full ":maxNodes 8" ":maxNodes 8 :autoExpand true") "deep" (topic) (list (entry "W" "m-w")) both 0))
-        (provided (runMode! (str base "/provided") (pt/replaceAll full ":decompose model" ":decompose model :questionList (\"Widget engines alpha rotor torque\" \"Widget engines beta valve leakage\")") "deep" (topic) (list (entry "W" "m-w")) both 0))
-        (expandStops (runMode! (str base "/expandStops") (pt/replaceAll (modeText (capsOf 3 6 2 20 20 "model" 8 1)) ":maxNodes 8" ":maxNodes 8 :autoExpand true") "deep" (topic) (list (entry "W" "m-w")) both 0))
-        (callerQs (rs/researchQuestionsOf "(\"alpha rotor torque\" \"beta valve leakage\")"))
-        (badQs (rs/researchQuestionsOf "(\"alpha rotor torque\""))
-        (emptyQs (rs/researchQuestionsOf ""))
         (mirror (runDeep! (str base "/mirror") (capsOf 3 6 20 20 20 "enumerated" 8 1) "Zeta mirror drift" both 0))
         (oneFetch (runDeep! (str base "/oneFetch") (capsOf 3 6 20 1 20 "model" 8 1) (topic) both 0))
         (margin3 (runMode! (str base "/margin3") (pt/replaceAll full ":resolveMargin 2 :counterQuery" ":resolveMargin 3 :counterQuery") "deep" (topic) (list (entry "W" "m-w")) both 0))
@@ -358,17 +309,6 @@ fn ! runTests -> Bool
               "the ASN report carries each unit's state, stop reason and sources taken, the uncovered list and a summary naming the open part")
       (assert (and (pt/pyEq (optionOr (pt/jget (optionOr (pt/jget deep.rep "auditor") (j/jnull)) "alias") (j/jnull)) (j/jstr "A")) (pt/hasSubstr deep.asn ":auditorIndependent true")) "the auditor is the chain entry that is not the writer's model")
       (assert (and (pt/pyEq (optionOr (pt/jget (optionOr (pt/jget sameAuditor.rep "auditor") (j/jnull)) "alias") (j/jnull)) (j/jstr "W")) (pt/hasSubstr sameAuditor.asn ":auditorIndependent false :auditNote \"the auditor is the writer's model")) "an audit chain with only the writer's model is said so in the report")
-      (assert (and (not (pt/hasSubstr deep.asn ":searched"))
-                   (pt/hasSubstr deep.asn (str "  :searches " (gSpent deep "searches") " :fetches " (gSpent deep "fetches"))))
-              "the header no longer carries :searched and its totals equal :plan :spent")
-      (assert (and (= (listLength (auditCallsOf deep)) 1) (pt/hasSubstr deep.asn ":auditCalls ((:batch 1 :alias \"A\"")
-                   (= (auditSum (auditCallsOf deep)) (listLength (factsOf deep)))
-                   (pt/hasSubstr deep.asn "(:batch 1 :alias \"A\" :model \"codex/m-a\" :outcome :ok"))
-              "the audit trail records the successful call with alias, model and accepted count, and its accepted count is the kept facts")
-      (assert (and (listAny? (fn [(s String)] -> Bool (pt/hasSubstr s "auditor unsupported")) (rejectedOf strict))
-                   (listAny? (fn [(s String)] -> Bool (listAny? (fn [(id String)] -> Bool (pt/hasSubstr s id)) (auditRejectedIds (auditCallsOf strict)))) (rejectedOf strict))
-                   (= (listLength (rejectedOf strict)) (match (optionOr (pt/jget strict.rep "rejectedCount") (j/jnull)) ((j/jint v) v) (_ -1))))
-              "a rejected fact is attributed to the audit batch that rejected it and the stated count equals :rejected")
       (assert (and (= (row oneSource "s1") "thin/ceiling/1/1") (not (fetched? oneSource "https://lab.test/a2")) (not (asked? oneSource "alpha rotor torque")) (= (row oneSource "s3") "noEvidence/ceiling/0/1")) "the source ceiling stops a unit that is not yet sufficient, without a further query")
       (assert (and (= (planStr fewSearches "stoppedBy") "searches") (= (row fewSearches "s1") "covered/sufficient/2/2") (= (row fewSearches "s2") "contested/budget/3/3") (= (row fewSearches "s3") "budget/budget/0/0")
                    (not (asked? fewSearches (counterOf "beta valve leakage"))) (not (asked? fewSearches "Widget engines gamma seal wear")) (= (listLength (uncovered fewSearches)) 2))
@@ -385,12 +325,6 @@ fn ! runTests -> Bool
       (assert (and (= (planStr split "decomposition") "model") (asked? split "delta pump noise") (asked? split "epsilon belt slip") (= (uncovered split) (list "delta pump noise" "epsilon belt slip")) (= (row split "s1") "noEvidence/queriesExhausted/0/0"))
               "a topic without parts is split by one model stage into sub-questions that are each searched until their queries run out")
       (assert (and (= (planStr whole "decomposition") "none") (asked? whole "Small pump faults") (not (asked? whole "delta pump noise"))) "with :decompose enumerated a topic without parts stays one unit")
-      (assert (and (= (planStr provided "decomposition") "provided") (asked? provided "Widget engines alpha rotor torque") (asked? provided "Widget engines beta valve leakage") (= (row provided "s1") "covered/sufficient/2/2"))
-              "a provided :subquestions list skips planner decomposition and each supplied question is researched with its own coverage")
-      (assert (and (match callerQs ((ok qs) (= qs (list "alpha rotor torque" "beta valve leakage"))) ((err _) false))
-                   (match emptyQs ((ok qs) (listEmpty? qs)) ((err _) false))
-                   (match badQs ((err e) (pt/hasSubstr e "malformed :subquestions")) ((ok _) false)))
-              "malformed non-empty :subquestions is named, not silently dropped to planner decomposition; absent text stays empty")
       (assert (and (= (row deep "s1.1") "thin/queriesExhausted/2/1") (asked? deep "alpha rotor bearing preload") (= (row deep "s1.2") "noEvidence/queriesExhausted/0/0") (asked? deep "alpha rotor shaft alloy") (= (parentOf deep "s1.1") "s1") (= (parentOf deep "s1.2") "s1"))
               "open questions of a finished unit become its children, each a unit of its own, their text rebuilt from word tokens; two facts from one source stay below a floor of two sources")
       (assert (and (not (asked? deep "weather in paris tomorrow")) (not (asked? deep "alpha rotor casing paint")) (= (row deep "s1.3") "///")
@@ -398,15 +332,13 @@ fn ! runTests -> Bool
               "a duplicate of a node, an off-topic question and one beyond the children ceiling are not spawned and are counted by reason")
       (assert (and (not (asked? deep "alpha rotor bearing grease")) (asked? deeper "alpha rotor bearing grease") (= (parentOf deeper "s1.1.1") "s1.1")) "the depth ceiling bounds the tree: a grandchild only when the row allows depth 2")
       (assert (and (= (subOfFact deep "https://parts.test/c1") "s1.1,s1.1") (pt/hasSubstr deep.asn "(:sub :id \"s1.1\" :state :thin :stop :queriesExhausted :facts 2 :factSources 1 :sourcesTaken 1 :searches 3 :parent \"s1\"")) "a child fact keeps its node id and the report carries the parent of every node")
-      (assert (and (= (planStr fewNodes "stoppedBy") "none") (= (planStr fewNodes "nodeCapReached") "1") (= (row fewNodes "s1.1") "thin/queriesExhausted/2/1") (= (row fewNodes "s1.2") "///") (not (asked? fewNodes "alpha rotor shaft alloy")))
-              "the node ceiling is a non-fatal counter: children beyond it are not spawned and :stoppedBy stays clear")
+      (assert (and (= (planStr fewNodes "stoppedBy") "nodes") (= (row fewNodes "s1.1") "thin/queriesExhausted/2/1") (= (row fewNodes "s1.2") "///") (not (asked? fewNodes "alpha rotor shaft alloy"))) "the node ceiling stops the tree and is named")
       (assert (and (= (row fewSearches "s1.1") "budget/budget/0/0") (not (asked? fewSearches "alpha rotor bearing preload"))) "children share the run budgets: with searches spent a spawned child is not researched")
       (assert (and (= (row flash "s1.1") "///") (not (asked? flash "alpha rotor bearing preload")) (not (listAny? (fn [(p String)] -> Bool (pt/hasSubstr p "Open questions:")) flash.prompts))
                    (listAny? (fn [(p String)] -> Bool (pt/hasSubstr p "Open questions:")) deep.prompts))
               "depth 0 grows nothing and sends the pinned prompt; a growing mode asks the extractor for open questions")
       (assert (and (= (subOfFact deep "https://docs.test/a1") "s1") (not (pt/hasSubstr (subOfFact deep "https://docs.test/a1") "s2"))) "a source one unit already took is not taken again by another unit of the plan")
-      (assert (and (= (planStr twoStops "stoppedBy") "searches") (= (planStr twoStops "nodeCapReached") "1") (= (row twoStops "s1.1") "///") (= (row twoStops "s2") "contested/budget/3/3") (= (row twoStops "s3") "budget/budget/0/0"))
-              "the node ceiling does not mask the real stop: the search budget remains the named :stoppedBy")
+      (assert (and (= (planStr twoStops "stoppedBy") "nodes") (= (row twoStops "s1.1") "///") (= (row twoStops "s2") "contested/budget/3/3") (= (row twoStops "s3") "budget/budget/0/0")) "the first stop of a run is the one named: the node ceiling met after the first unit stays named when the search budget runs out later")
       (assert (and (stringEmpty? broken.failed) (= (row broken "s1") "covered/sufficient/2/2") (= (row broken "s2") "covered/sufficient/4/4") (= (row broken "s3") "failed/error/0/0")
                    (pt/hasSubstr broken.asn "(:sub :id \"s3\" :state :failed :stop :error") (pt/hasSubstr broken.asn ":error \"KeyError") (= (uncovered broken) (list "Widget engines: gamma seal wear")))
               "a hard error inside one unit fails that unit, named in its row, and keeps the units before it")
@@ -428,22 +360,10 @@ fn ! runTests -> Bool
                    (pt/pyEq (optionOr (pt/jget wallMid.rep "status") (j/jnull)) (j/jstr "unverified")) (pt/hasSubstr (pt/pyStr (optionOr (pt/jget wallMid.rep "reason") (j/jnull))) "before the audit stage")
                    (not (listAny? (fn [(p String)] -> Bool (stringStartsWith? p "AUDIT.")) wallMid.prompts)))
               "a run that passes its wall half way returns the partial report: the finished unit and its facts stay, later units are not researched, the audit is not started and the report says so")
-      (assert (and (pt/hasSubstr (pt/pyStr (optionOr (pt/jget wallMid.rep "reason") (j/jnull))) "fetches unspent")
-                   (pt/hasSubstr wallMid.asn ":wall (:fetchSeconds "))
-              "a wall stop names the unspent fetch fraction and the report carries fetch and model seconds")
       (assert (and (listEmpty? chainWall.prompts) (pt/hasSubstr (pt/jsonDumps (optionOr (pt/jget chainWall.rep "tried") (j/jnull)) -1) "no wall left") (= (planStr chainWall "stoppedBy") "wall") (= (row chainWall "s1") "noEvidence/budget/0/2"))
               "when the first entry of a chain uses up the wall, the next entry is not started and is listed as not tried for lack of wall")
       (assert (and (= (planStr fetchWall "stoppedBy") "wall") (= (row fetchWall "s1") "noEvidence/budget/0/2") (listEmpty? fetchWall.prompts) (not (pt/hasSubstr fetchWall.asn ":error")))
               "when the fetches of a batch use up the wall, the batch is not sent to a model and the unit stops on the wall budget, not on an extractor error")
-      (assert (listAll? (fn [(sid String)] -> Bool (>= (searchesOf deep sid) 1)) (list "s1" "s2" "s3"))
-              "every root sub-question gets a search before any child node runs")
-      (assert (and (= (planStr auto "expanded") "True") (= (planStr auto "autoExpand") "True")
-                   (> (searchesOf auto "s3") (searchesOf deep "s3"))
-                   (> (match (optionOr (pt/jget (rowOf auto "s3") "facts") (j/jnull)) ((j/jint v) v) (_ 0)) 0)
-                   (not (= (row auto "s3") "noEvidence/saturated/0/2")))
-              "with :autoExpand a root below the floor is researched again under exhaustive-class ceilings and stops being empty")
-      (assert (and (= (planStr expandStops "expandStoppedBy") "searches") (= (planStr expandStops "stoppedBy") "none") (pt/hasSubstr expandStops.asn ":expandStoppedBy :searches"))
-              "the stop the first pass named survives the escalated pass: the report carries it in :expandStoppedBy while :stoppedBy describes the second pass")
       (assert (= (row dead "s1") "noEvidence/queriesExhausted/0/3") "batches of pages that could not be fetched do not saturate a unit: it goes on until its queries run out")
       (assert (and (= (row garbled "s3") "thin/queriesExhausted/1/3") (pt/hasSubstr garbled.asn ":searches 4 :error \"research chain exhausted\"")) "a batch whose extractor chain gave no usable reply does not count toward saturation: the unit goes on to the source that holds its fact")
       (assert (ok? cleaned) "stub directories removed")

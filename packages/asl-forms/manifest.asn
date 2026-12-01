@@ -32,4 +32,4 @@
    "asl-forms/memOp"
    "asl-forms/mutantOp"
  ]
- :dependencies ["aslGateway" "asl-runtime" "asl-parser" "asl-checker" "asl-json" "asl-intel" "asl-proc" "asl-syntax" "asl-coord" "asl-gates" "asl-html" "asl-target-js" "asl-target-py" "asl-target-go" "asl-ir" "asl-know"])
+ :dependencies ["aslGateway" "asl-runtime" "asl-parser" "asl-checker" "asl-json" "asl-intel" "asl-proc" "asl-syntax" "asl-coord" "asl-gates" "asl-html" "asl-target-js" "asl-target-py" "asl-target-go" "asl-ir"])

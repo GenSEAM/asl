@@ -3,7 +3,7 @@
       Review reviewError reviewVerdict AdviceForm adviceOf AdvisorResult advisorSkipped advisorError advisorAdvice Cover coverOf
       vendorBounds fitVendorCall contextTokensFor contextTokensForIn contextTokensAt! contextTokensFor! gatewayConfigPathFrom aliasRowText modelBase calibrationIndexPath calibrationIndexPath! servedContextTokens servedContextTokens!
       readPayloadChars renderTranscript renderTurnContext renderWindow stableSectionAt stableWindowTurn gateOutcome gateTail gateNow
-      noWriteNudge noWriteNudgeTurns readStreakEscalate readStreakNudgeIn readStreakEscalateIn readStreakNudgeFor! readStreakEscalateFor! doneNoWriteTurns doneNoWriteTurnsIn doneNoWriteTurnsFor! readStreakNudgeLine allDownWaitSecIn allDownPauseSecIn allDownWaitSecFor! allDownPauseSecFor! creditWaitSecIn creditWaitSecFor! noWriteTurns parseDefectEscalate parseDefectEscalateIn parseDefectEscalateFor! batchingRates costForm reinforceWhyFor escalationNear nowForm stepState! spanHolder seenReceipt failureSignatures
+      noWriteNudge noWriteNudgeTurns readStreakEscalate readStreakNudgeIn readStreakEscalateIn readStreakNudgeFor! readStreakEscalateFor! doneNoWriteTurns doneNoWriteTurnsIn doneNoWriteTurnsFor! readStreakNudgeLine allDownWaitSecIn allDownPauseSecIn allDownWaitSecFor! allDownPauseSecFor! noWriteTurns parseDefectEscalate parseDefectEscalateIn parseDefectEscalateFor! batchingRates costForm reinforceWhyFor escalationNear nowForm stepState! spanHolder seenReceipt failureSignatures
       renderTranscriptBounded renderTranscriptKept freezeTranscriptHistory readRangesOf sameMarkedGot mustEditForm rereadAskDue rereadStaleGot asnUnescape ReadSpan readSpanOf spanCovers keptBefore rereadMarked rereadCount rereadAsk contextKeptCapBytes contextLatestCapBytes contextWindowLatestCapBytes contextCompactStep compactionCut turnReceiptLine contextKeepTurns contextKeepTurnsIn contextKeepTurnsFor! contextToolCapBytes contextToolCapBytesIn contextToolCapBytesFor!
       contextMaxOlderLines contextMaxOlderLinesIn contextMaxOlderLinesFor!
       coreDelta coreStatsLine formEnd sitePath possibleSitesOf readCovers siteNamed openPossible findingsRun possibleSiteList possibleNotice
@@ -140,7 +140,6 @@ fn pyRepr v: j/Json -> String
     ((j/jint i) (stringFromInt64 i))
     ((j/jfloat f) (stringFromFloat64 f))
     ((j/jnum f) (stringFromFloat64 f))
-    ((j/jbig s) s)
     ((j/jstr s) (str "'" (c/joinAll (map reprChar (map (fn [i] (at1 s i)) (range 0 (stringLength s))))) "'"))
     ((j/jarr xs) (str "[" (joinSep (map pyRepr xs) ", ") "]"))
     ((j/jobj kvs) (str "{" (joinSep (map (fn [p] (str (pyRepr (j/jstr (pairFirst p))) ": " (pyRepr (pairSecond p)))) kvs) ", ") "}")))
@@ -155,7 +154,6 @@ fn pyTruthy v: j/Json -> Bool
     ((j/jint i) (!= i 0))
     ((j/jfloat f) (!= f 0.0))
     ((j/jnum f) (!= f 0.0))
-    ((j/jbig _) true)
     ((j/jstr s) (not (stringEmpty? s)))
     ((j/jarr xs) (not (listEmpty? xs)))
     ((j/jobj kvs) (not (listEmpty? kvs))))
@@ -418,42 +416,18 @@ fn fitVendorCall bounds: (Option (Pair Int64 Int64)) left: Int64 -> (Pair Bool (
                     (pair true (some (pair t (max 1 (min (pairSecond b) (- room t))))))))
         (none (pair true none)))))
 
-; (:m :ref CTX-BIG :tags (budget) :do "the fallback window when no alias, family or config names a model: 32000 is the smallest budget that keeps a coherent transcript for an unlisted model, 4x the 8000 that forced readStreak 71 percent on the 8k cohort")
 fn smallContextTokens -> Int64
-  32000
+  8000
 
 fn charsPerToken -> Int64
   3
 
-; (:m :ref CTX-BIG :tags (budget) :do "the operating ceiling: 120k is the measured knee (8k cohort stop-ok 4.5 percent readStreak 71 percent vs 120k 71 percent and 7 percent), and 160k is the smallest step above it that leaves slack for a 120k task and lifts readPayloadChars from 36000 to 48000 chars; the gateway ledger's 17287 calls never exceeded 109455 input tokens, so 160k is unused headroom, not a spend increase")
-fn optimalContextTokens -> Int64
-  160000
 
-; (:m :tags (budget))
-fn familyTokens -> (List (Pair String Int64))
-  (let [n (optimalContextTokens)]
-    (list (pair "gemini" (/ 180000 3)) (pair "claude" n) (pair "opus" n) (pair "sonnet" n)
-          (pair "haiku" n) (pair "gpt" n) (pair "codex" n) (pair "glm" n)
-          (pair "deepseek" n) (pair "minimax" n) (pair "kimi" n) (pair "moonshot" n)
-          (pair "mimo" n) (pair "qwen" n) (pair "nemotron" n) (pair "beam" n)
-          (pair "laguna" n) (pair "dots" n) (pair "north" n) (pair "ling" n)
-          (pair "step" n) (pair "longcat" n) (pair "horizon" n) (pair "glyph" n)))
 
 fn contextTokensFor model: (Option String) contextTokens: j/Json split: Bool -> Int64
-  (if (pyTruthy contextTokens)
-    (jint contextTokens)
-    (let [mid (stringLower (optionOr model ""))
-          fams (listAppend (if split (list (pair "gemini" 120000)) (list)) (familyTokens))]
-      (match (listHead (filter (fn [p] (stringContains? mid (pairFirst p))) fams))
-        ((some p) (pairSecond p))
-        (none (smallContextTokens)))))
+  (contextTokensAt! model contextTokens split (gatewayConfigPathFrom (envGet "ASL_GATEWAY_CONFIG") (envGet "HOME")))
 
-fn familyHit model: String split: Bool -> (Option Int64)
-  (let [mid (stringLower model)
-        fams (listAppend (if split (list (pair "gemini" 120000)) (list)) (familyTokens))]
-    (match (listHead (filter (fn [p] (stringContains? mid (pairFirst p))) fams))
-      ((some p) (some (pairSecond p)))
-      (none none)))
+
 
 ; (:m :ref LEON-CTX-ALIAS :do "the (:model :id alias ...) row of a gateway.asn text, up to the next row; the id must end at a space or a closing quote, so an alias that is a prefix of another does not match")
 fn aliasRowText text: String alias: String -> String
@@ -478,15 +452,7 @@ fn rowName row: String -> String
           ((some q) (sub row a (+ a q)))
           (none "")))))
 
-fn rowContextTokens row: String -> (Option Int64)
-  (match (stringIndexOf row ":contextTokens ")
-    (none none)
-    ((some k)
-      (let [a (skipWhile row (+ k (stringLength ":contextTokens")) pySpace)
-            e (digitsAt row a)]
-        (if (> e a) (stringToInt64 (sub row a e)) none))))
-
-; (:m :ref LEON-CTX-ALIAS :tags (budget) :do "an explicit contextTokens wins; else the alias row's :contextBudget; else its :contextTokens; else the family words matched against the alias, then against the row's :name (synDs41Flash -> hf:deepseek-ai/DeepSeek-V4.1-Flash-1017 -> deepseek); else the config default or smallContextTokens")
+; (:m :ref LEON-CTX-ALIAS :tags (budget) :do "an explicit contextTokens wins; else the alias row's :contextTokens; else the family words matched against the alias, then against the row's :name (synDs41Flash -> hf:deepseek-ai/DeepSeek-V4.1-Flash-1017 -> deepseek); else smallContextTokens")
 fn contextTokensForIn model: (Option String) contextTokens: j/Json split: Bool gatewayText: String -> Int64
   (if (pyTruthy contextTokens)
     (jint contextTokens)
@@ -494,12 +460,7 @@ fn contextTokensForIn model: (Option String) contextTokens: j/Json split: Bool g
           row (aliasRowText gatewayText alias)]
       (match (findBudget row 0)
         ((some n) n)
-        (none (match (rowContextTokens row)
-                ((some n) n)
-                (none (match (familyHit alias split)
-                        ((some n) n)
-                        (none (optionOr (familyHit (rowName row) split)
-                                (optionOr (configInt gatewayText "contextTokensDefault") (smallContextTokens)))))))))))
+        (none (optionOr (configInt gatewayText "contextTokensDefault") (smallContextTokens))))))
 
 fn gatewayConfigPathFrom configured: (Option String) home: (Option String) -> String
   (let [c (optionOr configured "")]
@@ -593,11 +554,10 @@ fn servedContextTokens served: j/Json split: Bool text: String -> (Option Int64)
 fn ! servedContextTokens! served: j/Json split: Bool path: String -> (Option Int64)
   (servedContextTokens served split (resultOr (fileReadString path) ""))
 
-; (:m :ref CTX-BIG :tags (budget) :do "the read payload is a tenth of the window in tokens (ctx x 3 / 10 chars), floored at 8000 and capped at 48000 chars, the ceiling's own tenth; the old 40000 cap clipped 4k-line files read whole on the 120k cohort")
 fn readPayloadChars contextTokens: Int64 -> Int64
   (if (<= contextTokens (smallContextTokens))
     8000
-    (max 8000 (min 48000 (/ (* contextTokens (charsPerToken)) 10))))
+    (max 8000 (min 40000 (/ (* contextTokens (charsPerToken)) 10))))
 
 
 fn turnsOf history: (List j/Json) -> (List c/Turn)
@@ -754,14 +714,6 @@ fn ! allDownPauseSecFor! root: String -> Int64
   (let [cfg (pathJoin root ".asl.config.asn")]
     (if (isFile! cfg) (optionOr (allDownPauseSecIn (resultOr (fileReadString cfg) "")) 60) 60))
 
-; (:m :ref SPEND-PACE-SYN-FLOOR :do "seconds a turn may wait in all on a regenerating Synthetic balance (:creditWaitSec, default 10800): credits refill 2% every 202 min, so three hours covers several probes inside a unit's wall instead of ending it with :stop provider")
-fn creditWaitSecIn text: String -> (Option Int64)
-  (configInt text ":creditWaitSec")
-
-fn ! creditWaitSecFor! root: String -> Int64
-  (let [cfg (pathJoin root ".asl.config.asn")]
-    (if (isFile! cfg) (optionOr (creditWaitSecIn (resultOr (fileReadString cfg) "")) 10800) 10800))
-
 ; (:m :ref READSTREAK-TUNE :do "node2 2026-11-02: no readStreak stop had a nudge before it, since only the deliver-patch nudge reached the live prompt; from the nudge threshold on, a red declared gate tells the model how many turns it has left before the stop")
 fn readStreakNudgeLine readStreak: Int64 redGate: Bool nudgeAt: Int64 escalateAt: Int64 -> String
   (if (and redGate (>= readStreak nudgeAt))
@@ -820,7 +772,7 @@ fn ! contextToolCapBytesFor! root: String -> Int64
       (optionOr (contextToolCapBytesIn (resultOr (fileReadString cfg) "")) (contextToolCapBytes))
       (contextToolCapBytes)))
 
-; (:m :do "a hard cap on how many aged-out turns keep a summary line at all; without this, the summary section alone grows one line per turn forever and a long enough run still blows any fixed per-call ceiling, just slowly instead of compoundingly. Beyond the cap the excess is dropped from the tail of the older section (the lines just before the live window), never from the front, so the head bytes never shift; the rendered size has a true fixed ceiling for a run of any length: maxOlderLines summary lines plus keepTurns whole turns, never more. A run shorter than maxOlderLines+keepTurns (every real bench case so far: FREEBENCH caps runs at budget 30) never drops anything, so the summary section stays purely append-only and the rendered prefix stays byte-stable turn over turn for the whole run")
+; (:m :do "a hard cap on how many aged-out turns keep a summary line at all; without this, the summary section alone grows one line per turn forever and a long enough run still blows any fixed per-call ceiling, just slowly instead of compoundingly. Beyond the cap the oldest excess older turns are dropped with no line at all (not even a marker), so the rendered size has a true fixed ceiling for a run of any length: maxOlderLines summary lines plus keepTurns whole turns, never more. A run shorter than maxOlderLines+keepTurns (every real bench case so far: FREEBENCH caps runs at budget 30) never drops anything, so the summary section stays purely append-only and the rendered prefix stays byte-stable turn over turn for the whole run")
 fn contextMaxOlderLines -> Int64
   50
 
@@ -963,30 +915,10 @@ fn queryFragment line: String -> (Option String)
       ((none) none))
     none)
 
-; (:m :ref COMPACTION-CACHE-AWARE :do "a query receipt's content digest, stored on the turn independent of the clip, so a large gitLog resent after its earlier rendering clipped is still recognised as the same receipt instead of appended whole again")
-fn fragDigest f: String -> String
-  (sub (bytesSha256 (stringToBytes f)) 0 12)
-
-fn fragDigestOfLine l: String -> String
-  (match (queryFragment l) ((some f) (fragDigest f)) ((none) ""))
-
-fn fragDigests got: String -> String
-  (joinSep (filter (fn [d] (not (stringEmpty? d))) (map fragDigestOfLine (stringSplit got "\n"))) " ")
-
-fn digestShown? d: String digests: String -> Bool
-  (listContains? (filter (fn [x] (not (stringEmpty? x))) (stringSplit digests " ")) d)
-
-fn querySameTurnFor fragment: String earlier: (List j/Json) -> (Option String)
-  (match (sameTurnFor fragment earlier)
-    ((some n) (some n))
-    ((none) (let [d (fragDigest fragment)
-                  hits (filter (fn [e] (digestShown? d (jgetStr e "frags"))) earlier)]
-              (match (listHead (listReverse hits)) ((some e) (some (jgetStr e "turn"))) ((none) none)))))
-
 fn queryMarkLine line: String earlier: (List j/Json) -> String
   (match (queryFragment line)
     ((none) line)
-    ((some f) (match (querySameTurnFor f earlier)
+    ((some f) (match (sameTurnFor f earlier)
       ((none) line)
       ((some n) (match (stringIndexOf line " :status :ok")
         ((some k) (str (sub line 0 (+ k 12)) " :content (:same :as turn" n "))"))
@@ -1148,10 +1080,10 @@ fn rereadUnstale h: j/Json earlier: (List j/Json) -> j/Json
         fixed (if (stringContains? got (rereadMark)) (rereadStaleGot got earlier) got)]
     (if (= fixed got) h (withGot h fixed)))
 
-; (:m :do "everything older than the last keepTurns turns collapses to one deterministic receipt line each (ops/files/gates, never model text); only the first maxOlderLines of those survive at all, the excess dropped from the tail of the older section with nothing rendered in their place, giving a true fixed ceiling for a run of any length. Below that cap the older section is pure append-only as turns age out of the kept window one at a time, so the rendered prefix stays byte-stable call over call; a kept turn keeps the rendering it first got and is never re-rendered at a cut")
+; (:m :do "everything older than the last keepTurns turns collapses to one deterministic receipt line each (ops/files/gates, never model text); only the most recent maxOlderLines of those survive at all, the rest are dropped with nothing rendered in their place, giving a true fixed ceiling for a run of any length. Below that cap the older section is pure append-only as turns age out of the kept window one at a time, so the rendered prefix stays byte-stable call over call; the kept tail is re-rendered whole (clipped per-turn) every call")
 ; (:m :ref LEON-PREFIX-CACHE-20261026 :do "the cut between summarised and whole turns only moves at fixed compaction points (every contextCompactStep turns) so the rendered bytes between two points are an append-only extension of the previous call's bytes, which is what provider prefix caches match on; the kept window is therefore keepTurns to keepTurns+step-1 whole turns")
 fn contextCompactStep -> Int64
-  8
+  4
 
 fn compactionCut n: Int64 keepTurns: Int64 step: Int64 -> Int64
   (let [raw (max 0 (- n (max 0 keepTurns)))]
@@ -1161,9 +1093,9 @@ fn compactionCut n: Int64 keepTurns: Int64 step: Int64 -> Int64
 fn contextLatestCapBytes contextTokens: Int64 -> Int64
   (* 2 (readPayloadChars contextTokens))
 
-; (:m :ref TRANSCRIPT-BUDGET-REGRESSION :do "a turn keeps its first rendering until the next compaction point, so up to contextCompactStep turns hold the newest-turn cap at once; held to the window chars (contextTokens x charsPerToken) over step+3, about 2180 at 8k tokens, and never above contextLatestCapBytes, so 72000 at 120k")
+; (:m :ref TRANSCRIPT-BUDGET-REGRESSION :do "a turn keeps its first rendering until the next compaction point, so up to contextCompactStep turns hold the newest-turn cap at once; held to the window chars (contextTokens x charsPerToken) over step+1, 4800 at 8k tokens, and never above contextLatestCapBytes, so 72000 at 120k")
 fn contextWindowLatestCapBytes contextTokens: Int64 -> Int64
-  (min (contextLatestCapBytes contextTokens) (/ (* contextTokens (charsPerToken)) (+ (max 1 (contextCompactStep)) 3)))
+  (min (contextLatestCapBytes contextTokens) (/ (* contextTokens (charsPerToken)) (+ (max 1 (contextCompactStep)) 1)))
 
 ; (:m :ref READSTREAK-TUNE :do "node2 2026-11-02, 22 readStreak stops: runs re-read the same file and range up to 79 times while input stayed at 10-20k of a 120k window, because every kept turn but the newest was clipped to toolCapBytes (1500) and single-op turns kept only one read whole; a kept turn now keeps up to half the window shared over the most kept turns (keepTurns plus compaction step minus 1), never below toolCapBytes nor above the newest-turn cap, a fixed value per run so the rendered prefix stays byte-stable")
 fn contextKeptCapBytes contextTokens: Int64 keepTurns: Int64 toolCapBytes: Int64 -> Int64
@@ -1194,11 +1126,10 @@ fn freezeTranscriptTurn h: j/Json -> j/Json
     (transcriptTurnCopy h (list (pair "frozen" (j/jstr (turnReceiptLine h)))))
     h)
 
-; (:m :ref LEON-READ-LOOP-CONTEXT-LOSS :do "renders a turn against the kept turns before it, so a read they still show whole is a (:same :turn N) marker; shown keeps the got the rendering used; frags keeps a digest per query receipt so a repeat is deduped even after the clip")
+; (:m :ref LEON-READ-LOOP-CONTEXT-LOSS :do "renders a turn against the kept turns before it, so a read they still show whole is a (:same :turn N) marker; shown keeps the got the rendering used")
 fn renderTurnIn h: j/Json capBytes: Int64 earlier: (List j/Json) -> j/Json
   (let [shown (sameMarkedGot (jgetStr h "got") earlier)]
-    (transcriptTurnCopy h (list (pair "rendered" (j/jstr (turnWholeGot h shown capBytes)))
-      (pair "shown" (j/jstr shown)) (pair "frags" (j/jstr (fragDigests (jgetStr h "got")))))))
+    (transcriptTurnCopy h (list (pair "rendered" (j/jstr (turnWholeGot h shown capBytes))) (pair "shown" (j/jstr shown)))))
 
 fn shownGot h: j/Json -> String
   (let [shown (jgetStr h "shown")] (if (stringEmpty? shown) (jgetStr h "got") shown))
@@ -1211,12 +1142,12 @@ fn staleSame? h: j/Json earlier: (List j/Json) -> Bool
   (let [shown (jgetStr h "shown")]
     (and (or (stringContains? shown "(:same :turn ") (stringContains? shown "(:same :as turn")) (!= shown (sameMarkedGot (jgetStr h "got") earlier))))
 
-; (:m :ref COMPACTION-CACHE-AWARE :do "a kept turn's rendering is never discarded at a compaction cut: the cut moves only the summarised/whole boundary, so the already-cached kept bytes stay put and the only change is the frozen receipt line inserted at the boundary; the newest-turn/kept-cap room bound still re-renders a turn only as it ages toward the tail, never the whole window")
-fn windowTurnStep acc: (Pair (List j/Json) Int64) h: j/Json isLatest: Bool keptCap: Int64 latestCap: Int64 -> (Pair (List j/Json) Int64)
+; (:m :ref TRANSCRIPT-BUDGET-WITNESS :do "a kept turn holds a rendering above the kept cap only while fewer than step-1 older kept turns do; before the kept window first fills no cut moves, so keepTurns turns held latest-cap renderings (7 x 5160 = 36235 chars at 8k tokens, over 36000); the oldest ones keep theirs, so the spec read of turn 1 and the longest byte prefix survive, and a newer one re-renders at the kept cap")
+fn windowTurnStep acc: (Pair (List j/Json) Int64) h: j/Json isLatest: Bool moved: Bool keptCap: Int64 latestCap: Int64 -> (Pair (List j/Json) Int64)
   (let [earlier (listReverse (pairFirst acc))
         room (pairSecond acc)
         cap (if isLatest latestCap keptCap)
-        cleared (rereadUnstale h earlier)
+        cleared (rereadUnstale (if (and moved (not isLatest)) (transcriptTurnCopy h (list)) h) earlier)
         once (renderTurnOnce cleared cap earlier)
         fresh (if (staleSame? once earlier) (renderTurnIn once cap earlier) once)
         large (and (not isLatest) (> (stringLength (jgetStr fresh "rendered")) (stringLength (turnWholeGot fresh (shownGot fresh) keptCap))))
@@ -1226,21 +1157,21 @@ fn windowTurnStep acc: (Pair (List j/Json) Int64) h: j/Json isLatest: Bool keptC
           (else (pair (renderTurnIn fresh keptCap earlier) room)))]
     (pair (cons (pairFirst bounded) (pairFirst acc)) (pairSecond bounded)))
 
-; (:m :ref COMPACTION-CACHE-AWARE :do "a compaction cut only moves the summarised boundary (older turns get their deterministic frozen receipt line, already-frozen turns never re-render); the cut is late and rare (contextCompactStep) so a head-boundary change is one batched event")
+; (:m :ref TRANSCRIPT-BUDGET-REGRESSION :do "a turn first rendered as the latest kept its latest-cap bytes for the rest of the window, so keepTurns+step-1 turns of ~2 read payloads each overran a small contextTokens; at a compaction point, where the prefix moves anyway, kept turns re-render at the kept cap, and the latest cap is held to the window share of one step, which only binds when contextTokens is small")
 fn freezeTranscriptHistory history: (List j/Json) keepTurns: Int64 toolCapBytes: Int64 keptCapBytes: Int64 latestCapBytes: Int64 -> (List j/Json)
   (let [n (listLength history)
         step (max 1 (contextCompactStep))
         cutAt (compactionCut n keepTurns step)
+        moved (or (!= cutAt (compactionCut (- n 1) keepTurns step)) (= n (+ (max 0 keepTurns) 1)))
         keptCap (max toolCapBytes keptCapBytes)
         latestCap (max toolCapBytes latestCapBytes)
         older (optionOr (listSlice history 0 cutAt) (list))
         kept (optionOr (listSlice history cutAt (- n 1)) (list))
         latest (optionOr (listSlice history (max cutAt (- n 1)) n) (list))
-        keptDone (fold (fn [acc h] (windowTurnStep acc h false keptCap latestCap)) (pair (list) (- step 1)) kept)
-        allDone (fold (fn [acc h] (windowTurnStep acc h true keptCap latestCap)) keptDone latest)]
+        keptDone (fold (fn [acc h] (windowTurnStep acc h false moved keptCap latestCap)) (pair (list) (- step 1)) kept)
+        allDone (fold (fn [acc h] (windowTurnStep acc h true moved keptCap latestCap)) keptDone latest)]
     (listAppend (map freezeTranscriptTurn older) (listReverse (pairFirst allDone))))
 
-; (:m :ref COMPACTION-CACHE-AWARE :do "the older summary is a fixed pinned head: the earliest maxOlderLines survivor lines never move, and once the cap is exceeded the excess is dropped from the tail of the older section, just before the live window, so the head bytes (right after Task) never shift and the invalidated suffix is the live tail, not the whole transcript")
 fn renderTranscriptKept history: (List j/Json) keepTurns: Int64 toolCapBytes: Int64 maxOlderLines: Int64 keptCapBytes: Int64 latestCapBytes: Int64 -> String
   (if (listEmpty? history)
     ""
@@ -1248,7 +1179,7 @@ fn renderTranscriptKept history: (List j/Json) keepTurns: Int64 toolCapBytes: In
           cutAt (compactionCut n keepTurns (contextCompactStep))
           older (optionOr (listSlice history 0 cutAt) (list))
           olderCount (listLength older)
-          survivors (optionOr (listSlice older 0 (min olderCount maxOlderLines)) (list))
+          survivors (optionOr (listSlice older (max 0 (- olderCount maxOlderLines)) olderCount) (list))
           kept (optionOr (listSlice history cutAt (- n 1)) (list))
           latest (optionOr (listSlice history (max cutAt (- n 1)) n) (list))
           frozenPart (c/joinSep (map frozenTurnLine survivors) "\n")

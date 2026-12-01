@@ -3,7 +3,7 @@
       ResumeTurn ResumeState RunArgs resumeReport journalResume journalModeHint
       NeedsConfirm OwnsRejection Usage Batching LoopResult formatReceipt stopCause lastStepIn readsIn unnamedOnly? shapeRow repairedIn streakIn readAtOf opRowAt readsTop readsKeyChars receiptFieldsIn receiptFieldNames
       formatDryRun MainResult supportedBackends defaultModel liveAdvisor liveReviewer liveHooks! liveOwnsItems liveUsage livePlan
-      providerUsageLine liveJournalUsage! liveProviderRetry! liveProviderWait! providerWaitSleep! liveBody! attractorProvider validPrefix? prefixDrop focusTail parentWatch! parentUnwatch! loopResultOf toolRootOr resumed runArgsOf toolRootUsable? nextReadStreakOf opKey stalledTurnCapIn readOnlyTurnCapIn readOnlyOps worktreeDigest! reuseGateDigest? readOnlyEntry? refusedWriteEntry? readOnlyTail redBefore? baselineRan? baselineVerdicts? baselineRanWith? heldRounds rereadEntry? opRowText dedupeReadOps modelEscalationReason modelEscalationReceipt escalateUnread escalateRefusal writeAttempt? servedAlias servedLine servedIn Checked Valid valid invalid checkInvocation liveTurn! appendRetryLines! paramHas LiveAsk LiveSession LivePrep prepared prepRejected liveSetup! liveResult liveAsk! liveApply! liveGone! parentGone? wallLeft graderWall runArgsOf servedContextTokensIn main mainCli mainWithRoots effectiveAttractor attractorTurnNames repairCardTail! syntaxRepair?]
+      providerUsageLine liveJournalUsage! liveProviderRetry! liveProviderWait! providerWaitSleep! liveBody! attractorProvider validPrefix? prefixDrop focusTail parentWatch! parentUnwatch! loopResultOf toolRootOr resumed runArgsOf toolRootUsable? nextReadStreakOf opKey stalledTurnCapIn readOnlyTurnCapIn readOnlyOps worktreeDigest! reuseGateDigest? readOnlyEntry? refusedWriteEntry? readOnlyTail redBefore? baselineRan? baselineVerdicts? baselineRanWith? heldRounds rereadEntry? opRowText dedupeReadOps modelEscalationReason modelEscalationReceipt escalateUnread escalateRefusal writeAttempt? servedAlias servedLine servedIn Checked Valid valid invalid checkInvocation liveTurn! appendRetryLines! paramHas LiveAsk LiveSession LivePrep prepared prepRejected liveSetup! liveResult liveAsk! liveApply! liveGone! parentGone? wallLeft graderWall runArgsOf main mainCli mainWithRoots]
   :i [(aslAgent/core :a c) (asl-text/string :a ts)
       (aslAgent/gateLimit :a gl)
       (aslAgent/diff :a diff)
@@ -31,8 +31,7 @@
       (aslGateway/config :a gc)
       (asl-tools/fleet/run :a fr)
       (asl-json/json :a j)
-      (aslAgent/grounding :a gr)
-      (aslAgent/knowWiring :a kw)])
+      (aslAgent/grounding :a gr)])
 
 (schema Invocation
   (:f params (List (Pair String j/Json)))
@@ -249,7 +248,6 @@ fn truthy v: j/Json -> Bool
     ((j/jint i) (!= i 0))
     ((j/jfloat f) (!= f 0.0))
     ((j/jnum f) (!= f 0.0))
-    ((j/jbig _) true)
     ((j/jstr s) (not (stringEmpty? s)))
     ((j/jarr xs) (not (listEmpty? xs)))
     ((j/jobj kvs) (not (listEmpty? kvs))))
@@ -1504,30 +1502,16 @@ fn servedModel meta: pv/TurnMeta -> (Option String)
     ((some fields) (optionMap pairSecond (listHead (filter (fn [p] (= (pairFirst p) "model")) fields))))
     ((none) none))
 
-fn servedField meta: pv/TurnMeta key: String -> (Option String)
-  (match meta.served
-    ((some fields) (optionMap pairSecond (listHead (filter (fn [p] (= (pairFirst p) key)) fields))))
-    ((none) none))
-
-; (:m :ref LEON-CTX-ALIAS :do "a served turn resizes to the gateway row of the alias that answered before its upstream model name: the alias row carries the budget, the HF model name usually names no row, and 2026-12-02 node2 saw 292 of 495 sessions pinned at 8000 because the served model name was read first")
-fn servedContextTokensIn meta: pv/TurnMeta gatewayText: String split: Bool -> (Option Int64)
-  (match meta.served
-    ((some _)
-      (match (servedField meta "contextTokens")
-        ((some raw) (match (stringToInt64 raw) ((some n) (if (> n 0) (some n) none)) ((none) none)))
-        ((none)
-          (let [name (match (servedAlias meta)
-                       ((some a) (if (stringEmpty? (ctx/aliasRowText gatewayText a)) (servedModel meta) (some a)))
-                       ((none) (servedModel meta)))]
-            (match name
-              ((some n) (some (ctx/contextTokensForIn (some n) (j/jnull) split gatewayText)))
-              ((none) none))))))
-    ((none) none))
-
 fn servedContextTokens meta: pv/TurnMeta backend: String -> (Option Int64)
-  (servedContextTokensIn meta
-    (resultOr (fileReadString (ctx/gatewayConfigPathFrom (envGet "ASL_GATEWAY_CONFIG") (envGet "HOME"))) "")
-    (listContains? (supportedBackends) backend))
+  (match meta.served
+    ((some fields)
+      (match (listHead (filter (fn [p] (= (pairFirst p) "contextTokens")) fields))
+        ((some p) (match (stringToInt64 (pairSecond p)) ((some n) (if (> n 0) (some n) none)) ((none) none)))
+        ((none)
+          (match (servedModel meta)
+            ((some m) (some (ctx/contextTokensFor (some m) (j/jnull) (listContains? (supportedBackends) backend))))
+            ((none) none)))))
+    ((none) none))
 
 ; (:m :ref LEON-CAPS :do "the grader call is its own gateway request for the configured intent and profile; its served model is journaled as (:graderServed ...) so the spec check can compare it with the writer's")
 fn writerModelFromJournal path: String -> String
@@ -1617,7 +1601,6 @@ fn providerUsageLine meta: pv/TurnMeta -> (Option String)
   (match meta.usage
     ((some fields) (some (str "(:liveUsage :input " (stringFromInt64 (providerUsageInt fields "inputTokens"))
       " :cached " (stringFromInt64 (providerUsageInt fields "cachedTokens"))
-      " :cacheWrite " (stringFromInt64 (providerUsageInt fields "cacheWriteTokens"))
       " :output " (stringFromInt64 (providerUsageInt fields "outputTokens")) ")")))
     ((none) none))
 
@@ -1750,9 +1733,9 @@ fn ! liveProviderRetry! provider: pv/Provider call: (fn [pv/Provider Int64] -> p
 fn ! providerWaitSleep! path: String turn: Int64 sleep: (fn [Int64] -> Bool) -> (fn [Int64] -> Bool)
   (fn [secs] (do (fileAppend path (str "(:providerWait :turn " (stringFromInt64 turn) " :sec " (stringFromInt64 secs) ")\n")) (sleep secs)))
 
-; (:m :ref LEON-TURN-ALLDOWN-WAIT :do "the live turn's retry: the quick retries, then waits on an all-down gateway inside the run root's allDownWaitSec and allDownPauseSec, so the same session resumes instead of the unit ending with :stop provider; the same retry also waits out a regenerating Synthetic balance inside :creditWaitSec (default 10800), so a writer that hits the weekly credit floor keeps its wall instead of ending with :stop provider")
+; (:m :ref LEON-TURN-ALLDOWN-WAIT :do "the live turn's retry: the quick retries, then waits on an all-down gateway inside the run root's allDownWaitSec and allDownPauseSec, so the same session resumes instead of the unit ending with :stop provider")
 fn ! liveProviderWait! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Turn) wallBudget: (Option Int64) sleep: (fn [Int64] -> Bool) now: (fn [] -> Float64) rootDir: String -> (Pair pv/Turn Int64)
-  (rt/retryTurnCredit! provider call 3 (list 1 2 4) wallBudget sleep now (ctx/allDownWaitSecFor! rootDir) (ctx/allDownPauseSecFor! rootDir) (ctx/creditWaitSecFor! rootDir))
+  (rt/retryTurnWaiting! provider call 3 (list 1 2 4) wallBudget sleep now (ctx/allDownWaitSecFor! rootDir) (ctx/allDownPauseSecFor! rootDir))
 
 fn liveWriteStatus out: ex/ExecOut -> Bool
   (match (ex/recGet out.rec "status")
@@ -1795,7 +1778,6 @@ fn resolvedOut out: ex/ExecOut from: (Option String) -> ex/ExecOut
     ((some f) (ex/ExecOut :rec (ex/recSet out.rec "resolvedFrom" (ex/vStr f)) :procs out.procs))
     ((none) out))
 
-; (:m :ref LEONFIX-04 :do "a reply run of edits of one module reaches one batch unit through replyUnits!, so a run of edits that persists counts as one edit write and leaves writesPersisted true")
 fn ! liveExecOps! ops: (List (List (Pair String c/KvVal))) ra: RunArgs rootDir: String repoRoot: String sid: String journal: String env: ex/ExecEnv run: rl/LoopRun -> (Pair rl/LoopRun (Pair String Bool))
   (if (listEmpty? ops)
     (pair run (pair "" false))
@@ -2238,18 +2220,12 @@ fn routeReplyOf reply: (Result (Option String) pv/ProviderError) -> cr/RouteRepl
     ((ok o) (match o ((some t) (cr/RouteReply :status 200 :text t)) ((none) (cr/RouteReply :status 204 :text ""))))
     ((err e) (cr/RouteReply :status (routeStatus (pv/errorMessage e)) :text (pv/errorMessage e))))
 
-; (:m :ref SPEND-PACE-SYN-FLOOR :do "a route call retries its transient provider errors with the same quick backoff and the same credit wait as a live turn, and journals every sleep as (:providerWait ...) so a conductor stall probe reads a writer waiting on the provider rather than a hang")
-fn ! routeCall! ra: RunArgs rs: RouteSetup rootDir: String path: String turn: Int64 left: (Option Int64) sid: String prov: pv/Provider alias: String prompt: String timeoutSec: Float64 system: String env: ls/LoopEnv -> pv/Turn
+fn ! routeCall! ra: RunArgs rs: RouteSetup rootDir: String sid: String prov: pv/Provider alias: String prompt: String timeoutSec: Float64 system: String -> pv/Turn
   (if (or (stringStartsWith? ra.backend "script/") (stringStartsWith? ra.backend "replay/"))
     (pv/nextTurn! prov system prompt)
     (match (pv/makeProvider! ra.backend "auto" rootDir alias (if (> timeoutSec 0.0) (optionOr (float64ToInt64 timeoutSec) ra.timeout) ra.timeout) sid ra.queueTimeout ra.timeoutSet rs.penv "code")
       ((err e) (pv/Turn :provider prov :reply (err e) :meta (pv/emptyMeta)))
-      ((ok p)
-        (let [call (fn [pp _] (pv/nextTurn! pp system prompt))
-              sleepJ (fn [secs] (do (fileAppend path (str "(:providerWait :turn " (stringFromInt64 turn) " :sec " (stringFromInt64 secs) ")\n")) (env.sleep secs)))
-              res (rt/retryTurnCredit! p call 3 (list 1 2 4) left sleepJ env.now (ctx/allDownWaitSecFor! rootDir) (ctx/allDownPauseSecFor! rootDir) (ctx/creditWaitSecFor! rootDir))
-              t (pairFirst res)]
-          (pv/Turn :provider prov :reply t.reply :meta t.meta)))))
+      ((ok p) (let [t (pv/nextTurn! p system prompt)] (pv/Turn :provider prov :reply t.reply :meta t.meta)))))
 
 ; (:m :ref CODE-WIRE-20261028 :do "usage of the route's calls is summed per key so the turn books the whole route, not the last call")
 fn routeUsageAdd acc: (List (Pair String j/Json)) meta: pv/TurnMeta -> (List (Pair String j/Json))
@@ -2259,15 +2235,15 @@ fn routeUsageAdd acc: (List (Pair String j/Json)) meta: pv/TurnMeta -> (List (Pa
       (map (fn [key] (pair key (j/jint (+ (providerUsageInt acc key) (providerUsageInt fields key)))))
            (list "inputTokens" "cachedTokens" "outputTokens"))))
 
-fn ! driveRoute! step: cr/RouteStep prov: pv/Provider usage: (List (Pair String j/Json)) ra: RunArgs rs: RouteSetup rootDir: String path: String turn: Int64 left: (Option Int64) sid: String system: String gate: (fn [String] -> cr/GateVerdict) env: ls/LoopEnv fuel: Int64 -> (Pair cr/RouteResult (Pair pv/Provider (List (Pair String j/Json))))
+fn ! driveRoute! step: cr/RouteStep prov: pv/Provider usage: (List (Pair String j/Json)) ra: RunArgs rs: RouteSetup rootDir: String sid: String system: String gate: (fn [String] -> cr/GateVerdict) fuel: Int64 -> (Pair cr/RouteResult (Pair pv/Provider (List (Pair String j/Json))))
   (if (<= fuel 0)
     (pair (cr/RouteResult :passed false :stage "none" :text "" :error "route out of fuel" :calls 0 :trail (list)) (pair prov usage))
     (match step
       ((cr/routeDone r) (pair r (pair prov usage)))
       ((cr/routeAsk alias prompt t k)
-        (let [turnRes (routeCall! ra rs rootDir path turn left sid prov alias prompt t system env)]
-          (driveRoute! (k (routeReplyOf turnRes.reply)) turnRes.provider (routeUsageAdd usage turnRes.meta) ra rs rootDir path turn left sid system gate env (- fuel 1))))
-      ((cr/routeGate text k) (driveRoute! (k (gate text)) prov usage ra rs rootDir path turn left sid system gate env (- fuel 1)))))
+        (let [turn (routeCall! ra rs rootDir sid prov alias prompt t system)]
+          (driveRoute! (k (routeReplyOf turn.reply)) turn.provider (routeUsageAdd usage turn.meta) ra rs rootDir sid system gate (- fuel 1))))
+      ((cr/routeGate text k) (driveRoute! (k (gate text)) prov usage ra rs rootDir sid system gate (- fuel 1)))))
 
 ; (:m :ref CODE-WIRE-20261028 :do "the gate judges an answer in a scratch copy of the run root: its ops and the task gates run there and the copy is removed, so the real tree is written once, by the turn that replays the final answer; the error is the failing gates' own cmd, exit, stdout and stderr verbatim")
 fn ! routeVerdict! text: String ra: RunArgs rootDir: String repoRoot: String path: String mkEnv: (fn [String] -> ex/ExecEnv) run: rl/LoopRun left: (Option Int64) -> cr/GateVerdict
@@ -2288,8 +2264,8 @@ fn ! routeVerdict! text: String ra: RunArgs rootDir: String repoRoot: String pat
               (cr/GateVerdict :passed (listEmpty? red)
                 :error (c/joinSep (map (fn [gt] (str (g/gateCmd gt) " exit " (stringFromInt64 (g/gateExit gt)) "\n" (g/gateStdout gt) (g/gateStderr gt))) red) "\n"))))))))
 
-fn ! routedCall! ra: RunArgs rs: RouteSetup rootDir: String path: String turn: Int64 left: (Option Int64) sid: String system: String user: String prov: pv/Provider gate: (fn [String] -> cr/GateVerdict) env: ls/LoopEnv -> (Pair pv/Turn Int64)
-  (let [driven (driveRoute! (cr/codeRouteStart rs.row user) prov (list) ra rs rootDir path turn left sid system gate env 64)
+fn ! routedCall! ra: RunArgs rs: RouteSetup rootDir: String path: String turn: Int64 sid: String system: String user: String prov: pv/Provider gate: (fn [String] -> cr/GateVerdict) -> (Pair pv/Turn Int64)
+  (let [driven (driveRoute! (cr/codeRouteStart rs.row user) prov (list) ra rs rootDir sid system gate 64)
         r (pairFirst driven)
         p (pairFirst (pairSecond driven))
         usage (pairSecond (pairSecond driven))
@@ -2332,86 +2308,12 @@ fn nextFormLine persisted: Bool wroteSinceGate: Bool redGate: Bool -> String
 ; (:m :ref SE2-LIVETURN-SPLIT :do "what the first half of a turn hands the second: the system and user text and prefill the model call needs, the sent text the history records, the attractor card names the journal logs and whether the advisor hook was acceptable; liveTurn! composes liveAsk!, the blocking call and liveApply! so its behaviour is unchanged, and a pool runs the call between the two")
 (schema LiveAsk
   (:f sysA String)
-  (:f stable String)
   (:f user String)
   (:f prefill String)
   (:f turnOwnSent String)
   (:f cardNames (List String))
   (:f advisorOk Bool))
 
-; (:m :ref LEONFIX-09 :do "the stable part of the user turn is the task once and the rendered transcript, both append-only across turns, so a provider cache reads the prefix it wrote on the turn before; everything that varies with the turn is the tail, sent after the transcript")
-fn stableUser task: String transcript: String -> String
-  (str "Task: " task (if (stringEmpty? transcript) "" (str "\n\n" transcript)))
-
-fn liveTranscript history: (List j/Json) windowTokens: Int64 keepTurns: Int64 toolCap: Int64 maxOlder: Int64 -> String
-  (let [epochBody (ctx/renderTranscriptKept (pairSecond (dd/freshEpoch history)) keepTurns toolCap maxOlder
-                    (ctx/contextKeptCapBytes windowTokens keepTurns toolCap) (ctx/contextWindowLatestCapBytes windowTokens))
-        witnessText (dd/freshTranscript history)]
-    (if (stringEmpty? witnessText) epochBody (if (stringEmpty? epochBody) witnessText (str witnessText "\n" epochBody))))
-
-fn tokenEstimate text: String -> Int64
-  (/ (+ (stringLength text) 3) 4)
-
-fn sharedPrefix a: String b: String lo: Int64 hi: Int64 -> Int64
-  (if (>= lo hi) lo
-    (let [mid (/ (+ lo hi 1) 2)]
-      (if (stringStartsWith? b (optionOr (stringSlice a 0 mid) ""))
-        (sharedPrefix a b mid hi)
-        (sharedPrefix a b lo (- mid 1)))))
-
-fn sharedPrefixOf a: String b: String -> Int64
-  (sharedPrefix a b 0 (min (stringLength a) (stringLength b)))
-
-fn joinParts parts: (List String) -> String
-  (c/joinSep (filter (fn [p] (not (stringEmpty? p))) (map stringTrim parts)) "\n\n")
-
-; (:m :ref CACHE-TELEMETRY-ANTHROPIC :do "the turn's input, cached and written tokens and the read share; a write far above the read, or a read share under one half after turn 2, means the provider stopped reading the prefix it wrote and is a (:cacheBreak), with the first byte this turn's stable prefix no longer shares with the previous turn's")
-fn cacheTurnRow turn: Int64 inTok: Int64 cachedTok: Int64 writeTok: Int64 -> String
-  (let [share (if (<= inTok 0) 0.0 (/ (int64ToFloat64 cachedTok) (int64ToFloat64 inTok)))]
-    (str "(:turn " (stringFromInt64 turn) " :cache :in " (stringFromInt64 inTok) " :cached " (stringFromInt64 cachedTok)
-         " :cacheWrite " (stringFromInt64 writeTok) " :share " (ctx/floatRepr (ctx/pyRound share 3)) ")\n"))
-
-fn cacheBreak? turn: Int64 inTok: Int64 cachedTok: Int64 writeTok: Int64 -> Bool
-  (and (> turn 2) (and (> inTok 0) (or (< (* cachedTok 2) inTok) (> writeTok cachedTok))))
-
-; (:m :ref LEONFIX-09 :do "the stable prefix the turn before this one sent: the task once and the transcript rendered from the history without this turn's newest entry, exactly the bytes liveAsk! built then")
-fn prevStable task: String history: (List j/Json) windowTokens: Int64 keepTurns: Int64 toolCap: Int64 maxOlder: Int64 -> String
-  (let [n (listLength history)
-        before (if (<= n 0) (list) (optionOr (listSlice history 0 (- n 1)) (list)))]
-    (stableUser task (liveTranscript before windowTokens keepTurns toolCap maxOlder)))
-
-fn cacheBreakRow turn: Int64 inTok: Int64 cachedTok: Int64 writeTok: Int64 stable: String prev: String -> String
-  (let [share (if (<= inTok 0) 0.0 (/ (int64ToFloat64 cachedTok) (int64ToFloat64 inTok)))
-        diff (sharedPrefixOf stable prev)
-        end (min (stringLength prev) (+ diff 40))
-        atText (optionOr (stringSlice prev diff end) "")]
-    (str "(:cacheBreak :turn " (stringFromInt64 turn) " :share " (ctx/floatRepr (ctx/pyRound share 3)) " :cached " (stringFromInt64 cachedTok)
-         " :cacheWrite " (stringFromInt64 writeTok) " :firstDiff " (stringFromInt64 diff)
-         " :prefixBytes " (stringFromInt64 (stringLength stable)) " :at \"" (c/escapeAsn atText) "\")\n"))
-
-; (:m :ref LEON-INTEL-ATTR-ON :do "the attractor lane: an explicit :attractor wins; with none, a run whose taskKind is implement (the write lane) opens on the ASN contract, while scout, review and auto keep every byte as before and off stays off")
-fn effectiveAttractor ra: RunArgs -> String
-  (if (stringEmpty? ra.attractor)
-    (if (= (optionOr (modeOf ra.modeHint) "") "implement") "asn" "")
-    ra.attractor)
-
-; (:m :ref LEON-INTEL-ATTR-ON :do "the journal's :attractors names: an on lane always names asn, then its tail cards, so a treated turn reads (asn ...) and an off turn stays ()")
-fn attractorTurnNames att: String cards: (List (Pair String String)) -> (List String)
-  (if (at/attractorOn? att)
-    (listAppend (list "asn") (map pairFirst cards))
-    (map pairFirst cards))
-
-; (:m :ref LEON-INTEL-CARD-BUDGET :do "a refusal the compact row cannot repair: a parse defect on the prior reply, or a balance or parse error in the last receipts; the full card rides that one turn's tail")
-fn syntaxRepair? lastGot: String lastDefect: Bool -> Bool
-  (or lastDefect (or (stringContains? lastGot "ERR_UNBALANCED") (or (stringContains? lastGot "ERR_UNPARSEABLE") (stringContains? lastGot "ERR_PARSE"))))
-
-; (:m :ref LEON-INTEL-CARD-BUDGET :do "the full aslCard for the turn after a syntax refusal, only when the run owns .asl code; empty in every other turn, so the 4715-byte card never sits in the cached prefix")
-fn ! repairCardTail! repoRoot: String lastGot: String lastDefect: Bool owns: (List String) -> String
-  (if (and (syntaxRepair? lastGot lastDefect) (listAny? (fn [o] (stringEndsWith? o ".asl")) owns))
-    (match (gr/aslCard! repoRoot) ((ok cardText) cardText) ((err _) ""))
-    "")
-
-; (:m :ref LEON-INTEL-KNOW-OP :do "the cards are chosen once, on turn 1, and only after the cached prefix: they ride the turn tail like every other turn-varying row, and their ids and bytes are journalled once")
 fn ! liveAsk! ra: RunArgs repoRoot: String rootDir: String path: String system: String env: ls/LoopEnv wrapped: rl/ProviderRun -> LiveAsk
   (let [run wrapped.run
         state run.state
@@ -2420,8 +2322,10 @@ fn ! liveAsk! ra: RunArgs repoRoot: String rootDir: String path: String system: 
         toolCap (ctx/contextToolCapBytesFor! rootDir)
         windowTokens (optionOr state.contextTokens 24000)
         ; (:m :ref LEON-CONTEXT-DEDUPE :do "after a repeat witness the prompt holds the brief, the witness and only the turns since it; the older turns stay in the history for the counters but never reach the model again")
-        transcript (liveTranscript wrapped.history windowTokens keepTurns toolCap (ctx/contextMaxOlderLinesFor! rootDir))
-        stable (stableUser ra.task transcript)
+        epochBody (ctx/renderTranscriptKept (pairSecond (dd/freshEpoch wrapped.history)) keepTurns toolCap (ctx/contextMaxOlderLinesFor! rootDir)
+          (ctx/contextKeptCapBytes windowTokens keepTurns toolCap) (ctx/contextWindowLatestCapBytes windowTokens))
+        witnessText (dd/freshTranscript wrapped.history)
+        transcript (if (stringEmpty? witnessText) epochBody (if (stringEmpty? epochBody) witnessText (str witnessText "\n" epochBody)))
         advisorInvoked (= (optionOr ra.intent "") "reinforce")
         advisorResult (if advisorInvoked
           (env.advise (ctx/advisorSystem) (str "Task: " ra.task "\n\n" transcript))
@@ -2431,42 +2335,37 @@ fn ! liveAsk! ra: RunArgs repoRoot: String rootDir: String path: String system: 
         turnsSoFar (max 0 (- turn 1))
         writeNudge (if (and (= (optionOr state.deliver "") "patch")
                         (and (not state.writesPersisted) (>= turnsSoFar (ctx/noWriteNudgeTurns))))
-          (str (stringFromInt64 turnsSoFar) " turns and nothing written; the run stops at turn "
+          (str "\n\n" (stringFromInt64 turnsSoFar) " turns and nothing written; the run stops at turn "
             (stringFromInt64 (ctx/noWriteTurns)) " without a write. Write now to "
             (c/joinSep ra.owns ", ") " -- stop re-reading and make the edit.")
           "")
         prefetchBlock (rl/firstTurnPrefetch state)
-        ; (:m :ref LEONFIX-09 :do "the baseline verdicts ride the first turn's own text, and the prefetch block too: both live in the tail after the transcript, never between the task and the transcript, so turn 2 to turn 6 share a byte-identical prefix")
+        ; (:m :ref LOOP-BASELINE-STORED-GATE :do "the baseline verdicts ride the first turn's own text beside the prefetch block, after the task line and never in the system text, so the provider's cached prefix is untouched")
         gatesBefore (if (= state.turn (+ state.startTurn 1)) (baselineForm ra.gates state.gateMemo) "")
         prefetched (str prefetchBlock (if (or (stringEmpty? prefetchBlock) (stringEmpty? gatesBefore)) "" "\n\n") gatesBefore)
         shapes (map pairSecond (ex/opShapes))
-        att (effectiveAttractor ra)
-        firstTurn (= state.turn (+ state.startTurn 1))
-        packs (if firstTurn (kw/packsFor! repoRoot ra.task ra.owns) (kw/Packs :text "" :ids (list) :bytes 0 :dropped (list)))
-        got (gr/lastGot wrapped.history)
-        sysA (at/attractorSystem att shapes system)
+        sysA (at/attractorSystem ra.attractor shapes system)
         ; (:m :ref ABSORB-AGENT-K1-K2-K4 :do "no (:step prefill when the turn offers the step tool, unless the prior reply had no step, which is how a route whose gateway row strips tools (:nativeTools false) shows up, so the model is never left without both tool and prefill; the model took the open (:step for the tool and wrote its parameters as markup after it (node2 2026-11-17, synDs41Flash: (:step<arg_key>form</arg_key><arg_value>(:step ...)</arg_value>), about 490 turns a day); the prefill stays for a session with nativeTools off")
-        prefill (if (or (listEmpty? (sessionTools ra.nativeTools)) run.lastDefect) (at/attractorPrefill att) "")
-        cards (at/attractorCards att got run.lastDefect state.writesPersisted turnsSoFar)
-        cardsTail (at/attractorTail cards)
-        expects (gr/rejectHints got (ex/opShapes))
-        defectLine (if run.lastDefect "The prior reply contained no actionable operations; retry with a valid operation or terminal form." "")
-        tailText (joinParts (list prefetched cardsTail (kw/packsTail packs) (repairCardTail! repoRoot got run.lastDefect ra.owns) expects
-                              (if (stringEmpty? advisorText) "" (str "Advisor: " advisorText))
-                              defectLine writeNudge
-                              (ctx/readStreakNudgeLine state.readStreak (rl/redGateOf env.gates state.lastGates)
-                                (ctx/readStreakNudgeFor! rootDir) (ctx/readStreakEscalateFor! rootDir))
-                              (focusTail ra.prefix ra.task ra.gates state.wroteSinceGate)
-                              (nextFormLine state.writesPersisted state.wroteSinceGate (rl/redGateOf env.gates state.lastGates))))
-        user (str stable (if (stringEmpty? tailText) "" (str "\n\n" tailText)))
-        turnOwnSent (joinParts (list prefetched
-                                (if (stringEmpty? advisorText) "" (str "Advisor: " advisorText))
-                                defectLine writeNudge))
-        inputTokens (tokenEstimate (str sysA "\n" user))
-        _ (fileAppend path (str "(:turn " (stringFromInt64 turn) " :sent \"" (c/escapeAsn stable) "\" :prefixTokens " (stringFromInt64 (tokenEstimate stable))
-            " :prefixBytes " (stringFromInt64 (stringLength stable)) " :inputTokens " (stringFromInt64 inputTokens) ")\n"
-            (if firstTurn (kw/packsRow packs) "")))]
-    (LiveAsk :sysA sysA :stable stable :user user :prefill prefill :turnOwnSent turnOwnSent :cardNames (attractorTurnNames att cards) :advisorOk (liveHookOk? advisorResult)))
+        prefill (if (or (listEmpty? (sessionTools ra.nativeTools)) run.lastDefect) (at/attractorPrefill ra.attractor) "")
+        cards (at/attractorCards ra.attractor (gr/lastGot wrapped.history) run.lastDefect state.writesPersisted turnsSoFar)
+        tail (at/attractorTail cards)
+        expects (gr/rejectHints (gr/lastGot wrapped.history) (ex/opShapes))
+        user (str "Task: " ra.task (if (stringEmpty? prefetched) "" (str "\n\n" prefetched)) (if (stringEmpty? transcript) "" (str "\n\n" transcript))
+          (if (stringEmpty? tail) "" (str "\n\n" (stringTrim tail)))
+          (if (stringEmpty? expects) "" (str "\n\n" expects))
+          (if (stringEmpty? advisorText) "" (str "\n\nAdvisor: " advisorText))
+          (if run.lastDefect "\n\nThe prior reply contained no actionable operations; retry with a valid operation or terminal form." "")
+          writeNudge
+          (ctx/readStreakNudgeLine state.readStreak (rl/redGateOf env.gates state.lastGates)
+            (ctx/readStreakNudgeFor! rootDir) (ctx/readStreakEscalateFor! rootDir))
+          (focusTail ra.prefix ra.task ra.gates state.wroteSinceGate)
+          (nextFormLine state.writesPersisted state.wroteSinceGate (rl/redGateOf env.gates state.lastGates)))
+        turnOwnSent (str "Task: " ra.task (if (stringEmpty? prefetched) "" (str "\n\n" prefetched))
+          (if (stringEmpty? advisorText) "" (str "\n\nAdvisor: " advisorText))
+          (if run.lastDefect "\n\nThe prior reply contained no actionable operations; retry with a valid operation or terminal form." "")
+          writeNudge)
+        _ (fileAppend path (str "(:turn " (stringFromInt64 turn) " :sent \"" (c/escapeAsn user) "\")\n"))]
+    (LiveAsk :sysA sysA :user user :prefill prefill :turnOwnSent turnOwnSent :cardNames (map pairFirst cards) :advisorOk (liveHookOk? advisorResult)))
 
 ; (:m :ref LEONSPEED-TURNTIME :do "milliseconds between two monotonicNs readings, never negative")
 fn nsToMs ns: Int64 -> Int64
@@ -2489,10 +2388,10 @@ fn ! liveTurn! ra: RunArgs repoRoot: String rootDir: String path: String system:
         routeLeft (wallLeft env.wallBudget (- (env.now) state.runStarted))
         modelStartNs (monotonicNs)
         retried (match ra.route
-          ((some rs) (routedCall! ra rs rootDir path turn routeLeft run.session sysA user wrapped.provider
-            (fn [text] (routeVerdict! text ra rootDir repoRoot path routeEnvFor run routeLeft)) env))
+          ((some rs) (routedCall! ra rs rootDir path turn run.session sysA user wrapped.provider
+            (fn [text] (routeVerdict! text ra rootDir repoRoot path routeEnvFor run routeLeft))))
           ((none) (liveProviderWait! wrapped.provider
-          (fn [p attempt] (providerCall (pv/withStable (attractorProvider p prefill (wallLeft env.wallBudget (- (env.now) state.runStarted))) ask.stable) sysA user))
+          (fn [p attempt] (providerCall (attractorProvider p prefill (wallLeft env.wallBudget (- (env.now) state.runStarted))) sysA user))
           (match env.wallBudget
             ((some w) (some (max 0 (- w (optionOr (float64ToInt64 (- (env.now) state.runStarted)) 0)))))
             ((none) none))
@@ -2502,7 +2401,6 @@ fn ! liveTurn! ra: RunArgs repoRoot: String rootDir: String path: String system:
         _retryLogged (appendRetryLines! path turn (pairSecond retried))]
     (liveApply! ra repoRoot rootDir path env wrapped ask (pairFirst retried) (pairSecond retried) turnStartNs (nsToMs (- modelEndNs modelStartNs)) false))
 
-; (:m :ref LEONFIX-04 :do "replyUnits! groups a run of edits of one module after the gate stop drops gate steps and before execution, so the run is one check unit whatever order the reply wrote it in")
 fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: ls/LoopEnv wrapped: rl/ProviderRun ask: LiveAsk response: pv/Turn retries: Int64 turnStartNs: Int64 modelMs: Int64 poolRow: Bool -> (Pair rl/ProviderRun ls/Step)
   (let [run wrapped.run
         state run.state
@@ -2521,9 +2419,6 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
           (fileAppend path (str "(:turn " (stringFromInt64 turn) " :error :" (pv/errorCode e) " :message \"" (c/escapeAsn (pv/errorMessage e)) "\")\n"))
           (fileAppend path (str "(:err :turn " (stringFromInt64 turn) " :class :" (rt/errorClass (pv/errorCode e) (pv/errorMessage e))
             " :code :" (pv/errorCode e) " :retries " (stringFromInt64 retries) " :message \"" (c/escapeAsn (pv/errorMessage e)) "\")\n"))
-          (if (rt/creditRegen? (pv/errorMessage e))
-            (ok? (fileAppend path "(:creditWait :reason \"synthetic balance regenerates ~2%/200min\")\n"))
-            true)
           (let [nextState (rl/withHeadState state turn state.readStreak state.writesPersisted none
                     state.allGateResults state.lastGates "failed" (some "provider") none state.runStarted)
                 nextRun (rl/withState run nextState)]
@@ -2571,7 +2466,7 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   gateOpStop (and (not (listEmpty? ra.gates))
                     (and (listAny? (fn [o] (= (liveOpName o) "gate")) operations)
                       (wallTooShort? (wallLeft env.wallBudget (- (env.now) state.runStarted)) gateMin)))
-                  execOps (tx/replyUnits! rootDir (if gateOpStop (filter (fn [o] (!= (liveOpName o) "gate")) operations) operations))
+                  execOps (if gateOpStop (filter (fn [o] (!= (liveOpName o) "gate")) operations) operations)
                   toolStartNs (monotonicNs)
                   execResult (if parseDefect (pair run (pair "" false))
                     (liveExecOps! execOps ra rootDir repoRoot run.session path execEnv run))
@@ -2583,7 +2478,6 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   turnUsageIn (match response.meta.usage ((some fields) (providerUsageInt fields "inputTokens")) ((none) 0))
                   turnUsageCached (match response.meta.usage ((some fields) (providerUsageInt fields "cachedTokens")) ((none) 0))
                   turnUsageOut (match response.meta.usage ((some fields) (providerUsageInt fields "outputTokens")) ((none) 0))
-                  turnUsageWrite (match response.meta.usage ((some fields) (providerUsageInt fields "cacheWriteTokens")) ((none) 0))
                   executedUsage (rl/withState executed0 (rl/withUsageTotals executed0.state
                     (rl/usageTotalsPlus executed0.state.usageTotals turnUsageIn turnUsageCached turnUsageOut)))
                   executed (rl/withState executedUsage (rl/withBatching executedUsage.state
@@ -2656,16 +2550,11 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   _ (fileAppend path (str "(:turnTime :turn " (stringFromInt64 turn) " :modelMs " (stringFromInt64 modelMs) (if poolRow " :pool true" "") " :gateMs " (stringFromInt64 (nsToMs (- gateEndNs gateStartNs)))
                        " :toolMs " (stringFromInt64 (nsToMs (- toolEndNs toolStartNs))) " :totalMs " (stringFromInt64 (nsToMs (- (monotonicNs) turnStartNs))) ")\n"))
                   _ (fileAppend path (str "(:turn " (stringFromInt64 turn) " :reply \"" (c/escapeAsn normalized) "\")\n"))
-                  _ (fileAppend path (cacheTurnRow turn turnUsageIn turnUsageCached turnUsageWrite))
-                  _ (if (cacheBreak? turn turnUsageIn turnUsageCached turnUsageWrite)
-                      (ok? (fileAppend path (cacheBreakRow turn turnUsageIn turnUsageCached turnUsageWrite ask.stable
-                        (prevStable ra.task wrapped.history historyTokens historyKeep historyToolCap (ctx/contextMaxOlderLinesFor! rootDir)))))
-                      true)
                   _ (let [(edits (jr/editReceiptsOf opReceipts))] (if (stringEmpty? edits) true (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :observation \"" (c/escapeAsn edits) "\")\n")))))
                   _ (if parseDefect (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :parse-defect true)\n"))) true)
                   _ (fileAppend path (str "(:turn " (stringFromInt64 turn) " :proseChars " (stringFromInt64 (at/proseChars reply)) ")\n"))
-                  _ (if (at/attractorOn? (effectiveAttractor ra))
-                      (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :prefixHash \"" (at/prefixHash (effectiveAttractor ra) shapes) "\" :attractors (" (c/joinSep ask.cardNames " ") "))\n")))
+                  _ (if (at/attractorOn? ra.attractor)
+                      (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :prefixHash \"" (at/prefixHash ra.attractor shapes) "\" :attractors (" (c/joinSep ask.cardNames " ") "))\n")))
                       true)
                   _ (if (> (c/echoCount normalized) 0) (ok? (fileAppend path (str (c/malformedLine turn (c/echoCount normalized)) "\n"))) true)
                   done (liveDoneOps? operations)
@@ -2958,7 +2847,7 @@ fn ! liveSetup! ra0: RunArgs repoRoot0: String rootDir: String env: pv/ProviderE
                       liveEnv (ls/LoopEnv :provider call :task ra.task :modeHint (modeOf ra.modeHint)
                         :owns ra.owns :gates ra.gates :rootDir rootDir :budget ra.budget :inputTokenBudget ra.inputTokenBudget
                         :journalPath path :maxRetries 3 :sessionId (some session) :base (some ra.base)
-                        :contextTokens (some tokens) :explicitContext (some? ra.contextTokens) :model (some model) :gateTimeout (some ra.gateTimeout)
+                        :contextTokens (some tokens) :model (some model) :gateTimeout (some ra.gateTimeout)
                         :wallBudget (reservedWall ra.wallBudget (wallSetting cfgText ":wallReserveSec" (defaultWallReserveSec))) :resume none :intent ra.intent :plan ra.plan :specCheck specOn :commit ra.commit :inheritedBase ra.inheritedBase :toolRoot repoRoot
                         :next call :advise (pairFirst hooks) :review (pairSecond hooks)
                         :grade (fn [role sys msg] (liveGrader (wallCappedProvider provider (graderWall ra.wallBudget (- (ao/nowMono) startedAt))) graderIntent graderProfile path sys msg))
@@ -3042,10 +2931,6 @@ fn ! execute ra: RunArgs dry: Bool repoRoot: String rootDir: String -> MainResul
       (if dry (executeDryRun ra repoRoot rootDir env) (executeLive ra repoRoot rootDir env)))
     (rejectWith (str ":error ERR_TOOLROOT :message \"toolRoot has no executable bin/asl: " (c/escapeAsn ra.toolRoot) "\"") 1))
 
-; (:m :ref CTX-RESUME-PIN :do "a session header's :contextTokens is the budget its turns were sized by, so it is inherited only while that run has turns and no result; a header at turn 0 (never started) or a finished one belongs to a new run, whose budget is resolved again, so a stale pin (120000) cannot outlive a deploy that raised the model budget (160000)")
-fn resumeKeepsPin st: ResumeState -> Bool
-  (and (> st.turn 0) (none? st.result))
-
 fn resumed ra: RunArgs st: ResumeState -> RunArgs
   (RunArgs :unit ra.unit :unitTask ra.unitTask :toolRoot ra.toolRoot :task st.task :modeHint st.modeHint :owns st.owns :gates st.gates :backend ra.backend
            :model ra.model :timeout ra.timeout :timeoutSet ra.timeoutSet :queueTimeout ra.queueTimeout
@@ -3054,9 +2939,7 @@ fn resumed ra: RunArgs st: ResumeState -> RunArgs
            :base st.base
            :inheritedBase ra.inheritedBase
            :remote ra.remote
-           :contextTokens (match ra.contextTokens
-                            ((some t) (if (= t 0) none (some t)))
-                            ((none) (if (resumeKeepsPin st) st.contextTokens none)))
+           :contextTokens (match ra.contextTokens ((some t) (if (= t 0) st.contextTokens (some t))) ((none) st.contextTokens))
            :plan ra.plan :commit ra.commit :net ra.net :attractor ra.attractor :nativeTools ra.nativeTools :prefix ra.prefix :resume (some st) :pool ra.pool :parentPid ra.parentPid :route ra.route)
 
 ; (:m :ref LIVELOOP-COMMIT-RED :do "a run commits only when its form says :commit true (COMMIT-REQUEST-EXPLICIT dropped the task-prose scan and left the live path at :commit false); the flag reaches LoopEnv.commit and survives a resume")

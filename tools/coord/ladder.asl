@@ -200,11 +200,11 @@ fn selectOne rows: (List rd/SExpr) writerAlias: String tier: String lanes: (List
           ((some l) (pickOk (list l)))
           ((none) (pickAwait (waitLane rows wfams tier "" lanes) (str "no " tier " lane with allowance outside family " wfam)))))))
 
-; (:m :ref REVIEW-SINGLE-FAMILY :do "how many distinct reviewer families R1 asks for: the (:review :minFamilies N) row of the family table, default one because the principal refused the two-family quorum on 2026-12-03 (node2 2026-11-28 had one reviewer family, aliQwen4Max, and every R1 review waited forever for a second one)")
+; (:m :ref REVIEW-SINGLE-FAMILY :do "how many distinct reviewer families R1 asks for: the (:review :minFamilies N) row of the family table, default 2; node2 2026-11-28 had one reviewer family (aliQwen4Max) and every R1 review waited forever for a second one")
 fn minFamiliesIn rows: (List rd/SExpr) -> Int64
   (match (listHead (filter (fn [(r rd/SExpr)] -> Bool (not (stringEmpty? (rowText r ":minFamilies")))) rows))
     ((some r) (optionOr (stringToInt64 (rowText r ":minFamilies")) 0))
-    ((none) 1))
+    ((none) 2))
 
 fn pickFamilies els: (List Lane) rows: (List rd/SExpr) want: Int64 -> (List Lane)
   (fold (fn [(acc (List Lane)) (l Lane)] -> (List Lane)

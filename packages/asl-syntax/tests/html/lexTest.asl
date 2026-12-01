@@ -591,8 +591,6 @@ fn jsonValueEqual? a: json/Json b: json/Json -> Bool
        ((json/jint i2) (= n1 (int64ToFloat64 i2)))
        ((json/jfloat f2) (= n1 f2))
        (_ false)))
-    ((json/jbig s1)
-     (match b ((json/jbig s2) (= s1 s2)) (_ false)))
     ((json/jstr s1)
      (match b ((json/jstr s2) (= s1 s2)) (_ false)))
     ((json/jarr xs1)

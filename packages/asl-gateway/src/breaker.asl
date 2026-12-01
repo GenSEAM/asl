@@ -28,8 +28,6 @@
       breakerResetTimeout
       breakerIsQuotaError
       breakerIsConcurrency429
-      breakerIsBalanceRegen
-      creditRegenCooldownSec
       breakerIsProviderWideQuota
       breakerScope
       breakerScopeFor
@@ -147,13 +145,6 @@ fn breakerIsQuotaError text: String -> Bool
       (or (stringContains? t "RESOURCE_EXHAUSTED")
         (stringContains? t "QUOTA"))))
 
-; (:m :ref SPEND-PACE-SYN-FLOOR :do "Synthetic's weekly credit limit answers 429 with the body You've exceeded your subscription rate limits (captured 2026-11/12 in node2 gatewayCalls.asn.12); credits regenerate ~2% every 202 min, so this is a wait, not a dead provider: the breaker parks the alias for creditRegenCooldownSec (15 min, enough for the first regeneration probe) instead of a quota streak, and chat.asl retries the same attempt once at this cooldown")
-fn breakerIsBalanceRegen text: String -> Bool
-  (stringContains? (stringLower text) "exceeded your subscription rate limits")
-
-fn creditRegenCooldownSec -> Int64
-  900
-
 ; (:m :ref GW-429-BODY-SAMPLES :do "copy of upstream.modelScopedQuota?: a body naming one model's own limit is not provider-wide; keep in sync")
 fn breakerModelScopedQuota text: String -> Bool
   (or (stringContains? text "Quota exceeded for metric")
@@ -163,11 +154,10 @@ fn breakerModelScopedQuota text: String -> Bool
 ; (:m :tags (breaker pool) :do "a 429 is per-model by default (each free model on a shared provider has its own upstream limit); these markers mean the account itself is out, so the whole provider pool trips instead of just the one model")
 fn breakerIsProviderWideQuota text: String -> Bool
   (let [(t (stringUpper text))]
-    (and (not (breakerIsBalanceRegen text))
     (or (stringContains? t "INSUFFICIENT_QUOTA")
       (and (not (breakerModelScopedQuota text))
         (or (stringContains? t "BILLING")
-          (and (stringContains? t "ACCOUNT") (stringContains? t "QUOTA")))))))
+          (and (stringContains? t "ACCOUNT") (stringContains? t "QUOTA"))))))
 
 ; (:m :ref GW-BREAKER-ALIAS-SCOPE :do "the key a failure counts under: 401, 402, an explicit insufficient_quota body, a monthly cap, and a billing or account-quota body that is not a 429 (or is a 429 while the provider declares an account or group limit row, accountLimited) trip the provider pool; every other failure (a plain 429, a billing-worded 429 on a provider with no account limit, a concurrency 429, 5xx, 4xx) counts on the member's own providerPool:alias key, so one alias's quota never closes its siblings on the same provider")
 fn breakerScopeFor status: Int64 body: String providerPool: String pool: String accountLimited: Bool -> String

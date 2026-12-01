@@ -5,7 +5,7 @@
       requestClose! requestCloseAs! closeOutcomes closeOutcomeOk? ended? unmergedClose? closeOneAs! closeDrain! admitJobsFor admitArgvJobs admitJobsNow! violationForms admitResOf failT! staleStateSweep! closePath depsMerged? depStalled? depBlockWhy ladderDupProblems configAlarm! configWatch! degradedPath configRejectedPath degradedText preflightSig preflightSig? preflightGateWhy preflightNative! preflightWrite! armOf writeArm armExtra withToolRoot! vacuousWrite? vacuousSig vacuousSig? requestRebrief! rebriefDrain! rebriefOne! rebriefPath requestRemodel! remodelRefusal remodelAliasKnown? landedSweep! triageOrder triageSkips? headFirst chainHeadAlarm! operatorFixPath requestOperatorFix! annotationOnly? operatorFixOne! operatorFixDrain! remodelProfilePath remodelProfileOf remodelProfileKnown? requestRemodelP! remodelDrain! remodelOne! remodelAliasOf remodelAliasPath remodelCfg inFlightState? ownedChanges! commitWrite! noEdits? blankSlate? vacuousAround! aheadGreen! baseGreen! baseGreenPath baseGreenNoteN gateInOwns? harnessPath? pinDrop! aheadRedPath reviewFailedSinceWriter? onBaseRun! onBaseEnter! onBaseHeal! attachOrAddIn! outsideOwned! writerOf! baseRef moveA! resolved! depBase! repoBase! aheadMarked? commitsPast? checkOne! gateTimeoutSig gateRowOf gateErrors gateCheckS gateTimeoutSig? gateDoneRes move! waitMore! parkedOf gateTimeoutRequeue! wakeRowsOf wakeErrors freeWake! blockSig reuseWt! baseNote! promoteDev! dispatchedModel unknownWriterFor reviewWriterOf! pickWriteProfile pickWriteProfileH pickWriteProfileX writeProfileFor stalledProfilesOf stalledProfilePath schedPace lightSlotsAt! rungCap hopsSince pfDefaultPatterns pfRowOf pfPatterns pfBackoffS pfMaxInRow pfErrors pfCfg providerFailSig? noCommits? providerHit? providerWaiting? pwLast offerBacklog! leadBacklogCap leadFresh? leadTtlMs nextRung! priorNote! tick! wake! status! drain! stopAll! gitOut gatesRes gatesResN docRowsCheck! redBaseRow redBaseHit redCached! redBefore! redBeforeRefusal refuseRes redOverlayPaths testPath? loadUnit! writeRes! realRes realLaunch attachOrAdd parkedRows! needRows! importCycle! ledgerPath offerStrong! lastTiers tiersOfRows offeredRung! offerPath freshBase! leonTokens leonCost dropRemotes! mergeEnv realPace      settled? realCfg sigKey laneSnapshot refreshWake! availWake! availNames starvedAwait? AwaitScan AvailPlan awaitScan availPlan allowanceOf staggered wakeUpTo! availWakeSpent! deadAwait? startupProblemsFor stopPath requestStop! restartPath draining? requestRestart! restartUntil! flyingIds! restart! loopOnce! runLoop! gatesStage
       stallProbes stallHooks stallStays? stallParked stallStreak stallParkSig stallKept stallResetRow? stallRunOf providerWaitTail? stallInfraWhy stallInfra! aheadRes aheadWriterOf servedAliasIn aheadWriter! reapLeases! leaseDead? holderPid laneDeadRows skipDead rememberDeadLanes! laneDeadPath laneDeadLive laneCause tickBeat! tickBeatPath deployHeld? cuOf launchNow! runPath stopOf modelEscalatedSig modelEscalatedSig? writeFailSig parkModelEscalated! starvedOut? starvedRows starvedCap trimSlashes conductorLeaseSig? conductorStallSig? ladderHopSig? ladderHop! blockedStageIn impossibleWhy! impossibleRecheck! baseHead! impossibleSig? handoffBranches gateFiles retryBlocked! ladderHop! transientWhy! blockedRetryMax retryBackoffS claimFreed? claimHolderGone? retryLast! retriesPath stallRequeue! stallElapsedMs starvedHeld? availPlanAt starvedWakeMin unitOfRow requeuePath requestRequeue! requeueDrain! depWake! wrRowOf wrCfg wrErrors wrMinFreeMb admitWriter? warmWait! writerHeld? slotHolder? freeSlots wrNeedToken? wrIdleMin writerHoldOf warmStill? warmHeldNow? writerWhy! readyWhy! holdNames readyHoldCounts! topHold! readyHoldText! idlePath idleNote! firstCallSeen? warmPath
       attemptsRowOf attemptsErrors attemptsMax writeCounted! fixCredit fixRoundsMax fixCounted! fixBoundSig writeBoundSig lastStopOf tokenCapSig tokensMax writeBound! stageInfraSig? infraCause? infraStreak infraOwnAfter cdFlag! retryWaitMs ownsGone! needsPlanWhy! needsPlanSweep! planWait newStamped reloadArchive! archiveName! archiveFailed! unbranched mergeRedFix! requeueOne! reloadPath requestReload! reloadOne! reloadDrain! unitDigest! countersReset! depWaitSig? depWaiting? depRootsOf waitsOn rootCounts rootsText rootsAll rootsFor rootCountsIn rootsTextIn rootRelease! flowStages flowRowOf flowErrors flowOn? flowOrderOf flowIdle? fixRound? flowClass flowClassOf flowHeldBy ownsHeldIds! fixOwed? flowNarrow? cleaned written flowHeldIn flowHeldPath flowHeldText fixOwed flowNote! flowStep! dwellStates ageS whyOf oldestOf stateRows dwellRowOf dwellErrors dwellBound dwellMarkPath dwellNote! claimWaitWhy! claimWaitIoSig? claimWaitMark! laneWake! readyDwellWhy! laneParkedSig? tierLiveIn? laneLive! laneAlwaysLive writerProfilesOf
-      healEventOf healResume! healReseed! noMergeEvents healEvents! healSweep! healCheck! healEffect! staleCheck! dxRowIn doctorStage! unblockSweep! unblockOne! stateOf ledgersOfRow! rebriefLedger! ledgerDups! graderRetriesPath graderClear! graderUnavailableSig? graderRetries graderWaiting? graderRetry! limitCycleN failSigOf limitCycleRun limitCycleSweep! backlogCount backlogCap backlogHeld? backlogNote! stageTokensFree stageNoToken?
+      healEventOf healResume! healReseed! noMergeEvents healEvents! healSweep! healCheck! healEffect! staleCheck! dxRowIn doctorStage! ledgersOfRow! rebriefLedger! ledgerDups! graderRetriesPath graderClear! graderUnavailableSig? graderRetries graderWaiting? graderRetry! limitCycleN failSigOf limitCycleRun limitCycleSweep! backlogCount backlogCap backlogHeld? backlogNote! stageTokensFree stageNoToken?
       main]
   :i [(asl-tools/coord/greens :a gnz) (asl-tools/coord/deployWindow :a dwn) (asl-tools/coord/leadStream :a ls) (asl-tools/coord/store :a st) (asl-gates/auditLanded :a al) (asl-gates/docLedger :a dl) (asl-tools/coord/grade :a gr) (asl-tools/coord/planImport :a pi) (asl-tools/coord/brief :a bf) (asl-tools/coord/worktree :a w) (asl-tools/coord/sched :a sc) (asl-tools/coord/stall :a stl) (asl-tools/coord/heal :a hl) (asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js) (tools/fleet/freePool :a fp) (tools/fleet/train :a trn) (tools/fleet/leonClient :a lc) (asl-tools/hub/preflight :a hp) (asl-tools/vcs/vcs :a vcs) (asl-tools/vcs/git :a vg)
       (asl-parser/lexer :a lx) (asl-parser/ast :a ast) (asl-tools/coord/reviewStage :a rs) (asl-tools/coord/ladder :a l) (asl-coord/claims :a cl) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/docRows :a dr) (asl-syntax/asl/asn :a asn) (asl-tools/coord/mergeCheck :a mc) (aslGateway/subPace :a sp) (aslGateway/localTime :a lt) (aslGateway/usageLedger :a ul) (aslGateway/subsRefresh :a sr)])
@@ -707,17 +707,6 @@ fn ! baseFlaky! ctx: Ctx u: st/Task c: CUnit res: Res -> CUnit
             (_ (launch! ctx u c1))]
         c1)
       (mergeRedOrFail! ctx u c res.sig res.ms)))
-
-; (:m :ref TRAIN-REBASE-CURRENT-HEAD :do "the base the merge train ran onto (runs/UNIT-merge.base, written at launch) is behind the current dev head: the red it reported is a stale-base red that upstream already fixed while the train ran, so the unit rebases onto the current head and retries, spending neither a failure count nor a fix round")
-fn ! baseMoved! ctx: Ctx u: st/Task c: CUnit -> Bool
-  (let [(ran (stringTrim (readOr (mergeBasePath ctx.dir c.id))))
-        (now (trainHead! ctx u))]
-    (and (not (stringEmpty? ran)) (and (not (stringEmpty? now)) (!= ran now))))
-
-fn ! staleBaseRetry! ctx: Ctx u: st/Task c: CUnit sig: String ms: Int64 -> CUnit
-  (let [(c1 (move! ctx (with c :await "") "merging" "merge" "" 0 0 (str "staleBase rebase: " (verdictSig sig)) ms))
-        (_ (launch! ctx u c1))]
-    c1)
 
 fn ! launch! ctx: Ctx u: st/Task c: CUnit -> CUnit
   (cond
@@ -1639,12 +1628,10 @@ fn ! finish! ctx: Ctx u0: st/Task c: CUnit res0: Res -> Unit
           (match (st/commit! ctx.dir c.id c.epoch c.branch)
             ((ok _) (let [(_ (dropTrains! ctx.dir c.id)) (_ (ok? (pathRemove (baseFlakyPath ctx.dir c.id)))) (_ (pathRemove (mergeRetryPath ctx.dir c.id))) (_ (move! ctx (with (noEpoch c) :await (if (heldAwait? c.await) "" c.await)) "merged" "merge" "" 0 0 "merged" res.ms))] ()))
             ((err e) (let [(_ (mergeFail! ctx u c e res.ms))] ())))
-          (if (and (or (baseRedSig? res.sig) (redSameSig? res.sig)) (baseMoved! ctx u c))
-            (let [(_ (staleBaseRetry! ctx u c res.sig res.ms))] ())
-            (if (and (baseRedSig? res.sig) (not (stringEmpty? (trainHead! ctx u))))
-              (let [(_ (baseHold! ctx u c res.sig res.ms))] ())
-              (let [(_ (if (and (redSameSig? res.sig) (redRecordOn! ctx.dir)) (redTrainRow! ctx u c res.sig) ""))
-                    (_ (mergeRedOrFail! ctx u c res.sig res.ms))] ())))))))
+          (if (and (baseRedSig? res.sig) (not (stringEmpty? (trainHead! ctx u))))
+            (let [(_ (baseHold! ctx u c res.sig res.ms))] ())
+            (let [(_ (if (and (redSameSig? res.sig) (redRecordOn! ctx.dir)) (redTrainRow! ctx u c res.sig) ""))
+                  (_ (mergeRedOrFail! ctx u c res.sig res.ms))] ()))))))
       (else ())))
 
 ; (:m :ref TRAIN-BATCH-BRANCHES :do "when a merge leader finishes, the rows its child wrote for the passengers are applied first, each through finish! as if the passenger's own merge had ended, the members with a verdict of their own before those retried (rebatch, solo), so a retried member's next train never carries one that just merged; a row is applied only while its unit is still merging, unlaunched and at the epoch the batch saw, any other is journalled as (:batchStale) for the lead; the batch and pass files are removed")
@@ -2032,106 +2019,6 @@ fn ! healEvents! ctx: Ctx cfg: hl/Cfg now: Int64 -> (List hl/Event)
 fn ! healLog! dir: String row: String -> Bool
   (ok? (fileAppend (hl/logPath dir) (str row "\n")))
 
-; (:m :ref LEON-SELF-HEAL :do "the blocked classes grouped each pass, one (:healBlocked) row per class only when a count moves, so the journal says how many units sit in each class and which one heal owns; the class heal owns (a repeatCap hold with an infra cause) is requeued through the operator verb, and a unit that is not queued afterwards is journalled as failed, never as healed")
-fn classOrder -> (List String)
-  (list "hold:operator" "hold:limitCycle" "hold:infra" "hold:repeatCap" "hold:other" "witness" "mergeHold" "depWait" "mergeCheck" "needsPlan" "noBrief" "other")
-
-fn classWhy cls: String -> String
-  (cond
-    ((= cls "hold:operator") "an operator hold is freed only by conductor release")
-    ((= cls "hold:limitCycle") "a limitCycle hold is freed only by rebrief, remodel or release")
-    ((= cls "hold:infra") "heal requeues it: a pool, lease, stall or txn failure a rerun clears")
-    ((= cls "hold:repeatCap") "the same failure repeated; the cause is the unit's own and needs a code fix")
-    ((= cls "hold:other") "a hold heal does not own")
-    ((= cls "witness") "a review witness waits on the lead")
-    ((= cls "mergeHold") "a mergeCheck hold wakes when its lead-stream cause clears")
-    ((= cls "depWait") "a dependency in :after is not merged")
-    ((= cls "mergeCheck") "a mergeCheck verdict needs a rebase on the current base or a code fix")
-    ((= cls "needsPlan") "a writeCap, vacuous, docRows or empty write needs a plan")
-    ((= cls "noBrief") "no task text: nothing to brief, and heal writes no briefs")
-    (else "no auto rule for this class"))
-
-fn unblockPath dir: String -> String
-  (str dir "/unblock.asn")
-
-fn classPath dir: String -> String
-  (str dir "/blockedClasses.asn")
-
-fn unblockKeyOf cls: String sig: String -> String
-  (str cls "|" (repeatKeyOf sig))
-
-fn unblockRows dir: String -> (List String)
-  (filter (fn [(l String)] -> Bool (stringStartsWith? l "(:unblock ")) (stringLines (readOr (unblockPath dir))))
-
-fn ! unblockSeen? dir: String id: String key: String -> Bool
-  (listAny? (fn [(l String)] -> Bool (and (= (quotedAfter l ":unit \"") id) (= (quotedAfter l ":key \"") key))) (unblockRows dir))
-
-fn ! unblockCount dir: String id: String key: String -> Int64
-  (listLength (filter (fn [(l String)] -> Bool (and (= (quotedAfter l ":unit \"") id) (= (quotedAfter l ":key \"") key))) (unblockRows dir)))
-
-; (:m :ref LEON-SELF-HEAL :do "one unblock attempt lands in the ledger before anything is claimed: the row carries ok and the reason, an attempt counts against the case's :attempts whether it moved the unit or not, and only an ok row goes to the journal, the rest to healLog")
-fn ! unblockNote! ctx: Ctx id: String cls: String key: String ok: Bool why: String -> Bool
-  (let [(row (str "(:unblock :unit " (st/q id) " :class " (st/q cls) " :key " (st/q key) " :ok " (if ok "true" "false") " :why " (st/q why) " :at " (n (nowMs)) ")"))
-        (_ (healLog! ctx.dir row))]
-    (and (ok? (fileAppend (unblockPath ctx.dir) (str row "\n")))
-         (if ok (ok? (fileAppend (journalPath ctx.dir) (str row "\n"))) true)))
-
-fn ! stateOf ctx: Ctx id: String -> String
-  (match (cuOf (readCUnits! ctx.dir) id) ((some c) c.st) ((none) "absent"))
-
-; (:m :ref LEON-SELF-HEAL :do "requeueOne! is the verb and the store is the proof: a unit whose condition row is not queued after the call did not move, so the attempt is noted failed with the state it kept; a unit younger than :graceS waits for the next pass without spending an attempt")
-fn ! unblockOne! ctx: Ctx units: (List st/Task) cfg: hl/Cfg c: CUnit cls: String key: String now: Int64 -> (Pair Bool String)
-  (if (>= (unblockCount ctx.dir c.id key) cfg.attempts) (pair false "attempts spent")
-    (if (and (> c.since 0) (< (- now c.since) (* cfg.graceS 1000))) (pair false "")
-      (if (not (requeueOne! ctx units c.id)) (pair false "requeue changed no state")
-        (let [(st2 (stateOf ctx c.id))]
-          (if (= st2 "queued") (pair true "") (pair false (str "state after requeue is " st2)))))))
-
-fn countIs xs: (List String) x: String -> Int64
-  (listLength (filter (fn [(y String)] -> Bool (= y x)) xs))
-
-fn countIn text: String cls: String -> Int64
-  (let [(at (optionOr (stringIndexOf text (str cls "=")) -1))]
-    (if (< at 0) 0
-      (let [(rest (optionOr (stringSlice text (+ at (stringLength (str cls "="))) (stringLength text)) ""))]
-        (optionOr (stringToInt64 (stringTrim (optionOr (listHead (stringSplit rest ";")) "0"))) 0))))
-
-fn classText clss: (List String) -> String
-  (stringJoin (filter (fn [(s String)] -> Bool (not (stringEmpty? s)))
-                      (map (fn [(cl String)] -> String
-                             (let [(k (countIs clss cl))]
-                               (if (= k 0) "" (str cl "=" (n k) "; "))))
-                           (classOrder))) "")
-
-fn ! unitClass units: (List st/Task) c: CUnit -> String
-  (let [(cls (hl/classOf c.st c.await c.sig))]
-    (if (and (none? (listFind (fn [(u st/Task)] -> Bool (= u.id c.id)) units)) (= cls "other")) "noBrief" cls))
-
-fn ! unblockSweep! ctx: Ctx units: (List st/Task) cfg: hl/Cfg now: Int64 -> Int64
-  (let [(bl (filter (fn [(c CUnit)] -> Bool (= c.st "blocked")) (readCUnits! ctx.dir)))
-        (pre (map (fn [(c CUnit)] -> String (unitClass units c)) bl))
-        (tried (map (fn [(c CUnit)] -> (Pair Bool String)
-                      (let [(cls (unitClass units c))
-                            (key (unblockKeyOf cls c.sig))
-                            (u (listFind (fn [(x st/Task)] -> Bool (= x.id c.id)) units))]
-                        (if (not (hl/autoClass? cls)) (pair false "")
-                          (if (unblockSeen? ctx.dir c.id key) (pair false "")
-                            (if (none? u) (let [(_ (unblockNote! ctx c.id cls key false "no task text"))] (pair false ""))
-                              (let [(r (unblockOne! ctx units cfg c cls key now))
-                                    (_ (if (or (pairFirst r) (not (stringEmpty? (pairSecond r)))) (unblockNote! ctx c.id cls key (pairFirst r) (pairSecond r)) false))]
-                                r)))))) bl))
-        (done (listLength (filter (fn [(r (Pair Bool String))] -> Bool (pairFirst r)) tried)))
-        (post (classText (map (fn [(c CUnit)] -> String (unitClass units c)) (filter (fn [(c CUnit)] -> Bool (= c.st "blocked")) (readCUnits! ctx.dir)))))
-        (prev (stringTrim (readOr (classPath ctx.dir))))]
-    (if (= post prev) done
-      (let [(_ (fileWrite (classPath ctx.dir) (str post "\n")))
-            (_ (map (fn [(cl String)] -> Bool
-                      (let [(k (countIs pre cl)) (was (countIn prev cl))]
-                        (if (= k was) true
-                          (ok? (fileAppend (journalPath ctx.dir) (str "(:healBlocked :class " (st/q cl) " :n " (n k) " :act " (if (hl/autoClass? cl) "true" "false") " :why " (st/q (classWhy cl)) " :at " (n now) ")\n"))))))
-                    (classOrder)))]
-        done)))
-
 ; (:m :ref LEON-SELF-HEAL :do "the doctor brief names what to read: journal, escalations, ladder, heal log, the run dir, and per case unit its cond row and train attempts")
 fn healReads dir: String k: hl/Case -> (List (Pair String String))
   (listAppend (list (pair "journal" (journalPath dir)) (pair "escalations" (escalationsPath dir)) (pair "ladder" (ladderPath dir)) (pair "healLog" (hl/logPath dir)) (pair "runs" (runsDir dir)))
@@ -2223,45 +2110,19 @@ fn ! healReseed! ctx: Ctx path: String -> String
               (_ (trn/copyArtefacts! (with o :scratch path)))]
           (if (fileExists? (str path "/asl/host/out/libaslrt.a")) "" (str "reseedHostOut: libaslrt.a still missing under " path))))))
 
-; (:m :ref LEON-SELF-HEAL :do "a state fix is healed only when the store shows the move: snapshot each unit state before the verb and count it moved only when the post state differs from that snapshot and equals the verb's target (queued for requeue, merging or queued for resume), never by the verb Bool; an empty unit list or a unit still absent, running or writing is stuck, so healRun! escalates the case and no (:healed) row is written for work that did not happen")
-fn expectedAfter op: String -> (List String)
-  (if (= op "requeue") (list "queued") (list "merging" "queued"))
-
-fn ! stateBefore! ctx: Ctx ids: (List String) -> (List (Pair String String))
-  (map (fn [(id String)] -> (Pair String String) (pair id (stateOf ctx id))) ids)
-
-fn healMoved ctx: Ctx op: String before: (List (Pair String String)) id: String -> Bool
-  (let [(pre (match (listFind (fn [(p (Pair String String))] -> Bool (= (pairFirst p) id)) before)
-               ((some p) (pairSecond p))
-               ((none) "absent")))
-        (post (stateOf ctx id))]
-    (and (!= post pre) (listContains? (expectedAfter op) post)))
-
-fn ! healMoveWhy ctx: Ctx op: String before: (List (Pair String String)) ids: (List String) -> String
-  (if (listEmpty? ids)
-    "no units named: the verb moves nothing"
-    (let [(stuck (filter (fn [(id String)] -> Bool (not (healMoved ctx op before id))) ids))]
-      (if (listEmpty? stuck) "" (str "no state change for " (stringJoin stuck ",") ": the store does not show " op " moving the unit"))))
-
 ; (:m :ref LEON-SELF-HEAL :do "the thin effect runner: each effect returns empty when it ran, else the reason, and a reason stops the rest of the case's effects")
 fn ! healEffect! ctx: Ctx cfg: hl/Cfg units: (List st/Task) k: hl/Case e: hl/Effect -> String
   (cond
     ((= e.op "doctor") (healDoctor! ctx cfg k))
     ((= e.op "dedupe") (let [(_ (healLog! ctx.dir (str "(:dedupe :key " (st/q k.key) " :unit " (st/q e.arg) " :at " (n (nowMs)) ")")))] ""))
     ((= e.op "requeue")
-      (let [(before (stateBefore! ctx e.units))
-            (_ (map (fn [(id String)] -> Bool (requeueOne! ctx units id)) e.units))
-            (done (filter (fn [(id String)] -> Bool (healMoved ctx "requeue" before id)) e.units))
-            (why (healMoveWhy ctx "requeue" before e.units))
-            (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op requeue :units " (st/qList e.units) " :requeued " (st/qList done) " :stuck " (st/q why) " :at " (n (nowMs)) ")")))]
-        why))
+      (let [(done (filter (fn [(id String)] -> Bool (requeueOne! ctx units id)) e.units))
+            (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op requeue :units " (st/qList e.units) " :requeued " (st/qList done) " :at " (n (nowMs)) ")")))]
+        ""))
     ((= e.op "resume")
-      (let [(before (stateBefore! ctx e.units))
-            (_ (map (fn [(id String)] -> Bool (healResume! ctx units id)) e.units))
-            (done (filter (fn [(id String)] -> Bool (healMoved ctx "resume" before id)) e.units))
-            (why (healMoveWhy ctx "resume" before e.units))
-            (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op resume :units " (st/qList e.units) " :resumed " (st/qList done) " :stuck " (st/q why) " :at " (n (nowMs)) ")")))]
-        why))
+      (let [(done (filter (fn [(id String)] -> Bool (healResume! ctx units id)) e.units))
+            (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op resume :units " (st/qList e.units) " :resumed " (st/qList done) " :at " (n (nowMs)) ")")))]
+        ""))
     ((= e.op "reseedHostOut")
       (let [(why (healReseed! ctx e.arg))
             (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op reseedHostOut :path " (st/q e.arg) " :result " (st/q (if (stringEmpty? why) "ok" why)) " :at " (n (nowMs)) ")")))]
@@ -2341,13 +2202,12 @@ fn ! healSweep! ctx: Ctx units: (List st/Task) -> Int64
           ((err e) (let [(_ (ls/emitAt! (dirOf ctx.dir) (nowMs) "conductor" "warn" "healUnreadable" "heal" "" e))] 0))
           ((ok ks0)
             (let [(now (nowMs))
-                  (unblocked (unblockSweep! ctx units cfg now))
                   (ks1 (fold (fn [(ks (List hl/Case)) (k hl/Case)] -> (List hl/Case) (healCheck! ctx cfg units now ks k)) ks0 ks0))
                   (ks2 (fold (fn [(ks (List hl/Case)) (ev hl/Event)] -> (List hl/Case) (healDecide! ctx cfg units ks ev)) ks1 (healEvents! ctx cfg now)))
                   (after (hl/casesText ks2))
                   (tmp (str (hl/casesPath ctx.dir) "." (n (procSelf)) ".tmp"))
                   (_ (if (= after before) (ok ()) (match (fileWrite tmp after) ((ok _) (pathRename tmp (hl/casesPath ctx.dir))) ((err m) (err m)))))]
-              (+ unblocked (listLength (filter (fn [(k hl/Case)] -> Bool (not (stringContains? before (hl/renderCase k)))) ks2)))))))))
+              (listLength (filter (fn [(k hl/Case)] -> Bool (not (stringContains? before (hl/renderCase k)))) ks2))))))))
 
 ; (:m :ref LEON-SELF-HEAL :do "the doctor's (:dx ...) row in Leon's output, which may sit escaped inside the receipt's :result string: the first balanced form from (:dx after unescaping quotes and newlines")
 fn dxRowIn out: String -> String

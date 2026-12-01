@@ -2,7 +2,7 @@
   :x [buildRetryBrief costForm batchingRates reinforceWhyFor escalationNear nowForm noWriteNudge gateNow
       advisorSummary advisorSkip parseAdvice parseSpecVerdict digestLine evidenceDigest advisorGateOutput advisorOpLine
       makeGateRec makeReceiptRec gateResultParts verdictMet verdictMissing adviceNext adviceWhy adviceAvoid escapeAsn
-      providerRetryPause hintedPause chargeSeconds junkReply? junkTurn errorTransient errorClass httpStatusIn retryTurn! retryTurnWaiting! retryTurnCredit! creditRegen? creditPauseSec allDown? GateRec ReceiptRec AdviceRec SpecVerdict]
+      providerRetryPause hintedPause chargeSeconds junkReply? junkTurn errorTransient errorClass httpStatusIn retryTurn! retryTurnWaiting! allDown? GateRec ReceiptRec AdviceRec SpecVerdict]
   :i [(aslAgent/context :a ctx) (aslAgent/providers :a pv) (aslAgent/firstError :a fe)])
 
 ; (:m :ref LEON-CAPS :do "a transport error is transient (429, 408, 5xx, timeout, connection reset, empty body, gateway or queue trouble) and is retried with backoff under the wall budget, or permanent (4xx, unknown codes) and is surfaced at once; ERR_VENDOR with no status in its message stays transient as before, because the gateway reports unreadable and statusless failures through it")
@@ -93,21 +93,18 @@ fn budgetOpen left: (Option Int64) -> Bool
   (match left ((some n) (> n 0)) ((none) true))
 
 fn ! retryTurn! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Turn) maxRetries: Int64 configured: (List Int64) budgetLeft: (Option Int64) sleep: (fn [Int64] -> Bool) now: (fn [] -> Float64) -> (Pair pv/Turn Int64)
-  (let [(res (retryTurnLoop! provider call (max 0 maxRetries) configured budgetLeft sleep now 0))]
-    (pair (pairFirst res) (pairFirst (pairSecond res))))
+  (retryTurnLoop! provider call (max 0 maxRetries) configured budgetLeft sleep now 0)
 
-; (:m :do "the quick retries also carry whether any refused attempt was the Synthetic weekly-credit 429: the credit wording of the first attempt is replaced by the gateway's cooldown text by the third, so a turn that saw the balance keeps its credit budget without trusting the last message alone")
-fn ! retryTurnLoop! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Turn) maxRetries: Int64 configured: (List Int64) budgetLeft: (Option Int64) sleep: (fn [Int64] -> Bool) now: (fn [] -> Float64) retries: Int64 -> (Pair pv/Turn (Pair Int64 Bool))
+fn ! retryTurnLoop! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Turn) maxRetries: Int64 configured: (List Int64) budgetLeft: (Option Int64) sleep: (fn [Int64] -> Bool) now: (fn [] -> Float64) retries: Int64 -> (Pair pv/Turn Int64)
   (let [started (now)
         raw (call provider retries)
         turn (match raw.reply
                ((ok (some text)) (if (junkReply? text) (junkTurn raw) raw))
                (_ raw))
-        sawCredit (match turn.reply ((err error) (creditRegen? (pv/errorMessage error))) ((ok _) false))
         spent (chargeSeconds (- (now) started))
         afterCall (match budgetLeft ((some n) (some (max 0 (- n spent)))) ((none) none))]
     (match turn.reply
-      ((ok _) (pair turn (pair retries sawCredit)))
+      ((ok _) (pair turn retries))
       ((err error)
         (let [transient (errorTransient (pv/errorCode error) (pv/errorMessage error))
               basePause (providerRetryPause transient (+ retries 1) configured afterCall)
@@ -120,40 +117,26 @@ fn ! retryTurnLoop! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Tu
             (let [waited (if (> pause 0) (sleep pause) true)
                   left (match afterCall ((some n) (some (max 0 (- n pause)))) ((none) none))]
               (if waited
-                (let [(next (retryTurnLoop! turn.provider call maxRetries configured left sleep now (+ retries 1)))]
-                  (pair (pairFirst next) (pair (pairFirst (pairSecond next)) (or sawCredit (pairSecond (pairSecond next))))))
-                (pair turn (pair retries sawCredit))))
-            (pair turn (pair retries sawCredit)))))))
+                (retryTurnLoop! turn.provider call maxRetries configured left sleep now (+ retries 1))
+                (pair turn retries)))
+            (pair turn retries)))))) 
 
 ; (:m :ref LEON-TURN-ALLDOWN-WAIT :do "the gateway answers a call that no model of the route took with 502 no model answered, or 503 when every pool is in breaker cooldown; both are all down, a state that passes in minutes, unlike an auth or request error")
 fn allDown? message: String -> Bool
   (or (stringContains? message "no model answered") (stringContains? message "in circuit-breaker cooldown"))
 
-; (:m :ref SPEND-PACE-SYN-FLOOR :do "Synthetic's weekly credits answer 429 with You've exceeded your subscription rate limits; the balance refills ~2% every 202 min, so the turn waits and retries instead of ending the unit, and the stop reason stays distinguishable from a dead provider because the message keeps this wording")
-fn creditRegen? message: String -> Bool
-  (stringContains? (stringLower message) "exceeded your subscription rate limits")
-
-; (:m :ref SPEND-PACE-SYN-FLOOR :do "seconds between two regeneration probes: 10 min, the same cadence the gateway waits before its own probe; 15 min of refill at 2%/202 min already covers an ordinary call")
-fn creditPauseSec -> Int64
-  600
-
 fn ! offsetCall call: (fn [pv/Provider Int64] -> pv/Turn) base: Int64 -> (fn [pv/Provider Int64] -> pv/Turn)
   (fn [p a] (call p (+ a base)))
 
-; (:m :ref LEON-TURN-ALLDOWN-WAIT :do "a turn whose quick retries all got an all-down reply no longer ends the unit: it sleeps the reply's Retry-After, else pauseSec, while that pause fits both the all-down budget waitLeft and the wall budget left, then runs the same call again with the same session and attempt numbers that keep counting; any other error, a spent budget or a pause past the wall returns the turn as before; creditWait is the balanceRegen budget: a Synthetic weekly-credit reply waits creditPauseSec between probes until that budget or the wall is spent, so the unit lives inside its wall while credits refill instead of ending with :stop provider")
+; (:m :ref LEON-TURN-ALLDOWN-WAIT :do "a turn whose quick retries all got an all-down reply no longer ends the unit: it sleeps the reply's Retry-After, else pauseSec, while that pause fits both the all-down budget waitLeft and the wall budget left, then runs the same call again with the same session and attempt numbers that keep counting; any other error, a spent budget or a pause past the wall returns the turn as before")
 fn ! retryTurnWaiting! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Turn) maxRetries: Int64 configured: (List Int64) budgetLeft: (Option Int64) sleep: (fn [Int64] -> Bool) now: (fn [] -> Float64) waitLeft: Int64 pauseSec: Int64 -> (Pair pv/Turn Int64)
-  (waitRound! provider call (max 0 maxRetries) configured budgetLeft sleep now (max 0 waitLeft) (max 1 pauseSec) 0 0 false)
+  (waitRound! provider call (max 0 maxRetries) configured budgetLeft sleep now (max 0 waitLeft) (max 1 pauseSec) 0)
 
-fn ! retryTurnCredit! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Turn) maxRetries: Int64 configured: (List Int64) budgetLeft: (Option Int64) sleep: (fn [Int64] -> Bool) now: (fn [] -> Float64) waitLeft: Int64 pauseSec: Int64 creditLeft: Int64 -> (Pair pv/Turn Int64)
-  (waitRound! provider call (max 0 maxRetries) configured budgetLeft sleep now (max 0 waitLeft) (max 1 pauseSec) 0 (max 0 creditLeft) false)
-
-; (:m :do "pinned carries a credit 429 the quick retries saw into the later rounds: while a pinned turn meets an all-down cooldown reply, it waits the credit pause and the credit budget instead of the short all-down one, until a round succeeds or a permanent error ends it")
-fn ! waitRound! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Turn) maxRetries: Int64 configured: (List Int64) budgetLeft: (Option Int64) sleep: (fn [Int64] -> Bool) now: (fn [] -> Float64) waitLeft: Int64 pauseSec: Int64 base: Int64 creditLeft: Int64 pinned: Bool -> (Pair pv/Turn Int64)
+fn ! waitRound! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Turn) maxRetries: Int64 configured: (List Int64) budgetLeft: (Option Int64) sleep: (fn [Int64] -> Bool) now: (fn [] -> Float64) waitLeft: Int64 pauseSec: Int64 base: Int64 -> (Pair pv/Turn Int64)
   (let [started (now)
         res (retryTurnLoop! provider (offsetCall call base) maxRetries configured budgetLeft sleep now 0)
         turn (pairFirst res)
-        sawCredit (pairSecond (pairSecond res))
-        total (+ base (pairFirst (pairSecond res)))
+        total (+ base (pairSecond res))
         spent (chargeSeconds (- (now) started))
         left (match budgetLeft ((some n) (some (max 0 (- n spent)))) ((none) none))]
     (match turn.reply
@@ -161,16 +144,12 @@ fn ! waitRound! provider: pv/Provider call: (fn [pv/Provider Int64] -> pv/Turn) 
       ((err e)
         (let [message (pv/errorMessage e)
               hint (pv/retryAfterSec message)
-              sticky (or pinned sawCredit)
-              creditMsg (creditRegen? message)
-              credit (or creditMsg (and sticky (allDown? message)))
-              pause (if credit (creditPauseSec) (if (> hint 0) hint pauseSec))
-              fitsWall (match left ((some n) (< pause n)) ((none) true))
-              fitsWait (if credit (<= pause creditLeft) (<= pause waitLeft))]
-          (if (and (or (allDown? message) credit) (and fitsWait fitsWall))
+              pause (if (> hint 0) hint pauseSec)
+              fitsWall (match left ((some n) (< pause n)) ((none) true))]
+          (if (and (allDown? message) (and (<= pause waitLeft) fitsWall))
             (if (sleep pause)
               (waitRound! turn.provider call maxRetries configured (match left ((some n) (some (- n pause))) ((none) none))
-                sleep now (if credit waitLeft (- waitLeft pause)) pauseSec (+ total 1) (if credit (- creditLeft pause) creditLeft) (or sticky creditMsg))
+                sleep now (- waitLeft pause) pauseSec (+ total 1))
               (pair turn total))
             (pair turn total))))))
 

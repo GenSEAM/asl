@@ -92,46 +92,6 @@ fn ! adopt! cache: String root: String dir: String -> Int64
     (do (eprintln (str "(:cli contentHit :dir \"" dir "\")")) 0)
     (staleFail cache dir (str "cannot rewrite " (nc/headPath cache root))))
 
-; (:m :ref CLI-STALE-BY-CONTENT :do "a headless or stale head is matched byte for byte against complete cli-KEY entries before any lock, prefiltered by each dep's size against the entry's src snapshot, so identical content adopts a warm CLI with no seed, asl1 or clang spawn; entries whose deps miss a prelude/native source are skipped")
-fn ! sizeOf path: String -> Int64
-  (match (fileStat path) ((ok st) st.size) ((err _) (- 0 1)))
-
-fn ! sizeSame? root: String dir: String deps: (List String) -> Bool
-  (match (listHead deps)
-    ((none) true)
-    ((some p) (and (= (sizeOf (nc/underRoot root p)) (sizeOf (str dir "/src/" p)))
-                   (sizeSame? root dir (optionOr (listTail deps) (list))))))
-
-fn ! depLines dir: String -> (List String)
-  (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (stringLines (resultOr (fileReadString (str dir "/deps")) "")))
-
-fn ! coversNatives? root: String deps: (List String) -> Bool
-  (listAll? (fn [(n String)] -> Bool (listContains? deps (str "asl/prelude/native/" n)))
-    (filter (fn [(n String)] -> Bool (stringEndsWith? n ".asl")) (resultOr (dirList (str root "/asl/prelude/native")) (list))))
-
-fn ! candidate? root: String dir: String -> Bool
-  (if (not (sys/executable? (str dir "/bin")))
-    false
-    (let [(deps (depLines dir))]
-      (and (not (listEmpty? deps))
-        (and (coversNatives? root deps)
-          (and (sizeSame? root dir deps) (nc/sameOrVerified? root dir deps))))))
-
-fn ! contentHitIn! root: String cache: String names: (List String) -> String
-  (match (listHead names)
-    ((none) "")
-    ((some n) (let [(dir (str cache "/" n))]
-                (if (candidate? root dir) dir (contentHitIn! root cache (optionOr (listTail names) (list)))))))
-
-fn ! contentHit! root: String cache: String -> String
-  (match (dirList cache)
-    ((err _) "")
-    ((ok names) (contentHitIn! root cache (filter (fn [(n String)] -> Bool (stringStartsWith? n "cli-")) names))))
-
-fn ! findHit! root: String cache: String lookup: (fn [String String] -> (Pair String String)) -> (Pair String String)
-  (let [(local (contentHit! root cache))]
-    (if (not (stringEmpty? local)) (pair local "") (lookup root cache)))
-
 ; (:m :ref BIN-ASL-ASL :do "build is the in-process verify-or-rebuild of the builder (exit code); the caller holds no lock")
 fn ! refreshBody! root: String cache: String cmd: (List String) build: (fn [String String] -> Int64) -> Int64
   (refreshKeyed! root cache cmd (fn [(r String) (c String)] -> (Pair String String) (pair "" "")) build)
@@ -140,7 +100,7 @@ fn ! refreshBody! root: String cache: String cmd: (List String) build: (fn [Stri
 fn ! refreshLocked! root: String cache: String cmd: (List String) lookup: (fn [String String] -> (Pair String String)) build: (fn [String String] -> Int64) -> Int64
   (if (or (nc/kept? root (headDir cache root) (nc/headPath cache root) cmd) (nc/relayPinned? root (headDir cache root) (nc/headPath cache root) cmd))
     (do (eprintln "asl: native CLI pinned: kept for this command") 0)
-  (let [found (findHit! root cache lookup)]
+  (let [found (lookup root cache)]
    (if (not (stringEmpty? (pairFirst found)))
     (adopt! cache root (pairFirst found))
   (let [head (nc/headPath cache root)
@@ -157,7 +117,7 @@ fn ! refreshLocked! root: String cache: String cmd: (List String) lookup: (fn [S
         ((err why) (staleFail cache dir0 why))
         ((ok waited)
           (let [_got (if (> waited 0) (do (eprintln (str "(:wait :nativeCli :ms " (stringFromInt64 (* waited 1000)) " :lock got)")) true) false)
-                again (pairFirst (findHit! root cache lookup))
+                again (pairFirst (lookup root cache))
                 dir1 (headDir cache root)]
             (cond
               ((not (stringEmpty? again)) (let [rc (adopt! cache root again)] (do (pathRemove lock) rc)))

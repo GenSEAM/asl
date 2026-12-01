@@ -1,5 +1,5 @@
 (module asl-tools/coord/heal
-  :x [Cfg Event Case Effect Dx cfgOf cfgErrors healRowOf fixes keyOf caseOf putCase decide onDx onLost onRunFail onFixMerged onFixFailed classOf autoClass? infraSig?
+  :x [Cfg Event Case Effect Dx cfgOf cfgErrors healRowOf fixes keyOf caseOf putCase decide onDx onLost onRunFail onFixMerged onFixFailed
       renderCase parseCase casesText casesOf dxOf dxErrors staleWhy briefText healDir casePath casesPath logPath dxPath briefPath fixIdOf splitIds joinIds]
   :i [(asl-tools/coord/store :a st)])
 
@@ -48,34 +48,6 @@ fn cfgOf row: String -> Cfg
 ; (:m :do "the closed enum of state fixes the conductor executes; any other :fix is refused; reseedHostOut is the first recipe (node2 2026-11-28 knowCards derivedFailed: the train scratch lost asl/host/out/libaslrt.a)")
 fn fixes -> (List String)
   (list "requeue" "reseedHostOut" "killStage" "clearStale")
-
-; (:m :ref LEON-SELF-HEAL :do "an environment failure a rerun or a restart clears without a person: the pool went unreachable or restarted, a stage died or timed out, the lease was lost, the writer stalled, or a txn the deployed tree already fixes aborted; a repeatCap hold with one of these is the only held class heal owns, every other hold is a person's")
-fn infraSig? sig: String -> Bool
-  (listAny? (fn [(w String)] -> Bool (stringContains? sig w))
-            (list "pool unreachable" "pool restarted, task lost" "stage died without a result" "stage timeout" "leaseLost" "stage run row lost" "lease ended before" "stalled: " "ERR_TXN_ABORTED" "ERR_WRITE_WHOLE_FILE"))
-
-; (:m :ref LEON-SELF-HEAL :do "the reason class of a blocked unit by what owns it: an operator or limitCycle hold is a person's, a repeatCap hold is heal's only when its cause is infra (hold:infra), any other hold and a review witness wait on a person, mergeHold wakes on its lead-stream cause, depWait on its :after chain, mergeCheck needs a rebase, needsPlan a plan, other has no rule")
-fn classOf st: String await: String sig: String -> String
-  (cond
-    ((and (= st "blocked") (= await "hold"))
-      (cond
-        ((stringStartsWith? sig "hold: operator") "hold:operator")
-        ((stringStartsWith? sig "hold: limitCycle") "hold:limitCycle")
-        ((stringStartsWith? sig "hold: repeatCap") (if (infraSig? sig) "hold:infra" "hold:repeatCap"))
-        (else "hold:other")))
-    ((= await "mergeHold") "mergeHold")
-    ((= await "witness") "witness")
-    ((and (= st "blocked") (stringStartsWith? sig "waitedOut: deps")) "depWait")
-    ((and (= st "blocked") (stringStartsWith? sig "mergeCheck")) "mergeCheck")
-    ((and (= st "blocked")
-          (or (or (stringStartsWith? sig "writeCap") (stringStartsWith? sig "docRows"))
-              (or (stringStartsWith? sig "vacuous") (or (stringStartsWith? sig "noEdit") (stringStartsWith? sig "modelEscalated"))))) "needsPlan")
-    ((= st "blocked") "other")
-    (else ""))
-
-; (:m :ref LEON-SELF-HEAL :do "the one blocked class heal unblocks by itself: a repeatCap hold whose cause is infra, because a rerun or a restart is the fix; an operator hold, a limitCycle hold, a dependency whose root is blocked, a mergeCheck verdict and a unit that needs a plan stay where they are and are journalled")
-fn autoClass? cls: String -> Bool
-  (= cls "hold:infra")
 
 ; (:m :do "one key per kind and masked signature, safe as a file name")
 fn keyOf kind: String norm: String -> String
