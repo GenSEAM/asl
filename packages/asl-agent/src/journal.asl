@@ -869,6 +869,7 @@ fn opShapes -> (List (Pair String String))
         (pair "read" "(:step :op \"read\" :file f)")
         (pair "query" "(:step :op \"query\" :query s)")
         (pair "outline" "(:step :op \"outline\" :file f)")
+        (pair "intel" "(:step :op \"intel\" :sub impact)")
         (pair "check" "(:step :op \"check\" :file f)")
         (pair "diff" "(:step :op \"diff\")")
         (pair "flush" "(:step :op \"flush\")")
@@ -900,6 +901,7 @@ fn opShapes -> (List (Pair String String))
 fn opOptional -> (List (Pair String String))
   (list (pair "read" "(read :symbol :anchor :start :end)")
         (pair "query" "(query :in :limit)")
+        (pair "intel" "(intel :file :symbol :target :filter)")
         (pair "evidence" "(evidence :exit)")
         (pair "need" "(need :symbol)")
         (pair "done" "(done :commit)")
@@ -917,6 +919,7 @@ fn opChoices -> (List (Pair String String))
   (list (pair "query" "(query :in (code text all))")
         (pair "manage" "(manage :action (spawn poll tail send kill list))")
         (pair "observe" "(observe :dim (callers status coverage tokenCost memory session))")
+        (pair "intel" "(intel :sub (outline impact coupling graph deadcode complexity stubs query))")
         (pair "research" "(research :depth (flash deep exhaustive))")
         (pair "crawl" "(crawl :distill (text asn))"))
 
@@ -927,7 +930,9 @@ fn entriesFor table: (List (Pair String String)) ops: (List String) -> String
 fn opsRow ops: (List String) shapes: (List String) -> String
   (let [optional (entriesFor (opOptional) ops)
         choices (entriesFor (opChoices) ops)]
-    (str "(:ops :raw \"code with quotes, backslashes or many lines: :raw and a fenced block on the following lines\" :forms (" (quoted shapes) ")"
+    (str "(:ops :raw \"code with quotes, backslashes or many lines: :raw and a fenced block on the following lines\""
+         " :beforeEdit \"before an edit whose callers you have not located, one batch: (:step :op observe :dim callers :symbol name) lists the callers and (:step :op intel :sub impact :symbol name) the files it changes, instead of reading whole files\""
+         " :forms (" (quoted shapes) ")"
          (if (stringEmpty? optional) "" (str " :optional (" optional ")"))
          (if (stringEmpty? choices) "" (str " :choices (" choices ")"))
          ")"))
