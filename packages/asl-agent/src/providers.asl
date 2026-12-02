@@ -674,10 +674,11 @@ fn searchResponse s: String bs: Bytes n: Int64 i: Int64 -> (Option String)
         ((some body) (some body))
         (none (searchResponse s bs n (+ p 1))))))
 
+; (:m :ref JSON-STRICT-NUM :do "a recorded replay line is read as Python reads it: a repeated key is last-wins (jsonLookup takes the last pair), so the reader uses jsonParseLenient and a duplicate-key rejection never turns a recorded response into a plain line")
 fn jsonResponse line: String -> (Option String)
   (if (not (stringStartsWith? line "{"))
     none
-    (match (j/jsonParse line)
+    (match (j/jsonParseLenient line)
       ((ok obj) (match (jsonLookup obj "response")
                   ((some v) (match v ((j/jstr r) (if (stringEmpty? r) none (some r))) (_ none)))
                   (none none)))

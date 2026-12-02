@@ -27,10 +27,19 @@ fn minIntIsJint -> Bool
 fn rejected s: String -> Bool
   (match (j/jsonParse s) ((ok _) false) ((err _) true))
 
+fn lenientLastWins -> Bool
+  (match (j/jsonParseLenient "{\"response\": \"a\", \"response\": \"b\"}")
+    ((ok v) (match v
+              ((j/jobj kvs) (and (= (listLength kvs) 2)
+                                 (match (listLast kvs) ((some p) (= (pairFirst p) "response")) (_ false))))
+              (_ false)))
+    ((err _) false))
+
 fn runTests -> Bool
   (do
     (assert (dupKeyErr "{\"a\":1,\"a\":2}" "a") "duplicate key err names the key")
     (assert (dupKeyErr "{\"x\":{\"b\":1,\"b\":2}}" "b") "nested duplicate key err names the key")
+    (assert (lenientLastWins) "the lenient parse keeps a repeated key in source order so last-wins reads it")
     (assert (bigRoundTrip "12345678901234567890") "big positive integer round-trips byte for byte")
     (assert (bigRoundTrip "-9223372036854775809") "big negative integer round-trips byte for byte")
     (assert (maxIntIsJint) "Int64 max stays jint")

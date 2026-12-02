@@ -1,5 +1,5 @@
 (module asl-tools/vcs/git
-  :x [pinRef! listRefs! deleteRef! fetchRefs! peerStaged! Out Tx gitRun! head! changes! diff! stageNamed! prepare! finish! discard! branchCreate! mergeBase! switch! mergeFf! restoreTree! applyPatch! worktreeAdd! worktreeRemove! worktreePrune! applyPatchChecked! outcomeOf argOk? log! isAncestor! pathOk? isDirPath? refOk? resolve! clean capOut]
+  :x [pinRef! listRefs! deleteRef! fetchRefs! push! peerStaged! Out Tx gitRun! head! changes! diff! stageNamed! prepare! finish! discard! branchCreate! mergeBase! switch! mergeFf! restoreTree! applyPatch! worktreeAdd! worktreeRemove! worktreePrune! applyPatchChecked! outcomeOf argOk? log! isAncestor! pathOk? isDirPath? refOk? resolve! clean capOut]
   :i [(asl-tools/fleet/run :a fr)])
 
 ; (:m :ref VCS-LAYER-CORE :do "the git backend and the only file of the vcs layer that spawns git: every call is a bounded fleet child run through env -u GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE .. so a caller's git environment never redirects it, as git --literal-pathspecs -C repo with core.hooksPath=/dev/null, core.fsmonitor off and quotepath off")
@@ -45,6 +45,10 @@ fn outcomeOf d: fr/Done -> (Result Out String)
 
 fn ! gitRun! repo: String args: (List String) secs: Int64 -> Out
   (gitRunIn! repo "" args secs)
+
+; (:m :ref VCS-LAYER-CORE :do "a plain refspec push: no --force, no --all, and the remote and refspec are passed as separate argv words so neither can be read as an option")
+fn ! push! repo: String remote: String refspec: String secs: Int64 -> Out
+  (gitRun! repo (list "push" remote refspec) secs)
 
 fn ! head! repo: String -> Out
   (gitRun! repo (list "rev-parse" "HEAD") 20)

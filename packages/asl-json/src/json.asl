@@ -1,5 +1,5 @@
 (module asl-json/json
-  :x [Json jnull jbool jint jfloat jnum jbig jstr jarr jobj jsonParse jsonEmit jsonGet]
+  :x [Json jnull jbool jint jfloat jnum jbig jstr jarr jobj jsonParse jsonParseLenient jsonEmit jsonGet]
   :i [])
 
 enum Json
@@ -177,11 +177,11 @@ fn skipWs bs: Bytes pos: Int64 len: Int64 -> Int64
         (skipWs bs (+ pos 1) len)
         pos)))
 
-fn parseArrayElements src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 acc: (List Json) -> (Result (Pair Json Int64) String)
+fn parseArrayElements src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 strict: Bool acc: (List Json) -> (Result (Pair Json Int64) String)
   (let [(pVal (skipWs bs pos len))]
     (if (>= pVal len)
       (err (str "error at byte " (stringFromInt64 len) ": unexpected end of input in array"))
-      (match (parseJsonValue src bs pVal len depth)
+      (match (parseJsonValue src bs pVal len depth strict)
         ((err e) (err e))
         ((ok p)
          (let [(val (pairFirst p))
@@ -199,11 +199,11 @@ fn parseArrayElements src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 a
                       (err (str "error at byte " (stringFromInt64 len) ": unclosed array after comma"))
                       (if (= (bytesGet bs pNext) 93)
                         (err (str "error at byte " (stringFromInt64 pSep) ": trailing comma in array"))
-                        (parseArrayElements src bs pNext len depth (cons val acc))))))
+                        (parseArrayElements src bs pNext len depth strict (cons val acc))))))
                  (else
                   (err (str "error at byte " (stringFromInt64 pSep) ": expected ',' or ']' in array")))))))))))
 
-fn parseJsonArray src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 -> (Result (Pair Json Int64) String)
+fn parseJsonArray src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 strict: Bool -> (Result (Pair Json Int64) String)
   (if (> depth 512)
     (err (str "error at byte " (stringFromInt64 pos) ": nesting depth limit 512 exceeded"))
     (let [(pFirst (skipWs bs (+ pos 1) len))]
@@ -211,9 +211,9 @@ fn parseJsonArray src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 -> (R
         (err (str "error at byte " (stringFromInt64 len) ": unclosed array"))
         (if (= (bytesGet bs pFirst) 93)
           (ok (pair (jarr (list)) (+ pFirst 1)))
-          (parseArrayElements src bs pFirst len depth (list))))))
+          (parseArrayElements src bs pFirst len depth strict (list))))))
 
-fn parseObjectPairs src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 acc: (List (Pair String Json)) -> (Result (Pair Json Int64) String)
+fn parseObjectPairs src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 strict: Bool acc: (List (Pair String Json)) -> (Result (Pair Json Int64) String)
   (let [(pKey (skipWs bs pos len))]
     (if (>= pKey len)
       (err (str "error at byte " (stringFromInt64 len) ": unexpected end of input in object"))
@@ -225,7 +225,7 @@ fn parseObjectPairs src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 acc
            (let [(key (pairFirst pStr))
                  (pKeyEnd (pairSecond pStr))
                  (pColon (skipWs bs pKeyEnd len))]
-             (if (some? (findKeyInPairs acc key))
+             (if (and strict (some? (findKeyInPairs acc key)))
                (err (str "ERR_JSON_DUPLICATE_KEY: " key))
                (if (>= pColon len)
                  (err (str "error at byte " (stringFromInt64 len) ": expected ':' after object key"))
@@ -234,7 +234,7 @@ fn parseObjectPairs src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 acc
                    (let [(pVal (skipWs bs (+ pColon 1) len))]
                      (if (>= pVal len)
                        (err (str "error at byte " (stringFromInt64 len) ": expected value after ':'"))
-                       (match (parseJsonValue src bs pVal len depth)
+                       (match (parseJsonValue src bs pVal len depth strict)
                          ((err e) (err e))
                          ((ok pValRes)
                           (let [(val (pairFirst pValRes))
@@ -252,11 +252,11 @@ fn parseObjectPairs src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 acc
                                        (err (str "error at byte " (stringFromInt64 len) ": unclosed object after comma"))
                                        (if (= (bytesGet bs pNext) 125)
                                          (err (str "error at byte " (stringFromInt64 pSep) ": trailing comma in object"))
-                                         (parseObjectPairs src bs pNext len depth (cons (pair key val) acc))))))
+                                         (parseObjectPairs src bs pNext len depth strict (cons (pair key val) acc))))))
                                   (else
                                    (err (str "error at byte " (stringFromInt64 pSep) ": expected ',' or '}' in object"))))))))))))))))))))
 
-fn parseJsonObject src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 -> (Result (Pair Json Int64) String)
+fn parseJsonObject src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 strict: Bool -> (Result (Pair Json Int64) String)
   (if (> depth 512)
     (err (str "error at byte " (stringFromInt64 pos) ": nesting depth limit 512 exceeded"))
     (let [(pFirst (skipWs bs (+ pos 1) len))]
@@ -264,16 +264,16 @@ fn parseJsonObject src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 -> (
         (err (str "error at byte " (stringFromInt64 len) ": unclosed object"))
         (if (= (bytesGet bs pFirst) 125)
           (ok (pair (jobj (list)) (+ pFirst 1)))
-          (parseObjectPairs src bs pFirst len depth (list))))))
+          (parseObjectPairs src bs pFirst len depth strict (list))))))
 
-fn parseJsonValue src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 -> (Result (Pair Json Int64) String)
+fn parseJsonValue src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 strict: Bool -> (Result (Pair Json Int64) String)
   (if (>= pos len)
     (err (str "error at byte " (stringFromInt64 pos) ": unexpected end of input"))
     (let [(b (bytesGet bs pos))]
       (cond
         ((= b 34) (match (parseJsonString src pos) ((ok p) (ok (pair (jstr (pairFirst p)) (pairSecond p)))) ((err e) (err e))))
-        ((= b 123) (parseJsonObject src bs pos len (+ depth 1)))
-        ((= b 91) (parseJsonArray src bs pos len (+ depth 1)))
+        ((= b 123) (parseJsonObject src bs pos len (+ depth 1) strict))
+        ((= b 91) (parseJsonArray src bs pos len (+ depth 1) strict))
         ((or (= b 45) (and (>= b 48) (<= b 57))) (parseJsonNumber src bs pos len))
         ((and (= b 116) (and (<= (+ pos 4) len) (= (optionOr (stringSlice src pos (+ pos 4)) "") "true")))
          (ok (pair (jbool true) (+ pos 4))))
@@ -283,13 +283,13 @@ fn parseJsonValue src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 -> (R
          (ok (pair (jnull) (+ pos 4))))
         (else (err (str "error at byte " (stringFromInt64 pos) ": unexpected character"))))))
 
-fn jsonParse src: String -> (Result Json String)
+fn jsonParseWith src: String strict: Bool -> (Result Json String)
   (let [(bs (stringToBytes src))
         (len (bytesLength bs))
         (startPos (skipWs bs 0 len))]
     (if (>= startPos len)
       (err "error at byte 0: empty JSON input")
-      (match (parseJsonValue src bs startPos len 0)
+      (match (parseJsonValue src bs startPos len 0 strict)
         ((err e) (err e))
         ((ok p)
          (let [(val (pairFirst p))
@@ -298,6 +298,13 @@ fn jsonParse src: String -> (Result Json String)
            (if (< endPos len)
              (err (str "error at byte " (stringFromInt64 endPos) ": trailing garbage after JSON value"))
              (ok val)))))))
+
+fn jsonParse src: String -> (Result Json String)
+  (jsonParseWith src true)
+
+; (:m :do "the jsonParse contract without ERR_JSON_DUPLICATE_KEY: a repeated key is kept in source order, so a consumer that reads the last pair (as Python's json.loads and aslAgent providers jsonLookup do) gets last-wins; recorded replay lines and Python-shaped payloads are read, never validated")
+fn jsonParseLenient src: String -> (Result Json String)
+  (jsonParseWith src false)
 
 fn findKeyInPairs kvs: (List (Pair String Json)) key: String -> (Option Json)
   (if (listEmpty? kvs) none
