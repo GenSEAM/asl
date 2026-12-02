@@ -19,7 +19,7 @@ Usage guide for asl/packages/asl-forms, the kernel behind the asl '(:edit ...) (
 
 ## Fast
 
-- Put every form of a task into one asl call. Cost: unmeasured (`asl/grammar/llmsEntry.md#forms of one call run as one batch`)
+- Put every form of a task into one asl call. Cost: unmeasured (`asl/grammar/llmsEntry.md#runs file operations as one batch`)
 - Expect the first bin/asl call after a source change in a worktree to rebuild the native CLI, and make that call something useful. Cost: 131 s wall for the first bin/asl call in a new worktree (time of one asl test call, including the wait on another worktree's cold build lock), 2026-11-28; a warm asl audit guides call took 4.6 s wall the same day (`asl/packages/asl-cli/src/nativeRefresh.asl#staleFail`, `asl/packages/asl-cli/src/nativeCli.asl#awaitStaleRebuild!`)
 
 ## Limits

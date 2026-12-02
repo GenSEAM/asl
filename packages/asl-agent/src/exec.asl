@@ -1084,6 +1084,7 @@ fn ! execOp! opIn: (List (Pair String c/KvVal)) env: ExecEnv procs: r/Procs newI
         (eo (list (vs "id" (newId)) (vs "op" "help") (vs "status" "ok") (vs "name" (opStr op "name" "")) (vs "content" (builtinHelp (opStr op "name" "")))) procs))
       (else (eo (withRawPlace op opName (withCanonical op (execRest! op opType opName env newId snap run))) procs))))
 
+; (:m :ref LEONFIX-04 :do "a run of edits of one module that txn.asl replyUnits! folded into one op runs as one batch unit, before the per-op edit path reads :old and :new")
 fn ! execRest! op: (List (Pair String c/KvVal)) opType: String opName: String env: ExecEnv newId: (fn [] -> String) snap: (fn [String] -> Bool) run: (fn [String String] -> t/AslRun) -> (List (Pair String Val))
   (let [step (= opType "step")
         refused (if (and step (or (= opName "write") (or (= opName "edit") (= opName "replaceDef")))) (writeCheck op opName env newId) (none))]
@@ -1091,6 +1092,8 @@ fn ! execRest! op: (List (Pair String c/KvVal)) opType: String opName: String en
       ((some? refused) (optionOr refused (list)))
       ((and step (= opName "txn"))
         (mapRec (t/execTxn! (opStr op "form" "") env.owns env.root env.effects newId snap run) fromTxn))
+      ((and step (and (= opName "edit") (opTruthy op "unit")))
+        (mapRec (t/execEditUnit! (opStr op "form" "") env.owns env.root newId snap run) fromTxn))
       ((and step (or (stringEmpty? opName) (= opName "step"))) (noOpReceipt op (newId)))
       ((and step (and (= opName "flush") env.writesPersisted))
         (list (vs "id" (newId)) (vs "op" "flush") (vs "status" "ok") (pair "exit" (vInt 0)) (vs "message" "no-op: writes already persisted")))

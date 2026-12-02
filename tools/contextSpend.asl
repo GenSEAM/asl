@@ -49,6 +49,7 @@ fn truthy v: j/Json -> Bool
     ((j/jint n) (!= n 0))
     ((j/jfloat n) (!= n 0.0))
     ((j/jnum n) (!= n 0.0))
+    ((j/jbig _) true)
     ((j/jstr s) (not (stringEmpty? s)))
     ((j/jarr xs) (not (listEmpty? xs)))
     ((j/jobj xs) (not (listEmpty? xs))))

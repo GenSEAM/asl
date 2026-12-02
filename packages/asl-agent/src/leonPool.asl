@@ -159,7 +159,7 @@ fn ! callAsk! book: (List (Pair String Live)) id: String live: Live headed: rl/P
         (state headed.run.state)
         (wall (m/wallLeft sess.env.wallBudget (- (sess.env.now) state.runStarted)))
         (next (with live :wrapped headed :ask (some ask) :provider prov :retries retries :left left :askedAt (sess.env.now) :waited (if (= retries 0) 0 live.waited)))]
-    (match (pv/nextTurnAsk! (m/attractorProvider prov ask.prefill wall) ask.sysA ask.user)
+    (match (pv/nextTurnAsk! (pv/withStable (m/attractorProvider prov ask.prefill wall) ask.stable) ask.sysA ask.user)
       ((pv/askDone t) (decide! book id next ask t pause))
       ((pv/askHub p call)
         (let [(_ (if (> pause 0) ((m/providerWaitSleep! sess.path state.turn (fn [_] true)) pause) true))]

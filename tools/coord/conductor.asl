@@ -708,6 +708,17 @@ fn ! baseFlaky! ctx: Ctx u: st/Task c: CUnit res: Res -> CUnit
         c1)
       (mergeRedOrFail! ctx u c res.sig res.ms)))
 
+; (:m :ref TRAIN-REBASE-CURRENT-HEAD :do "the base the merge train ran onto (runs/UNIT-merge.base, written at launch) is behind the current dev head: the red it reported is a stale-base red that upstream already fixed while the train ran, so the unit rebases onto the current head and retries, spending neither a failure count nor a fix round")
+fn ! baseMoved! ctx: Ctx u: st/Task c: CUnit -> Bool
+  (let [(ran (stringTrim (readOr (mergeBasePath ctx.dir c.id))))
+        (now (trainHead! ctx u))]
+    (and (not (stringEmpty? ran)) (and (not (stringEmpty? now)) (!= ran now))))
+
+fn ! staleBaseRetry! ctx: Ctx u: st/Task c: CUnit sig: String ms: Int64 -> CUnit
+  (let [(c1 (move! ctx (with c :await "") "merging" "merge" "" 0 0 (str "staleBase rebase: " (verdictSig sig)) ms))
+        (_ (launch! ctx u c1))]
+    c1)
+
 fn ! launch! ctx: Ctx u: st/Task c: CUnit -> CUnit
   (cond
     ((and (= c.st "merging") (redSameNow! ctx u c)) (redSame! ctx u c))
@@ -1628,10 +1639,12 @@ fn ! finish! ctx: Ctx u0: st/Task c: CUnit res0: Res -> Unit
           (match (st/commit! ctx.dir c.id c.epoch c.branch)
             ((ok _) (let [(_ (dropTrains! ctx.dir c.id)) (_ (ok? (pathRemove (baseFlakyPath ctx.dir c.id)))) (_ (pathRemove (mergeRetryPath ctx.dir c.id))) (_ (move! ctx (with (noEpoch c) :await (if (heldAwait? c.await) "" c.await)) "merged" "merge" "" 0 0 "merged" res.ms))] ()))
             ((err e) (let [(_ (mergeFail! ctx u c e res.ms))] ())))
-          (if (and (baseRedSig? res.sig) (not (stringEmpty? (trainHead! ctx u))))
-            (let [(_ (baseHold! ctx u c res.sig res.ms))] ())
-            (let [(_ (if (and (redSameSig? res.sig) (redRecordOn! ctx.dir)) (redTrainRow! ctx u c res.sig) ""))
-                  (_ (mergeRedOrFail! ctx u c res.sig res.ms))] ()))))))
+          (if (and (or (baseRedSig? res.sig) (redSameSig? res.sig)) (baseMoved! ctx u c))
+            (let [(_ (staleBaseRetry! ctx u c res.sig res.ms))] ())
+            (if (and (baseRedSig? res.sig) (not (stringEmpty? (trainHead! ctx u))))
+              (let [(_ (baseHold! ctx u c res.sig res.ms))] ())
+              (let [(_ (if (and (redSameSig? res.sig) (redRecordOn! ctx.dir)) (redTrainRow! ctx u c res.sig) ""))
+                    (_ (mergeRedOrFail! ctx u c res.sig res.ms))] ())))))))
       (else ())))
 
 ; (:m :ref TRAIN-BATCH-BRANCHES :do "when a merge leader finishes, the rows its child wrote for the passengers are applied first, each through finish! as if the passenger's own merge had ended, the members with a verdict of their own before those retried (rebatch, solo), so a retried member's next train never carries one that just merged; a row is applied only while its unit is still merging, unlaunched and at the epoch the batch saw, any other is journalled as (:batchStale) for the lead; the batch and pass files are removed")

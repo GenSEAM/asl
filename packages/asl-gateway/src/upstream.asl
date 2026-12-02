@@ -895,6 +895,7 @@ fn boolOf v: j/Json -> (Option Bool)
 fn asFloat v: j/Json -> Float64
   (match v
     ((j/jint x) (int64ToFloat64 x))
+    ((j/jbig t) (optionOr (stringToFloat64 t) 0.0))
     ((j/jfloat x) x)
     ((j/jnum x) x)
     (_ 0.0))
@@ -916,6 +917,7 @@ fn typeName v: j/Json -> String
     ((j/jnull) "NoneType")
     ((j/jbool _) "bool")
     ((j/jint _) "int")
+    ((j/jbig _) "int")
     ((j/jfloat _) "float")
     ((j/jnum _) "float")
     ((j/jstr _) "str")

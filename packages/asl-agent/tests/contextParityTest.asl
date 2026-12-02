@@ -76,6 +76,7 @@ fn sJ v: j/Json -> String
     ((j/jint i) (pa/sInt i))
     ((j/jfloat f) (sF f))
     ((j/jnum f) (sF f))
+    ((j/jbig s) s)
     ((j/jstr s) (pa/sStr s))
     ((j/jarr xs) (pa/sList (map sJ xs)))
     ((j/jobj kvs) (pa/sDict (map (fn [pr] (pair (pairFirst pr) (sJ (pairSecond pr)))) kvs))))

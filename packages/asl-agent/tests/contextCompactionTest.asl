@@ -4,7 +4,6 @@
       (aslHarness/tests/agentLoopRecorderKit :a rk) (aslAgent/tests/gitInitKit :a gk)])
 
 ; (:m :ref LEON-CONTEXT-RESEND-20261017 :do "renderTranscript's budget was the model's entire context window, so a run of a few dozen turns never reached it and resent the whole growing history verbatim every call; this suite proves the three things the fix promises: a per-call ceiling that holds for a run far longer than the old mechanism would tolerate, the final receipt is unaffected by whether compaction actually triggered, and the rendered prefix is never rewritten call over call (only ever appended to) as long as the run stays under the hard-drop cap")
-
 fn histEntry turn: Int64 sent: String got: String ops: String files: String gates: String -> j/Json
   (j/jobj (list (pair "turn" (j/jint turn)) (pair "sent" (j/jstr sent)) (pair "got" (j/jstr got))
     (pair "ops" (j/jstr ops)) (pair "files" (j/jstr files)) (pair "gates" (j/jstr gates))))
@@ -17,7 +16,7 @@ fn plainHistory n: Int64 -> (List j/Json)
 fn oldSummaryPrefix n: Int64 keepTurns: Int64 maxOlderLines: Int64 -> String
   (let [older (optionOr (listSlice (plainHistory n) 0 (ctx/compactionCut n keepTurns (ctx/contextCompactStep))) (list))
         olderCount (listLength older)
-        survivors (optionOr (listSlice older (max 0 (- olderCount maxOlderLines)) olderCount) (list))]
+        survivors (optionOr (listSlice older 0 (min olderCount maxOlderLines)) (list))]
     (stringJoin (map ctx/turnReceiptLine survivors) "\n"))
 
 fn writeConfig! root: String keepTurns: Int64 toolCapBytes: Int64 maxOlderLines: Int64 -> Bool
@@ -27,20 +26,21 @@ fn writeConfig! root: String keepTurns: Int64 toolCapBytes: Int64 maxOlderLines:
       " :contextMaxOlderLines " (stringFromInt64 maxOlderLines) " :readStreakEscalate 100 :readOnlyTurnCap 200))\n")))
 
 fn initRepo! root: String initial: String -> Bool
-  (and (ok? (fileWrite (str root "/subject.txt") initial))
-    (gk/initGitRepo! root "compactionTest" "compaction-test@example.invalid"))
+  (let [body (str initial (stringJoin (map (fn [i] (str "line " (stringFromInt64 i) "\n")) (range 0 45)) ""))]
+    (and (ok? (fileWrite (str root "/subject.txt") body))
+      (gk/initGitRepo! root "compactionTest" "compaction-test@example.invalid")))
 
 fn readRepoFile root: String -> String
   (resultOr (fileReadString (str root "/subject.txt")) "")
 
-; (:m :ref LEON-CONTEXT-DEDUPE :do "the reads alternate two forms: the same reply three turns in a row with nothing written is now a repeat streak that takes a fresh look, and this scenario is about compaction")
+; (:m :ref COMPACTION-CACHE-AWARE :do "the reads are single, non-overlapping lines so the read-cache and repeat-reply dedupe never collapse 3 turns into one witness; this scenario is about compaction alone")
 fn fortyReplies -> (List String)
-  (listAppend (map (fn [i] (if (= (mod i 2) 0) "(:step :op \"read\" :file \"subject.txt\")" "(:step :op \"read\" :file \"subject.txt\" :start 1 :end 1)")) (range 0 39))
+  (listAppend (map (fn [i] (str "(:step :op \"read\" :file \"subject.txt\" :start " (stringFromInt64 (+ i 1)) " :end " (stringFromInt64 (+ i 1)) ")")) (range 0 39))
     (list "(:step :op \"write\" :file \"subject.txt\" :content \"green\\n\") (:done)"))
 
 fn runCompactionScenario! tag: String keepTurns: Int64 toolCapBytes: Int64 maxOlderLines: Int64 -> (Pair String rk/RecordedRun)
   (let [root (rk/freshRecorderRoot! tag)
-        ready (initRepo! root "before\n")
+        ready (initRepo! root "before\nafter\n")
         configured (writeConfig! root keepTurns toolCapBytes maxOlderLines)
         run (rk/runRecordedAgentLoopWithReplies! root (str "compaction" tag) (fortyReplies) (list "subject.txt")
               "read subject.txt 39 times then write green and finish" 45 8000)]
@@ -88,14 +88,16 @@ fn runTests -> Bool
       (assert (> (stringLength prefix12) (stringLength prefix11))
         "the older-summary section grows by exactly one appended line as a turn ages out of the kept window")
 
-      (assert (not (stringContains? resultDropped "(:turnSummary :turn 1 "))
-        "once older turns exceed maxOlderLines, the oldest excess are dropped with no line at all")
-      (assert (not (stringContains? resultDropped "(:turnSummary :turn 42 "))
-        "turn 42 is still past the 10-line survivor window at 60 turns / keepTurns 5 and is dropped too")
-      (assert (stringContains? resultDropped "(:turnSummary :turn 43 ")
-        "turn 43 is the oldest surviving summary line (60 turns, keepTurns 5, maxOlderLines 10 -> survivors are turns 43..52, the cut moves in steps of 4 so 52 turns are summarised)")
-      (assert (stringContains? resultDropped "(:turnSummary :turn 52 ")
-        "turn 52 is the newest line still in the summary section (turn 53..60 are in the kept-whole tail)")
+      (assert (stringContains? resultDropped "(:turnSummary :turn 1 ")
+        "the oldest summary line is pinned: a drop never removes the head")
+      (assert (stringContains? resultDropped "(:turnSummary :turn 10 ")
+        "turn 10 is the last pinned survivor line (60 turns, keepTurns 5, maxOlderLines 10)")
+      (assert (not (stringContains? resultDropped "(:turnSummary :turn 11 "))
+        "the excess is dropped from the tail of the older section, just before the live window, not from the head")
+      (assert (not (stringContains? resultDropped "(:turnSummary :turn 48 "))
+        "turn 48 sits past the pinned head and is dropped")
+      (assert (stringContains? resultDropped "(:turn 49 :sent ")
+        "turn 49 is the oldest turn still in the whole kept window (cut at 48)")
 
       (assert (stringContains? resultClipped ", see turn 1 in the journal] ... ")
         "a kept turn's tool output past toolCapBytes is clipped with a pointer back to the journal")

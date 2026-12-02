@@ -1205,6 +1205,13 @@ fn geminiFlushToolResults out: (List j/Json) pending: (List j/Json) -> (List j/J
   (if (listEmpty? pending) out
     (listAppend out (list (j/jobj (list (pair "role" (j/jstr "user")) (pair "parts" (j/jarr (listReverse pending))))))))
 
+; (:m :ref PREFIX-APPEND-ONLY :do "an agent user turn arrives as text blocks (the stable prefix and its tail) so Anthropic has block boundaries to cache; Gemini parts carry one text each, so the blocks are joined in order into the one string it wants, and a plain string passes through")
+fn contentText content: j/Json -> String
+  (match content
+    ((j/jstr s) s)
+    ((j/jarr xs) (stringJoin (map (fn [b] (match (getOr b "text" (j/jnull)) ((j/jstr t) t) (_ ""))) xs) "\n"))
+    (_ ""))
+
 fn geminiMessagesFold names: (List (Pair String String)) acc: (Pair (List j/Json) (List j/Json)) msg: j/Json -> (Pair (List j/Json) (List j/Json))
   (let [(out (pairFirst acc))
         (pending (pairSecond acc))
@@ -1218,7 +1225,7 @@ fn geminiMessagesFold names: (List (Pair String String)) acc: (Pair (List j/Json
              (list)))
       (else
        (pair (listAppend (geminiFlushToolResults out pending)
-                          (list (j/jobj (list (pair "role" (j/jstr "user")) (pair "parts" (j/jarr (list (j/jobj (list (pair "text" (getOr msg "content" (j/jstr ""))))))))))))
+                          (list (j/jobj (list (pair "role" (j/jstr "user")) (pair "parts" (j/jarr (list (j/jobj (list (pair "text" (j/jstr (contentText (getOr msg "content" (j/jstr ""))))) )))))))))
              (list)))))
 
 fn geminiMessagesOf msgs: (List j/Json) -> (List j/Json)

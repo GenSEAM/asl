@@ -33,6 +33,7 @@ fn ! realCfgIn home: String lanes: String -> cd/RealCfg
   (cd/realCfg (list "--repo" "." "--home" home "--lanes" lanes) home)
 
 ; (:m :ref COND3 :do "coverage refusal: an alias with no family that the lane table does not list unknown is a startup problem; listing it clears the problem; a lane naming a missing alias or an alias without family is a problem; the run command refuses to start and exits 1")
+; (:m :ref WIRE-FIXTURE :do "node2 cold compile of the conductor closure in a scratch home exceeds the 150 s fixture wall under quota (measured exit 124 twice at load 18 and 5); 300 s covers the documented 131-200 s cold build, PROBE-BOUND precedent")
 fn ! testCoverage -> Bool
   (let [(refused (rs/startupProblems (gatewayText) (lanesText "")))
         (cleared (rs/startupProblems (gatewayText) (lanesText "zzNewModel")))
@@ -45,7 +46,7 @@ fn ! testCoverage -> Bool
         (_ (fileWrite (str home "/lanes.asn") (lanesText "")))
         (viaCfg (cd/startupProblemsFor (realCfgIn home (str home "/lanes.asn"))))
         (run (fr/runOneLimited (fr/job (list (fr/nativeCli!) "run" "asl/tools/coord/conductor.asl" "run" "--store" (str home "/store") "--repo" "." "--home" home "--lanes" (str home "/lanes.asn") "--refresh-min" "600") "." (fr/childEnv (list)))
-                                   (fr/limits 150 64)))
+                                   (fr/limits 300 64)))
         (_ (cleanup home))]
     (do (assert (stringContains? (stringJoin refused "|") "zzNewModel: no family and not listed unknown") (str "unlisted unknown alias is a problem: " (stringJoin refused "|")))
         (assert (listEmpty? cleared) (str "listing it unknown clears it: " (stringJoin cleared "|")))

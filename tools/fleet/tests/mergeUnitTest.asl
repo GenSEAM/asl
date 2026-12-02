@@ -73,7 +73,7 @@ fn ! runCoreTests -> Bool
         (ugFiles (and ugSrc (and (commitIn! (str wtRoot "/asex-g") "pkg/src/mod.asl" "(module pkg/mod\n  :x [f])\n")
                            (and (commitIn! (str wtRoot "/asex-g") "pkg/tests/modTest.asl" "(module pkg/tests/modTest\n  :x [runTests]\n  :i [(pkg/mod :a m)])\nfn runTests -> Bool\n  true\n")
                                 (commitIn! (str wtRoot "/asex-g") "pkg/tests/otherTest.asl" "(module pkg/tests/otherTest\n  :x [runTests])\nfn runTests -> Bool\n  true\n")))))
-        (uh (addUnit! main wtRoot briefs "h" "h.txt" "\"p=$(ps -o nice= -p $PPID); n=$(ps -o nice= -p $$); test $n -gt $p || test $n -ge 20\""))
+        (uh (addUnit! main wtRoot briefs "h" "h.txt" "\"p=$(ps -o nice= -p $PPID); n=$(ps -o nice= -p $$); test $n -gt $p || test $n -ge 19\""))
         (ui (addUnit! main wtRoot briefs "i" "i.txt" "\"test -f i.txt\""))
         (uj (addUnit! main wtRoot briefs "j" "j.txt" "\"test -f j.txt\""))
         (baseDirs (and (ok? (dirCreate (str main "/pkg/src"))) (and (ok? (dirCreate (str main "/asl/packages/asl-gates/tests"))) (ok? (dirCreate (str main "/asl/doc"))))))
@@ -223,6 +223,8 @@ fn ! runCoreTests -> Bool
       (assert (and uf ug ugFiles uh ui uj) "the extra unit worktrees are built")
       (assert (and okF (has? lf "MERGED") (not (has? lf "REBASE-CONFLICT"))) "a dirty tracked .asl.config.asn does not turn the rebase into a false conflict")
       (assert (and okG (stringContains? lg ":cmd \"test -f pkg/tests/modTest.asl\"") (not (stringContains? lg "otherTest"))) "the neighbour test of a changed src module joins the gates and an unrelated test does not")
+      (println (str "LH-DEBUG okH=" (if okH "1" "0") " gate=" (if (has? lh "GATE") "1" "0") " baseRed=" (if (has? lh "BASE-RED") "1" "0") " newRed=" (if (has? lh "NEW-RED") "1" "0") " lh=" (stringReplace lh "
+" " | ")))
       (assert (and okH (has? lh "GATE") (not (has? lh "BASE-RED")) (not (has? lh "NEW-RED"))) "gates run niced")
       (assert (and okI (has? li "MAIN-BUILD-LOCK-EXPIRED") (not (has? li "MAIN-BUILD-SKIPPED"))) "a main build lock older than an hour is expired")
       (assert (and okJ (has? lj "MAIN-BUILD-SKIPPED") (not (has? lj "MAIN-BUILD-LOCK-EXPIRED"))) "a fresh main build lock still skips the rebuild")

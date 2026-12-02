@@ -1,5 +1,5 @@
 (module asl-json/json
-  :x [Json jnull jbool jint jfloat jnum jstr jarr jobj jsonParse jsonEmit jsonGet]
+  :x [Json jnull jbool jint jfloat jnum jbig jstr jarr jobj jsonParse jsonEmit jsonGet]
   :i [])
 
 enum Json
@@ -11,6 +11,7 @@ enum Json
   (jstr s: String)
   (jarr xs: (List Json))
   (jobj kvs: (List (Pair String Json)))
+  (jbig text: String)
 
 fn byteStr b: Int64 -> String
   (let [(tbl "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\x7f\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xcb\xcc\xcd\xce\xcf\xd0\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf\xe0\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa\xfb\xfc\xfd\xfe\xff")]
@@ -167,9 +168,7 @@ fn parseJsonNumber src: String bs: Bytes startPos: Int64 len: Int64 -> (Result (
                  ((none) (err (str "error at byte " (stringFromInt64 startPos) ": malformed number " numStr))))
                (match (stringToInt64 numStr)
                  ((some i) (ok (pair (jint i) pExp)))
-                 ((none) (match (stringToFloat64 numStr)
-                           ((some f) (ok (pair (jfloat f) pExp)))
-                           ((none) (err (str "error at byte " (stringFromInt64 startPos) ": malformed number " numStr))))))))))))))
+                 ((none) (ok (pair (jbig numStr) pExp))))))))))))
 
 fn skipWs bs: Bytes pos: Int64 len: Int64 -> Int64
   (if (>= pos len) pos
@@ -226,34 +225,36 @@ fn parseObjectPairs src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 acc
            (let [(key (pairFirst pStr))
                  (pKeyEnd (pairSecond pStr))
                  (pColon (skipWs bs pKeyEnd len))]
-             (if (>= pColon len)
-               (err (str "error at byte " (stringFromInt64 len) ": expected ':' after object key"))
-               (if (!= (bytesGet bs pColon) 58)
-                 (err (str "error at byte " (stringFromInt64 pColon) ": expected ':' after object key"))
-                 (let [(pVal (skipWs bs (+ pColon 1) len))]
-                   (if (>= pVal len)
-                     (err (str "error at byte " (stringFromInt64 len) ": expected value after ':'"))
-                     (match (parseJsonValue src bs pVal len depth)
-                       ((err e) (err e))
-                       ((ok pValRes)
-                        (let [(val (pairFirst pValRes))
-                              (pValEnd (pairSecond pValRes))
-                              (pSep (skipWs bs pValEnd len))]
-                          (if (>= pSep len)
-                            (err (str "error at byte " (stringFromInt64 len) ": unclosed object"))
-                            (let [(b (bytesGet bs pSep))]
-                              (cond
-                                ((= b 125)
-                                 (ok (pair (jobj (listReverse (cons (pair key val) acc))) (+ pSep 1))))
-                                ((= b 44)
-                                 (let [(pNext (skipWs bs (+ pSep 1) len))]
-                                   (if (>= pNext len)
-                                     (err (str "error at byte " (stringFromInt64 len) ": unclosed object after comma"))
-                                     (if (= (bytesGet bs pNext) 125)
-                                       (err (str "error at byte " (stringFromInt64 pSep) ": trailing comma in object"))
-                                       (parseObjectPairs src bs pNext len depth (cons (pair key val) acc))))))
-                                (else
-                                 (err (str "error at byte " (stringFromInt64 pSep) ": expected ',' or '}' in object")))))))))))))))))))
+             (if (some? (findKeyInPairs acc key))
+               (err (str "ERR_JSON_DUPLICATE_KEY: " key))
+               (if (>= pColon len)
+                 (err (str "error at byte " (stringFromInt64 len) ": expected ':' after object key"))
+                 (if (!= (bytesGet bs pColon) 58)
+                   (err (str "error at byte " (stringFromInt64 pColon) ": expected ':' after object key"))
+                   (let [(pVal (skipWs bs (+ pColon 1) len))]
+                     (if (>= pVal len)
+                       (err (str "error at byte " (stringFromInt64 len) ": expected value after ':'"))
+                       (match (parseJsonValue src bs pVal len depth)
+                         ((err e) (err e))
+                         ((ok pValRes)
+                          (let [(val (pairFirst pValRes))
+                                (pValEnd (pairSecond pValRes))
+                                (pSep (skipWs bs pValEnd len))]
+                            (if (>= pSep len)
+                              (err (str "error at byte " (stringFromInt64 len) ": unclosed object"))
+                              (let [(b (bytesGet bs pSep))]
+                                (cond
+                                  ((= b 125)
+                                   (ok (pair (jobj (listReverse (cons (pair key val) acc))) (+ pSep 1))))
+                                  ((= b 44)
+                                   (let [(pNext (skipWs bs (+ pSep 1) len))]
+                                     (if (>= pNext len)
+                                       (err (str "error at byte " (stringFromInt64 len) ": unclosed object after comma"))
+                                       (if (= (bytesGet bs pNext) 125)
+                                         (err (str "error at byte " (stringFromInt64 pSep) ": trailing comma in object"))
+                                         (parseObjectPairs src bs pNext len depth (cons (pair key val) acc))))))
+                                  (else
+                                   (err (str "error at byte " (stringFromInt64 pSep) ": expected ',' or '}' in object"))))))))))))))))))))
 
 fn parseJsonObject src: String bs: Bytes pos: Int64 len: Int64 depth: Int64 -> (Result (Pair Json Int64) String)
   (if (> depth 512)
@@ -350,6 +351,7 @@ fn jsonEmit val: Json -> String
     ((jint i) (stringFromInt64 i))
     ((jfloat f) (stringFromFloat64 f))
     ((jnum n) (stringFromFloat64 n))
+    ((jbig text) text)
     ((jstr s) (emitString s))
     ((jarr xs) (str "[" (stringJoin (map jsonEmit xs) ",") "]"))
     ((jobj kvs) (str "{" (stringJoin (map emitPair kvs) ",") "}")))
