@@ -3586,12 +3586,6 @@ fn ! emptyObjectsIn! gd: String -> (List String)
                                  acc fs)))))
             (list) dirs)))
 
-fn ! packedDrop! gd: String ref: String -> Unit
-  (match (fileReadString (str gd "/packed-refs"))
-    ((err _) ())
-    ((ok raw) (if (not (stringContains? raw (str " " ref "\n"))) ()
-                (let [(_ (fileWrite (str gd "/packed-refs") (stringJoin (filter (fn [(l String)] -> Bool (not (stringEndsWith? l (str " " ref)))) (stringLines raw)) "\n")))] ()))))
-
 ; (:m :ref COND-STUCK-STATE :do "once per conductor process the dev repo is checked for empty object files (a torn write: refs/heads/sh/LEON-FEW-CALLS pointed at one and broke a promote, node2 2026-12-03): each empty object is removed, each ref that names one is dropped, and one gitSanity row lists both; nothing is written when the repo is clean")
 fn ! gitSanity! ctx: Ctx -> Int64
   (let [(repo (let [(dev (stringTrim (readOr (devRepoPath ctx.dir))))] (if (stringEmpty? dev) (stringTrim (readOr (repoPath ctx.dir))) dev)))
@@ -3604,9 +3598,9 @@ fn ! gitSanity! ctx: Ctx -> Int64
                       (filter (fn [(l String)] -> Bool (listContains? bad (optionOr (listHead (stringSplit l " ")) "")))
                               (if (= r.exit 0) (stringLines r.out) (list))))))
             (names (map (fn [(l String)] -> String (optionOr (listGet (stringSplit l " ") 1) "")) refs))
-            (_ (fold (fn [(z Int64) (ref String)] -> Int64 (let [(_ (pathRemove (str gd "/" ref))) (_ (packedDrop! gd ref))] 0)) 0 names))
+            (failed (filter (fn [(ref String)] -> Bool (not (vg/deleteRef! repo ref))) names))
             (_ (fold (fn [(z Int64) (sha String)] -> Int64 (let [(_ (pathRemove (str gd "/objects/" (optionOr (stringSlice sha 0 2) "") "/" (optionOr (stringSlice sha 2 (stringLength sha)) ""))))] 0)) 0 bad))
-            (_ (if (listEmpty? bad) () (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:gitSanity :repo " (st/q repo) " :emptyObjects " (st/qList bad) " :refsDropped " (st/qList names) " :at " (n (nowMs)) ")\n")))] ())))
+            (_ (if (listEmpty? bad) () (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:gitSanity :repo " (st/q repo) " :emptyObjects " (st/qList bad) " :refsDropped " (st/qList names) " :refsFailed " (st/qList failed) " :at " (n (nowMs)) ")\n")))] ())))
             (_ (fileWrite mark (str ctx.holder "\n")))]
         (listLength bad))))
 
