@@ -2764,6 +2764,7 @@ fn ! requeueOne! ctx: Ctx units: (List st/Task) id: String -> Bool
   (match (cuOf (readCUnits! ctx.dir) id)
     ((none) false)
     ((some c)
+      (if (held? c) (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:requeueRefused :unit " (st/q id) " :why held)\n")))] false)
       (if (not (or (listContains? (list "blocked" "failed") c.st) (baseAwait? c))) false
         (let [(lane (match (listFind (fn [(u st/Task)] -> Bool (= u.id id)) units) ((some u) u.channel) ((none) c.lane)))
               (_ (dropLease! ctx c))
@@ -2774,7 +2775,7 @@ fn ! requeueOne! ctx: Ctx units: (List st/Task) id: String -> Bool
               (_ (pathRemove (deadlineRetryPath ctx.dir c.id)))
               (_ (reviewDeferClear! ctx.dir c.id))
               (_ (move! ctx (cleaned c lane) "queued" "requeue" "" 0 0 "requeued" 0))]
-          true))))
+          true)))))
 
 ; (:m :ref CONDUCTOR-REQUEUE-ARGS :do "the ids of `conductor requeue`: the --ids list, then the positional arguments after the command (a token that is not an option and does not follow an option that takes a value; --all-blocked takes none), so `requeue A B C` works like --ids A,B,C instead of printing an empty request")
 fn requeueIdsOf args: (List String) -> (List String)
