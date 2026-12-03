@@ -26,6 +26,9 @@ fn ! runTests -> Bool
         (_ (seedIn! root "SB" "merging" "baseRed:abc123456 suiteTest" old))
         (_ (seedIn! root "SR" "gating" "" old))
         (_ (seedIn! root "SF" "merging" "baseRed:abc123456 suiteTest" (/ (nowNs) 1000000)))
+        (sfClaim (st/claim! store "SF" "stuckStateTest" 600000))
+        (sfEpoch (match sfClaim ((ok t) (match (st/parseLease t) ((ok l) l.epoch) ((err _) 0))) ((err _) 0)))
+        (_ (cd/writeCUnit! store (with (cuNow store "SF") :epoch sfEpoch)))
         (r (cd/tick! (ctxOf store)))
         (sb (cuNow store "SB"))
         (sr (cuNow store "SR"))
@@ -33,7 +36,7 @@ fn ! runTests -> Bool
         (jr (resultOr (fileReadString (cd/journalPath store)) ""))
         (_ (pf/cleanup root))
         (stubGone (fr/stubRemove!))]
-    (do (assert (ok? r) "fixture: the tick runs")
+    (do (assert (and (ok? r) (ok? sfClaim)) "fixture: the tick runs, the fresh unit holds a live lease")
         (assert (and (= sb.st "blocked") (stringStartsWith? sb.sig "STUCK_BASE_HELD")) (str "a merging unit idle 3 h, held by a base red, is blocked STUCK_BASE_HELD: " sb.st " " sb.sig))
         (assert (= sr.st "ready") (str "a gating unit idle 3 h with no run goes to ready: " sr.st))
         (assert (= sf.st "merging") (str "a fresh unit is untouched: " sf.st))

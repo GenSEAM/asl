@@ -2401,7 +2401,9 @@ fn ! doctorStage! args: (List String) dir: String key: String -> Int64
 fn ! tick! ctx: Ctx -> (Result Int64 String)
   (let [(_ (tickBeat! ctx.dir))
         (_ (configWatch! ctx))
-        (_ (surfaceReads! ctx))]
+        (_ (surfaceReads! ctx))
+        (_ (tornLeaseSweep! ctx))
+        (_ (gitSanity! ctx))]
     (if (repoGate! ctx) (tickRepo! ctx) (ok 0)))
 
 fn ! tickRepo! ctx: Ctx -> (Result Int64 String)
@@ -2413,6 +2415,7 @@ fn ! tickRepo! ctx: Ctx -> (Result Int64 String)
             (_ (holdDrain! ctx))
             (_ (priorityDrain! ctx))
             (_ (staleStateSweep! ctx))
+            (_ (stuckSweep! ctx))
             (_ (landedSweep! ctx))
             (_ (admitSweep! ctx.dir))
             (_ (reapLeases! ctx))
@@ -3460,6 +3463,96 @@ fn ! rootRelease! ctx: Ctx units: (List st/Task) -> Int64
                     ((none) ())))
                 free))]
     (listLength free))
+
+; (:m :ref COND-STUCK-STATE :do "minutes an active unit may sit with no live stage run before it moves: (:conductor :stuckMin N) in the store's ladder.asn, default 30 (adopted), a row cdErrors rejects means the default")
+fn ! stuckMin dir: String -> Int64
+  (let [(row (cdRowOf dir))]
+    (if (listEmpty? (cdErrors row)) (max 1 (optionOr (stringToInt64 (stringReplace (sp/tokAfter row ":stuckMin") ")" "")) 30)) 30))
+
+fn ! stuckLive? ctx: Ctx c: CUnit -> Bool
+  (match (runRow ctx.dir c.id (stageName c.st)) ((some r) (alive? (pairFirst r))) ((none) false))
+
+; (:m :ref COND-STUCK-STATE :do "a unit in writing, gating, reviewing, admitting or merging with no live stage run and no state change for stuckMin minutes goes to ready, or to blocked STUCK_BASE_HELD naming the suites when it is held by a base red, with one stuck row (unit, state, idleS, target); a merging unit that only waits its turn behind a running train is left alone (FABLE-LEV-NOTES sat 2 h in merging with no stage, node2 2026-11-29)")
+fn ! stuckSweep! ctx: Ctx -> Int64
+  (let [(now (nowMs))
+        (limit (* (stuckMin ctx.dir) 60000))]
+    (fold (fn [(acc Int64) (c CUnit)] -> Int64
+            (if (and (listContains? (list "writing" "gating" "reviewing" "admitting" "merging") c.st)
+                     (and (> c.since 0)
+                          (and (> (- now c.since) limit)
+                               (and (not (stuckLive? ctx c))
+                                    (not (and (= c.st "merging") (and (not (baseAwait? c)) (mergeBusy? ctx.dir c.id))))))))
+              (let [(held (baseAwait? c))
+                    (to (if held "blocked" "ready"))
+                    (suites (stringJoin (listDrop (stringSplit c.await " ") 1) " "))
+                    (next (if held (with c :sig (str "STUCK_BASE_HELD " suites)) (with c :await "")))
+                    (_ (cj/appendRow! (journalPath ctx.dir) (str "(:stuck :unit " (st/q c.id) " :st " (st/q c.st) " :idleS " (n (/ (- now c.since) 1000)) " :to " (st/q to) " :at " (n now) ")\n")))
+                    (_ (move! ctx next to "stuck" "" 0 0 (if held "STUCK_BASE_HELD" "stuck") 0))]
+                (+ acc 1))
+              acc))
+          0 (readCUnits! ctx.dir)))
+
+; (:m :ref COND-STUCK-STATE :do "a lease file that is empty or does not parse (a torn write: node2 2026-12-03 had one 29 min after a hard stop) fails every store read, so the reaper saw nothing; the tick sets it aside first: the lease is removed, a unit row still leased goes back to queued, one leaseTorn row names unit and cause, and the count is returned")
+fn ! tornLeaseSweep! ctx: Ctx -> Int64
+  (match (dirList (st/leasesDir ctx.dir))
+    ((err _) 0)
+    ((ok names)
+      (fold (fn [(acc Int64) (name String)] -> Int64
+              (if (not (and (stringEndsWith? name ".asn") (not (stringStartsWith? name ".")))) acc
+                (let [(path (str (st/leasesDir ctx.dir) "/" name))
+                      (id (optionOr (stringSlice name 0 (- (stringLength name) 4)) name))
+                      (why (match (fileReadString path)
+                             ((err _) "unreadable")
+                             ((ok raw) (if (stringEmpty? (stringTrim raw)) "empty" (match (st/parseLease raw) ((ok _) "") ((err _) "unparseable"))))))]
+                  (if (stringEmpty? why) acc
+                    (let [(unit (match (fileReadString (st/unitPath ctx.dir id)) ((ok raw) (match (st/parseUnit raw) ((ok u) (some u)) ((err _) (none)))) ((err _) (none))))
+                          (back (match unit ((some u) (if (= u.st "leased") (ok? (st/closeLease! ctx.dir u "queued" "" "released" (nowNs))) false)) ((none) false)))
+                          (_ (if back () (let [(_ (pathRemove path))] ())))
+                          (_ (cj/appendRow! (journalPath ctx.dir) (str "(:leaseTorn :unit " (st/q id) " :why " (st/q why) " :requeued " (if back "true" "false") " :at " (n (nowMs)) ")\n")))]
+                      (+ acc 1))))))
+            0 names)))
+
+fn gitDirOf repo: String -> String
+  (if (fileExists? (str repo "/.git/objects")) (str repo "/.git") repo)
+
+fn ! emptyObjectsIn! gd: String -> (List String)
+  (match (dirList (str gd "/objects"))
+    ((err _) (list))
+    ((ok dirs)
+      (fold (fn [(acc (List String)) (d String)] -> (List String)
+              (if (!= (stringLength d) 2) acc
+                (match (dirList (str gd "/objects/" d))
+                  ((err _) acc)
+                  ((ok fs) (fold (fn [(a2 (List String)) (f String)] -> (List String)
+                                   (match (fileStat (str gd "/objects/" d "/" f))
+                                     ((ok s) (if (and s.isFile (= s.size 0)) (listAppend a2 (list (str d f))) a2))
+                                     ((err _) a2)))
+                                 acc fs)))))
+            (list) dirs)))
+
+fn ! packedDrop! gd: String ref: String -> Unit
+  (match (fileReadString (str gd "/packed-refs"))
+    ((err _) ())
+    ((ok raw) (if (not (stringContains? raw (str " " ref "\n"))) ()
+                (let [(_ (fileWrite (str gd "/packed-refs") (stringJoin (filter (fn [(l String)] -> Bool (not (stringEndsWith? l (str " " ref)))) (stringLines raw)) "\n")))] ()))))
+
+; (:m :ref COND-STUCK-STATE :do "once per conductor process the dev repo is checked for empty object files (a torn write: refs/heads/sh/LEON-FEW-CALLS pointed at one and broke a promote, node2 2026-12-03): each empty object is removed, each ref that names one is dropped, and one gitSanity row lists both; nothing is written when the repo is clean")
+fn ! gitSanity! ctx: Ctx -> Int64
+  (let [(repo (let [(dev (stringTrim (readOr (devRepoPath ctx.dir))))] (if (stringEmpty? dev) (stringTrim (readOr (repoPath ctx.dir))) dev)))
+        (mark (str ctx.dir "/gitSanity.done"))]
+    (if (or (stringEmpty? repo) (= (stringTrim (readOr mark)) ctx.holder)) 0
+      (let [(gd (gitDirOf repo))
+            (bad (emptyObjectsIn! gd))
+            (refs (if (listEmpty? bad) (list)
+                    (let [(r (gitOut repo (list "for-each-ref" "--format=%(objectname) %(refname)")))]
+                      (filter (fn [(l String)] -> Bool (listContains? bad (optionOr (listHead (stringSplit l " ")) "")))
+                              (if (= r.exit 0) (stringLines r.out) (list))))))
+            (names (map (fn [(l String)] -> String (optionOr (listGet (stringSplit l " ") 1) "")) refs))
+            (_ (fold (fn [(z Int64) (ref String)] -> Int64 (let [(_ (pathRemove (str gd "/" ref))) (_ (packedDrop! gd ref))] 0)) 0 names))
+            (_ (fold (fn [(z Int64) (sha String)] -> Int64 (let [(_ (pathRemove (str gd "/objects/" (optionOr (stringSlice sha 0 2) "") "/" (optionOr (stringSlice sha 2 (stringLength sha)) ""))))] 0)) 0 bad))
+            (_ (if (listEmpty? bad) () (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:gitSanity :repo " (st/q repo) " :emptyObjects " (st/qList bad) " :refsDropped " (st/qList names) " :at " (n (nowMs)) ")\n")))] ())))
+            (_ (fileWrite mark (str ctx.holder "\n")))]
+        (listLength bad))))
 
 ; (:m :ref COND-RECOVER-C2 :do "the pid in a holder name conductorPID, 0 for any other holder (a test, a hand claim), which then lives or dies by its beat alone")
 fn holderPid holder: String -> Int64
@@ -6563,7 +6656,7 @@ fn cdRowOf dir: String -> String
 ; (:m :ref COND-REBASE-WAKE-LOOP :do "config check of a (:conductor ...) row: an unknown key or :staleWakeMax outside 1..100 is an error; no error means the row is used")
 fn cdErrors row: String -> (List String)
   (let [(keys (filter (fn [(t String)] -> Bool (stringStartsWith? t ":")) (stringSplit row " ")))
-        (bad (filter (fn [(k String)] -> Bool (not (listContains? (list ":staleWakeMax" ":blockedRetryMax" ":retryBackoffS" ":starvedWakeMin" ":infraFree" ":needsPlan" ":infraOwnAfter" ":redNoRetry" ":redDwellS" ":trainTimeoutRetry" ":baseGreenPark") k))) keys))
+        (bad (filter (fn [(k String)] -> Bool (not (listContains? (list ":staleWakeMax" ":blockedRetryMax" ":retryBackoffS" ":starvedWakeMin" ":stuckMin" ":infraFree" ":needsPlan" ":infraOwnAfter" ":redNoRetry" ":redDwellS" ":trainTimeoutRetry" ":baseGreenPark") k))) keys))
         (o (optionOr (stringToInt64 (sp/tokAfter row ":infraOwnAfter")) 3))
         (m (optionOr (stringToInt64 (sp/tokAfter row ":staleWakeMax")) 1))
         (r (optionOr (stringToInt64 (sp/tokAfter row ":blockedRetryMax")) 2))

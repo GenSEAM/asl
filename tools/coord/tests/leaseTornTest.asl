@@ -1,0 +1,47 @@
+(module asl-tools/coord/tests/leaseTornTest
+  :x [runTests]
+  :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
+
+; (:m :ref COND-STUCK-STATE :do "gate: a tick sets aside an empty lease file and requeues its leased unit with a leaseTorn row, and removes an empty git object together with the ref that names it with a gitSanity row, once per conductor process")
+fn ctxOf dir: String -> cd/Ctx
+  (cd/Ctx :dir dir :holder "leaseTornTest" :ttlMs 600000 :maxWait 30 :maxSame 3 :stageSec 60 :maxDesc 50
+          :launch (fn [(stage String) (u st/Task) (c cd/CUnit)] -> (List String) (list "/usr/bin/true")) :pace (cd/fixedPace 0 0))
+
+fn ! runTests -> Bool
+  (let [(root (pf/scratch "leaseTorn" "t"))
+        (_ (pf/cleanup root))
+        (repo (pf/repoIn root))
+        (store (str root "/store"))
+        (_ (dirCreate store))
+        (_ (fileWrite (cd/repoPath store) repo))
+        (_ (st/put! store (pf/unitIn "TL" "true")))
+        (claim (st/claim! store "TL" "someoneElse" 600000))
+        (_ (fileWrite (st/leasePath store "TL") ""))
+        (sha "abcdef0123456789abcdef0123456789abcdef01")
+        (objDir (str repo "/.git/objects/ab"))
+        (_ (dirCreate objDir))
+        (objFile (str objDir "/cdef0123456789abcdef0123456789abcdef01"))
+        (_ (fileWrite objFile ""))
+        (_ (dirCreate (str repo "/.git/refs/heads/sh")))
+        (refFile (str repo "/.git/refs/heads/sh/TORN"))
+        (_ (fileWrite refFile (str sha "\n")))
+        (r (cd/tick! (ctxOf store)))
+        (unitRow (resultOr (fileReadString (st/unitPath store "TL")) ""))
+        (jr (resultOr (fileReadString (cd/journalPath store)) ""))
+        (leaseGone (not (fileExists? (st/leasePath store "TL"))))
+        (objGone (not (fileExists? objFile)))
+        (refGone (not (fileExists? refFile)))
+        (_ (fileWrite refFile (str sha "\n")))
+        (_ (fileWrite objFile ""))
+        (_ (cd/tick! (ctxOf store)))
+        (again (fileExists? objFile))
+        (_ (pf/cleanup root))
+        (stubGone (fr/stubRemove!))]
+    (do (assert (and (ok? claim) (ok? r)) "fixture: a leased unit and a tick that runs")
+        (assert (and leaseGone (stringContains? unitRow ":st queued")) (str "the empty lease is set aside and its unit queued: " unitRow))
+        (assert (stringContains? jr "(:leaseTorn :unit \"TL\"") (str "one leaseTorn row names the unit: " jr))
+        (assert (and objGone refGone) "the empty object and the ref naming it are removed")
+        (assert (stringContains? jr "(:gitSanity :repo") (str "one gitSanity row reports it: " jr))
+        (assert again "the sanity pass runs once per conductor process: a second tick leaves a new empty object alone")
+        (assert stubGone "the stand-in host dir of this run is removed")
+        true))
