@@ -15,7 +15,7 @@
 ; (:m :do "states: queued ready writing gating awaitReview reviewing admitting merging merged blocked failed")
 (schema CUnit
   (:f id String) (:f st String) (:f lane String) (:f fails Int64) (:f sig String) (:f waited Int64) (:f parked Int64)
-  (:f epoch Int64) (:f branch String) (:f wt String) (:f model String) (:f tokens Int64) (:f costMicro Int64) (:f esc Int64) (:f launched Int64) (:f await String) (:f since Int64 :default 0) (:f writes Int64 :default 0) (:f fixes Int64 :default 0) (:f owed Int64 :default 0) (:f failedWrites Int64 :default 0) (:f staleRebases Int64 :default 0))
+  (:f epoch Int64) (:f branch String) (:f wt String) (:f model String) (:f tokens Int64) (:f costMicro Int64) (:f esc Int64) (:f launched Int64) (:f await String) (:f since Int64 :default 0) (:f writes Int64 :default 0) (:f fixes Int64 :default 0) (:f owed Int64 :default 0) (:f failedWrites Int64 :default 0) (:f staleRebases Int64 :default 0) (:f p Int64 :default 0))
 
 ; (:m :ref CONDUCTOR :do "a stage runs as a detached child process and leaves one Res row at <store>/runs/UNIT-STAGE.asn; fields are the union of the four stages: write sets ok wt branch model tokens costMicro claimedGreen sig, gates sets exit asserts sig, review sets verdict pass|fail|defer|block model tokens costMicro sig, merge sets ok sig; defer parks the unit until wake(lane), block escalates")
 (schema Res
@@ -54,7 +54,7 @@ fn n i: Int64 -> String
 fn renderCUnit c: CUnit -> String
   (str "(:cu :id " (st/q c.id) " :st " c.st " :lane " (st/q c.lane) " :fails " (n c.fails) " :sig " (st/q c.sig) " :waited " (n c.waited)
        " :parked " (n c.parked) " :epoch " (n c.epoch) " :branch " (st/q c.branch) " :wt " (st/q c.wt) " :model " (st/q c.model)
-       " :tokens " (n c.tokens) " :costMicro " (n c.costMicro) " :esc " (n c.esc) " :launched " (n c.launched) " :await " (st/q c.await) " :since " (n c.since) (if (> c.writes 0) (str " :writes " (n c.writes)) "") (if (> c.fixes 0) (str " :fixes " (n c.fixes)) "") (if (> c.owed 0) " :owed 1" "") (if (> c.failedWrites 0) (str " :failedWrites " (n c.failedWrites)) "") (if (> c.staleRebases 0) (str " :staleRebases " (n c.staleRebases)) "") ")")
+       " :tokens " (n c.tokens) " :costMicro " (n c.costMicro) " :esc " (n c.esc) " :launched " (n c.launched) " :await " (st/q c.await) " :since " (n c.since) (if (> c.writes 0) (str " :writes " (n c.writes)) "") (if (> c.fixes 0) (str " :fixes " (n c.fixes)) "") (if (> c.owed 0) " :owed 1" "") (if (> c.failedWrites 0) (str " :failedWrites " (n c.failedWrites)) "") (if (> c.staleRebases 0) (str " :staleRebases " (n c.staleRebases)) "") (if (!= c.p 0) (str " :p " (n c.p)) "") ")")
 
 fn parseCUnit raw: String -> (Result CUnit String)
   (match (st/rowFields raw "cu")
@@ -63,7 +63,7 @@ fn parseCUnit raw: String -> (Result CUnit String)
       (ok (CUnit :id (st/textField fs "id") :st (st/textField fs "st") :lane (st/textField fs "lane") :fails (st/intField fs "fails")
                  :sig (st/textField fs "sig") :waited (st/intField fs "waited") :parked (st/intField fs "parked") :epoch (st/intField fs "epoch")
                  :branch (st/textField fs "branch") :wt (st/textField fs "wt") :model (st/textField fs "model")
-                 :tokens (st/intField fs "tokens") :costMicro (st/intField fs "costMicro") :esc (st/intField fs "esc") :launched (st/intField fs "launched") :await (st/textField fs "await") :since (st/intField fs "since") :writes (st/intField fs "writes") :fixes (st/intField fs "fixes") :owed (st/intField fs "owed") :failedWrites (st/intField fs "failedWrites") :staleRebases (st/intField fs "staleRebases")))))
+                 :tokens (st/intField fs "tokens") :costMicro (st/intField fs "costMicro") :esc (st/intField fs "esc") :launched (st/intField fs "launched") :await (st/textField fs "await") :since (st/intField fs "since") :writes (st/intField fs "writes") :fixes (st/intField fs "fixes") :owed (st/intField fs "owed") :failedWrites (st/intField fs "failedWrites") :staleRebases (st/intField fs "staleRebases") :p (st/intField fs "p")))))
 
 fn newCUnit u: st/Task -> CUnit
   (CUnit :id u.id :st "queued" :lane u.channel :fails 0 :sig "" :waited 0 :parked 0 :epoch 0 :branch "" :wt "" :model u.model :tokens 0 :costMicro 0 :esc 0 :launched 0 :await "")
