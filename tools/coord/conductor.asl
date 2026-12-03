@@ -3190,16 +3190,28 @@ fn ! rebriefOne! ctx: Ctx units: (List st/Task) id: String -> Bool
                           (_ (cj/appendRow! (journalPath ctx.dir) (str "(:rebrief :unit " (st/q id) " :old " (st/q old) " :new " (st/q (unitDigest! ctx.dir fresh)) " :at " (n (nowMs)) ")\n")))]
                       ok)))))))))))))
 
+; (:m :ref REBRIEF-TICK-BUDGET :do "one drain applies at most four queued rebriefs or twenty seconds of them (adopted, node2 2026-11-29: 41 rebriefs inside one tick left claims, stage exits and reaps unhandled for 45 min); the rest go back to the request file in order, ahead of newer requests, and the next tick applies them")
+fn ! rebriefTake! ctx: Ctx units: (List st/Task) rows: (List String) left: Int64 start: Int64 done: Int64 -> (Pair Int64 (List String))
+  (match (listHead rows)
+    ((none) (pair done (list)))
+    ((some l)
+      (if (or (<= left 0) (> (- (nowMs) start) 20000)) (pair done rows)
+        (rebriefTake! ctx units (listDrop rows 1) (- left 1) start (if (rebriefOne! ctx units (quotedAfter l ":unit \"")) (+ done 1) done)))))
+
 fn ! rebriefDrain! ctx: Ctx -> Int64
   (let [(p (rebriefPath ctx.dir))
         (taken (str p ".taken"))
         (_ (if (and (fileExists? p) (not (fileExists? taken))) (pathRename p taken) (ok ())))]
     (if (not (fileExists? taken)) 0
-      (let [(ids (filter (fn [(s String)] -> Bool (not (stringEmpty? s))) (map (fn [(l String)] -> String (quotedAfter l ":unit \"")) (stringLines (readOr taken)))))
+      (let [(rows (filter (fn [(l String)] -> Bool (not (stringEmpty? (quotedAfter l ":unit \"")))) (stringLines (readOr taken))))
             (units (resultOr (st/readUnits! ctx.dir) (list)))
-            (done (filter (fn [(id String)] -> Bool (rebriefOne! ctx units id)) ids))
+            (r (rebriefTake! ctx units rows 4 (nowMs) 0))
+            (_ (if (listEmpty? (pairSecond r)) ()
+                 (let [(newer (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (stringLines (readOr p))))
+                       (_ (fileWrite p (str (stringJoin (listAppend (pairSecond r) newer) "\n") "\n")))]
+                   ())))
             (_ (pathRemove taken))]
-        (listLength done))))
+        (pairFirst r))))
 
 ; (:m :ref COND-REBRIEF :do "remodel: `conductor remodel --ids A (--tier T | --alias M) --store DIR` appends (:remodel :unit ID :tier T | :alias M) to <store>/remodel.asn; the running tick claims the file by rename and a unit not writing, gating, in review, admitting, merging or merged gets the writer tier (its lane and channel) or the gateway alias (<store>/remodel/ID.alias, which the unit's write stage pins as :model) for its next attempts, journalled as (:remodel :unit ID :tier|:alias X :was Y); a refused unit changes nothing")
 fn remodelPath dir: String -> String
