@@ -32,7 +32,8 @@ fn mainText who: String -> String
   (:f store String)
   (:f asl1 String)
   (:f clang String)
-  (:f lib String))
+  (:f lib String)
+  (:f upstream String))
 
 (schema Step
   (:f receipt (Option nb/ObjLink))
@@ -59,7 +60,7 @@ fn ! buildIn! env: Env n: Int64 buckets: Int64 -> Step
     (if (!= emitted.exit 0)
       (Step :receipt (none) :err (str "asl1 build exited " emitted.exit ": " emitted.out) :out "")
       (let [(b (nb/Build :root env.dir :cache env.store :tmp tmp :lib env.lib :base "" :clangVersion "" :owner ""
-                         :deadlineNs (+ (monotonicNs) 600000000000) :maxDesc 24 :objs (nb/objDirOf env.store) :buckets buckets))
+                         :deadlineNs (+ (monotonicNs) 600000000000) :maxDesc 24 :objs (nb/objDirOf env.store) :buckets buckets :upstream env.upstream :take (if (stringEmpty? env.upstream) (list) (list "obj"))))
             (linked (nb/linkCached! b env.clang (list "-O2") ll exe 4))
             (_ (pathRemove tmp))]
         (match linked
@@ -343,6 +344,61 @@ fn ! testSingletons env: Env -> Bool
         (assert (<= (listLength (compiledOf libEdit)) 5) (str "a closure added to lib compiles at most lib, main (which inlines lib), @singletons, @globals and main's init: " (stringJoin (compiledOf libEdit) " ")))
         true))
 
+; (:m :ref JAIL-SHARES-BUILD-STORE :do "the shim wraps the real clang and appends a line to COUNT for every object compile (-c), so the number of clang spawns is measured, not inferred from a receipt")
+fn ! shimFor! work: String clang: String -> String
+  (let [(path (str work "/clangShim"))
+        (_ (fileWrite path (str "#!/bin/sh\ncase \" $* \" in *\" -c \"*) echo x >> " work "/count;; esac\nexec " clang " \"$@\"\n")))
+        (_ (runIn (list "chmod" "+x" path) work))]
+    path)
+
+fn ! countOf! work: String -> Int64
+  (listLength (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (stringLines (resultOr (fileReadString (str work "/count")) ""))))
+
+fn ! resetCount! work: String -> Bool
+  (ok? (fileWrite (str work "/count") ""))
+
+fn ! firstObject! store: String -> String
+  (optionOr (listHead (listSort (filter (fn [(n String)] -> Bool (stringEndsWith? n ".o")) (resultOr (dirList (nb/objDirOf store)) (list))))) "")
+
+; (:m :ref JAIL-SHARES-BUILD-STORE :do "a populated upstream obj store and an empty private store: the build adopts every part and spawns no object compile (shim count 0, receipt compiled empty) and the binary runs; the same build with no upstream compiles every part (the control); with one upstream object damaged, only that part is compiled")
+fn ! testUpstream env: Env -> Bool
+  (let [(work (str env.store "/up"))
+        (_ (dirCreate work))
+        (_ (write! env "2" "x"))
+        (shim (shimFor! work env.clang))
+        (a (with (with env :store (str work "/a")) :clang shim))
+        (b (with (with (with env :store (str work "/b")) :clang shim) :upstream (str work "/a")))
+        (c (with (with env :store (str work "/c")) :clang shim))
+        (d (with (with (with env :store (str work "/d")) :clang shim) :upstream (str work "/a")))
+        (_ (dirCreate a.store))
+        (_ (dirCreate b.store))
+        (_ (dirCreate c.store))
+        (_ (dirCreate d.store))
+        (_ (resetCount! work))
+        (cold (buildIn! a 31 16))
+        (nCold (countOf! work))
+        (_ (resetCount! work))
+        (adopted (buildIn! b 32 16))
+        (nAdopt (countOf! work))
+        (_ (resetCount! work))
+        (control (buildIn! c 33 16))
+        (nControl (countOf! work))
+        (victim (firstObject! a.store))
+        (_ (fileAppend (str (nb/objDirOf a.store) "/" victim) "x"))
+        (_ (resetCount! work))
+        (damaged (buildIn! d 34 16))
+        (nDamaged (countOf! work))]
+    (do (println (str "(:upstreamObjs :cold " (stringFromInt64 nCold) " :adopted " (stringFromInt64 nAdopt) " :control " (stringFromInt64 nControl) " :damaged " (stringFromInt64 nDamaged) ")"))
+        (assert (and (= cold.err "") (> nCold 0)) (str "the first build compiles its parts through the shim: " (stringFromInt64 nCold) " " cold.err))
+        (assert (= adopted.err "") (str "the adopting build succeeds: " adopted.err))
+        (assert (= nAdopt 0) (str "a populated upstream and an empty private store spawn no object compile: " (stringFromInt64 nAdopt)))
+        (assert (listEmpty? (compiledOf adopted)) (str "the receipt compiles nothing: " (stringJoin (compiledOf adopted) " ")))
+        (assert (= adopted.out (want "2" "x")) (str "the adopted binary runs: " adopted.out))
+        (assert (> nControl 0) (str "without an upstream the same build compiles: " (stringFromInt64 nControl)))
+        (assert (= nDamaged 1) (str "one damaged upstream object is compiled and the rest adopted: " (stringFromInt64 nDamaged)))
+        (assert (= damaged.out (want "2" "x")) (str "the build with a damaged upstream object still runs: " damaged.out damaged.err))
+        true))
+
 fn ! runTests -> Bool
   (let [(root (resultOr (realPath ".") "."))
         (work (str root "/.asl/cache/buildCacheTest." (stringFromInt64 (procSelf))))
@@ -352,7 +408,7 @@ fn ! runTests -> Bool
         (clang (resultOr (nc/clangFor! root) "clang"))
         (made (and (ok? (dirCreate dir)) (and (ok? (dirCreate store)) (ok? (fileWrite (str dir "/.asl.config.asn") (configText))))))
         (asl1 (cache/nativeAsl1! (sys/Context :root root :scriptDir "" :argv0 "" :hostBin "") lib clang))
-        (env (Env :root root :dir dir :store store :asl1 (resultOr asl1 "") :clang clang :lib lib))
+        (env (Env :root root :dir dir :store store :asl1 (resultOr asl1 "") :clang clang :lib lib :upstream ""))
         (names (testSplitNames))
         (stable (testStableParts))
         (cycle (if (and made (ok? asl1)) (testCycle env) false))
@@ -362,6 +418,7 @@ fn ! runTests -> Bool
         (storeFor (testStoreFor env))
         (atomic (testAtomic env))
         (sweep (testSweep env))
+        (upstream (if (and made (ok? asl1)) (testUpstream env) false))
         (cleaned (pathRemove work))]
     (do (assert made (str "the work directory " work " was created"))
         (assert (ok? asl1) (str "a native asl1 is available: " (match asl1 ((err e) e) ((ok p) p))))
@@ -374,5 +431,6 @@ fn ! runTests -> Bool
         (assert storeFor "the configured object store path")
         (assert atomic "objects land by rename")
         (assert sweep "the sweep respects leases")
+        (assert upstream "an upstream object store is adopted, read-only and verified")
         (assert (ok? cleaned) "the work directory was removed")
         true))

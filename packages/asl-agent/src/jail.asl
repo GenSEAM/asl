@@ -355,7 +355,7 @@ fn ! seedable? dst: String -> Bool
 
 ; (:m :ref NODE-CLI-REBUILD-PER-TREE :do "the private native CLI cache of a jail holds only head pointers and the cli entries they name, no seed or asl1 stage, so lookup could not compute a key and every jailed bin/asl whose head did not fit built seed, asl1 and cli cold although the shared store held the entry under the same content key (88 of 103 private builds on node2 2026-11-20). CACHE/upstream.asn names the shared store read-only (:take seed rt asl1 cli), which nativeBuild adopts by copy before it compiles anything; a root whose sources fit no entry still builds. Written only where no symlink lies on the path, after the seed, kept out of the way of seedable?")
 fn upstreamText src: String -> String
-  (str "(:upstream :dir \"" src "\" :take (seed rt asl1 cli))\n")
+  (str "(:upstream :dir \"" src "\" :take (seed rt asl1 cli obj))\n")
 
 fn ! pinUpstream! home: String src: String dst: String -> Bool
   (let [file (str dst "/upstream.asn")

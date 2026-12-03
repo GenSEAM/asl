@@ -1,5 +1,5 @@
 (module asl-cli/objStore
-  :x [objPath metaPath objTmpPath statOf fileSha objVerified! writeMeta! installObj! dropObj! partState! inFlightNs]
+  :x [objPath metaPath objTmpPath statOf fileSha objVerified! writeMeta! installObj! dropObj! partState! inFlightNs adoptObj!]
   :i [])
 
 ; (:m :ref BUILD-CACHE :do "the store protocol of content-addressed objects, shared by every build that links from KEY.o + KEY.meta; it imports only sha256 so a multi-process fixture can drive it from a small program")
@@ -52,6 +52,20 @@ fn ! installObj! objs: String key: String tmp: String -> (Result String String)
                   ((ok _) (match (pathRename tmp obj)
                     ((err e) (err (str "cannot install " obj ": " e)))
                     ((ok _) (ok obj))))))))
+
+; (:m :ref JAIL-SHARES-BUILD-STORE :do "a part the private store lacks is copied from a read-only upstream store when the upstream object matches its meta row by size and sha256 (never by mtime, which a copy does not keep): written beside its final name under this pid and installed by installObj!, so the local meta row describes the local copy; an upstream object or row that is missing or differs adopts nothing and the part is compiled as before. Upstream is only read, its rows are not touched")
+fn ! adoptObj! up: String objs: String key: String pid: Int64 -> Bool
+  (let [(words (stringSplit (stringTrim (resultOr (fileReadString (metaPath up key)) "")) " "))]
+    (if (< (listLength words) 3) false
+      (match (fileReadBytes (objPath up key))
+        ((err _) false)
+        ((ok bytes)
+          (if (and (= (bytesSha256 bytes) (optionOr (listHead words) "")) (= (stringFromInt64 (bytesLength bytes)) (optionOr (listGet words 1) "")))
+            (let [(tmp (objTmpPath objs key pid))]
+              (match (fileWrite tmp bytes)
+                ((err _) false)
+                ((ok _) (match (installObj! objs key tmp) ((ok _) true) ((err _) (do (pathRemove tmp) false))))))
+            false)))))
 
 fn ! dropObj! objs: String key: String -> Bool
   (let [(_ (pathRemove (objPath objs key))) (_ (pathRemove (metaPath objs key)))] true)

@@ -1,5 +1,5 @@
 (module asl-tools/fleet/buildCap
-  :x [Cap capLimit capPool takeBuild! releaseBuild! holderRows defaultLimit prepare!]
+  :x [Cap capLimit capPool takeBuild! releaseBuild! holderRows defaultLimit prepare! waitMs]
   :i [(asl-tools/fleet/jobserver :a js)])
 
 ; (:m :ref BUILD-CONCURRENCY-CAP :do "a node-wide cap on whole native builds, apart from the per-clang build pool: node2 ran 21 CLI builds a day at 1.6 to 1.8 GB each and a conductor run peaked at 10.6 GB RAM plus 6.3 GB swap with several builds at once. One pool per kind under <jobserver root>/cap-<kind>: cold (the native CLI, default 1) and obj (test objects, default 2), limits from the row (:buildCap :cold N :obj N) of <jobserver root>/buildCap.asn, each claimed with the jobserver tokens (exclusive file create, fair ticket queue, dead owner reclaimed). A waiter prints one row naming the live holders; past waitMs the take answers ok false and prints an (:err :code buildCapTimeout ...) row naming them, never proceeds without the slot")
@@ -23,6 +23,12 @@ fn capLimit text: String kind: String -> Int64
   (match (rowInt text (str ":" kind " "))
     ((some n) (if (>= n 1) n (defaultLimit kind)))
     ((none) (defaultLimit kind)))
+
+; (:m :ref BUILD-CONCURRENCY-CAP :do "how long a build waits for its slot: the :waitS row of buildCap.asn, 1800 s when absent or below one (the old cold-lock stall window), in ms")
+fn ! waitMs root: String -> Int64
+  (match (rowInt (resultOr (fileReadString (str (js/rootDir root) "/buildCap.asn")) "") ":waitS ")
+    ((some n) (if (>= n 1) (* n 1000) 1800000))
+    ((none) 1800000))
 
 fn ! capPool root: String kind: String -> String
   (str (js/rootDir root) "/cap-" kind)
@@ -65,7 +71,7 @@ fn ! waitLoop! root: String kind: String key: String waitMs: Int64 t0: Int64 sai
 ; (:m :ref BUILD-CONCURRENCY-CAP :do "ok true only with a slot (ready), under an ancestor that holds one (inherit: a nested build never queues behind its own parent) or after the jobserver itself said it cannot be used (open, printed by the jobserver); expired and an unwritable pool are ok false")
 fn ! takeBuild! root: String kind: String label: String waitMs: Int64 -> Cap
   (if (not (prepare! root kind))
-    (let [(_ (eprintln (str "(:err :code buildCapPoolUnwritable :kind \"" kind "\" :pool \"" (capPool root kind) "\")")))]
+    (let [(_ (eprintln (str "(:buildCap :note poolUnwritable :kind \"" kind "\" :pool \"" (capPool root kind) "\" :proceeding true)")))]
       (Cap :ok false :state "unwritable" :idxs (list) :why "the cap pool is not writable"))
     (let [(g (waitLoop! root kind label waitMs (monotonicNs) false))]
       (cond

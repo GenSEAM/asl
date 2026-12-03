@@ -1,6 +1,6 @@
 (module asl-tools/nativeTest
   :x [leakMissing profileModeRows! testKeyIn! keyCtxIn! keyWith! KeyCtx treeDirty? reusedIn! reusedVerdict! recordRunIn! recordRun! rowExecuted cpuOutFor checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
-  :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag)
+  :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag) (asl-tools/fleet/buildCap :a bcap)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
       (asl-ir/types :a irTy)
@@ -2352,6 +2352,15 @@ fn ! compileSeparate! cap: Int64 cDir: String path: String src: String slot: Str
          ((ok placed) (compileSeparateAt! (if (= (pairFirst placed) wrapper) cap 1) cDir path src slot key fp mode only (pairSecond placed) (pairFirst placed) bin))))))
 
 ; (:m :ref NODE-CLI-REBUILD-PER-TREE :do "the part of compileSeparate! after the entry wrapper is placed: wrapper is the file the closure loads and ovr its overrides (the read-only route adds one), cap 1 there keeps workers, which load the wrapper without overrides, off")
+; (:m :ref BUILD-CONCURRENCY-CAP :do "the compiling path of a test build (an all-cached link never reaches it) holds one slot of kind obj, 2 by default, node-wide: a conductor run peaked at 10.6 GB RAM plus 6.3 GB swap with several builds at once. A wait past its window is a Built with no binary and the holder named in the reason; the slot is released after the build, whatever it returned")
+fn ! underObjCap! label: String run: (fn [] -> Built) -> Built
+  (let [(c (bcap/takeBuild! "" "obj" label (bcap/waitMs "")))]
+    (if (= c.state "expired")
+      (Built :binary (none) :reason c.why :cache "miss" :recompiled (list) :reused (list) :depsMs 0 :asl1Ms 0 :clangMs 0)
+      (let [(b (run))
+            (_ (bcap/releaseBuild! "" "obj" c))]
+        b)))
+
 fn ! compileSeparateAt! cap: Int64 cDir: String path: String src: String slot: String key: String fp: String mode: String only: String ovr: (Map String String) wrapper: String bin: String -> Built
   (match (dirCreate (modulesDirIn cDir))
                ((err err3) (Built :binary (none) :reason (str "cannot create " (modulesDirIn cDir) ": " err3) :cache "miss" :recompiled (list) :reused (list) :depsMs 0 :asl1Ms 0 :clangMs 0))
@@ -2360,7 +2369,7 @@ fn ! compileSeparateAt! cap: Int64 cDir: String path: String src: String slot: S
                       (uA (if (= mode "eval") (lk/loadClosure! wrapper) (closureOver! wrapper ovr)))]
                  (match (cachedLink! cDir fp (optLevelFor mode) slot bin key uA tA)
                   ((some b) b)
-                  ((none)
+                  ((none) (underObjCap! slot (fn [] -> Built
                 (let [(t0 tA)
                       (uRes uA)
                       (units0 (match uRes ((ok us) us) ((err _) (list))))
@@ -2416,7 +2425,7 @@ fn ! compileSeparateAt! cap: Int64 cDir: String path: String src: String slot: S
                              (if (not pCompRes.ok)
                                  (storeFallback slot deps (str "prelude compile failed: " pCompRes.err) (list (ms (- t1 t0)) (ms (- t2 t1)) 0))
                                  (let [(_ (telemetry (str "NATIVE-PRELUDE-PHASES :prepareMs " (ms (- preludeEnd preludeStart)))))]
-                                   (linkUnits! slot bin deps pCompRes.obj unitResults darwin facts t0 t1 t2))))))))))))))))
+                                   (linkUnits! slot bin deps pCompRes.obj unitResults darwin facts t0 t1 t2))))))))))))))))))
 
 fn ! lookup slot: String mode: String -> (Option Built)
   (match (fileReadString (str slot "/manifest"))

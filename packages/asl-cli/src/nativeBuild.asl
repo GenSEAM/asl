@@ -1,6 +1,6 @@
 (module asl-cli/nativeBuild
-  :x [Build stampFile shaOf shaPlain memoSha! memoShaIn! statFacts! asl1StampDir! setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? envFailure? claimSlot! dropSlots! replayText ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
-  :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/nativeRefresh :a nr) (asl/prelude/native/sha256 :a sh) (asl/packages/asl-cli/src/objStore :a os) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/irSplit :a ir) (asl-parser/ast :a a) (asl-parser/reader :a rd) (asl-checker/resolve :a r) (asl-tools/fleet/jobserver :a js)])
+  :x [Build stampFile shaOf shaPlain memoSha! memoShaIn! statFacts! asl1StampDir! setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! underBuildCap! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? envFailure? claimSlot! dropSlots! replayText ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
+  :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/nativeRefresh :a nr) (asl/prelude/native/sha256 :a sh) (asl/packages/asl-cli/src/objStore :a os) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/irSplit :a ir) (asl-parser/ast :a a) (asl-parser/reader :a rd) (asl-checker/resolve :a r) (asl-tools/fleet/jobserver :a js) (asl-tools/fleet/buildCap :a bcap)])
 
 (schema Build
   (:f root String)
@@ -945,7 +945,19 @@ fn ! releaseLock! cacheDir: String owner: String -> Bool
     (if (and (not (stringEmpty? held)) (or (= held (stringFromInt64 (procSelf))) (= held owner))) (ok? (pathRemove lock)) false))
 
 ; (:m :ref BIN-ASL-ASL :do "buildCode! is the build half of main (no lock release), shared by the locked entry and by refresh")
+; (:m :ref BUILD-CONCURRENCY-CAP :do "one native build at a time per node by default: the slot of kind cold (asl-tools/fleet/buildCap, limit from buildCap.asn, 1 when absent) is held for the whole build and released on the way out, whatever the outcome; a build that waits past its window fails loud with the holder named, never runs without the slot. A pool that cannot be written (a jail with a read-only home) prints a note and builds: its builds are bounded by the shared-store adoption, not by this cap, because a jail's pid namespace cannot see the holders of another namespace")
+fn ! underBuildCap! kind: String label: String run: (fn [] -> Int64) -> Int64
+  (let [(c (bcap/takeBuild! "" kind label (bcap/waitMs "")))]
+    (if (= c.state "expired")
+      (do (say! (str "asl: native build failed: " c.why)) 1)
+      (let [(code (run))
+            (_ (bcap/releaseBuild! "" kind c))]
+        code)))
+
 fn ! buildCode! root: String cacheDir: String owner: String -> Int64
+  (underBuildCap! "cold" root (fn [] -> Int64 (buildCodeUncapped! root cacheDir owner)))
+
+fn ! buildCodeUncapped! root: String cacheDir: String owner: String -> Int64
   (let [(pid (stringFromInt64 (procSelf)))
         (_ (say! (str "asl: native build pid " pid " started for " root)))
         (code (match (build! root cacheDir owner)
@@ -1123,6 +1135,20 @@ fn receiptLine r: ObjLink -> String
   (str "(:build :objects " (stringFromInt64 (listLength r.objects)) " :compiled " (stringFromInt64 (listLength r.compiled)) " :reused " (stringFromInt64 (listLength r.reused))
        " :corrupt " (stringFromInt64 (listLength r.corrupt)) " :runs " (stringFromInt64 r.runs) " :parts (" (stringJoin (map (fn [(n String)] -> String (str "\"" n "\"")) (listTake r.compiled 12)) " ") "))")
 
+; (:m :ref JAIL-SHARES-BUILD-STORE :do "a private cache that names an upstream store taking obj in CACHE/upstream.asn adopts every part object its own store lacks from <upstream>/obj before the misses are counted (os/adoptObj!: verified by size and sha256, copied, never linked or written upstream), so a worktree whose sources fit no shared CLI entry compiles only the parts that really differ; node2 2026-12-03: a jail with an empty private store compiled the whole CLI for 950 s while the shared store held 4066 objects (2.1 GB) under the same content keys. Says how many it took")
+fn ! upstreamObjs b: Build -> String
+  (if (and (not (stringEmpty? b.upstream)) (listContains? b.take "obj")) (objDirOf b.upstream) "")
+
+fn ! adoptMissing! b: Build keyed: (List Keyed) -> Int64
+  (let [(up (upstreamObjs b))
+        (n (if (stringEmpty? up) 0
+             (fold (fn [(acc Int64) (k Keyed)] -> Int64
+                     (if (or (fileExists? (os/objPath b.objs k.key)) (fileExists? (os/metaPath b.objs k.key))) acc
+                       (if (os/adoptObj! up b.objs k.key (procSelf)) (+ acc 1) acc)))
+                   0 keyed)))
+        (_ (if (> n 0) (say! (str "(:adoptObjs :n " (stringFromInt64 n) " :of " (stringFromInt64 (listLength keyed)) " :from upstream)")) true))]
+    n)
+
 ; (:m :ref BUILD-CACHE :do "miss batches are compiled largest first, so with the two tokens of the build pool the biggest batch never starts last and leaves one token idle")
 ; (:m :ref BUILD-CACHE :do "the cached link: split the program's IR into module parts, take every part whose key the store holds verified, compile only the others through the build pool straight into the store, then link the objects in part order (the same IR always links the same objects in the same order). Returns the receipt: objects linked and which parts were compiled, reused or found corrupt")
 fn ! linkCached! b: Build clang: String flags: (List String) ll: String out: String n: Int64 -> (Result ObjLink String)
@@ -1132,7 +1158,8 @@ fn ! linkCached! b: Build clang: String flags: (List String) ll: String out: Str
       ((err e) (err (str "cannot split " ll " by module: " e)))
       ((ok keyed) (match (dirCreate b.objs)
         ((err e) (err (str "cannot create " b.objs ": " e)))
-        ((ok _) (let [(state (map (fn [(k Keyed)] -> Int64 (os/partState! b.objs k.key)) keyed))
+        ((ok _) (let [(adopted (adoptMissing! b keyed))
+                      (state (map (fn [(k Keyed)] -> Int64 (os/partState! b.objs k.key)) keyed))
                       (tagged (zip state keyed))
                       (misses (filter (fn [(p (Pair Int64 (Pair Int64 Keyed)))] -> Bool (> (pairFirst (pairSecond p)) 0)) (enumerate tagged)))
                       (missKeyed (listSortBy (fn [(p (Pair Int64 Keyed))] -> Int64 (- 0 (stringLength (kText p))))
