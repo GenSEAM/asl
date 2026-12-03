@@ -14,7 +14,8 @@
       (asl-json/json :a j)
       (asl-engine/transport :a etp)
       (asl-forms/main :a forms)
-      (asl-forms/kernel :a k)])
+      (asl-forms/kernel :a k)
+      (aslAgent/knowWiring :a kw)])
 
 enum RVal
   (rStr text: String)
@@ -644,6 +645,27 @@ fn buildQueryForm qText: String inMode: String limitStr: String -> String
         f2 (if (allDigits limitStr) (str f1 " :limit " limitStr) f1)]
     (str f2 ")"))
 
+; (:m :ref LEON-INTEL-KNOW-OP :do "the :know op answer: the terms from :q, else :query, else :text; an absent or non-positive budget is 1500 tokens, clamped to 4000 so one call cannot fill the turn")
+fn knowBudget op: (List (Pair String c/KvVal)) -> Int64
+  (let [b (getKvStr op "budget")]
+    (if (allDigits b) (max 50 (min 4000 (optionOr (stringToInt64 b) 1500))) 1500))
+
+fn knowQuery op: (List (Pair String c/KvVal)) -> String
+  (let [q (getKvStr op "q")]
+    (if (!= q "") q (let [q2 (getKvStr op "query")] (if (!= q2 "") q2 (getKvStr op "text")))))
+
+; (:m :ref LEON-INTEL-KNOW-OP :do "a :know receipt carries the rendered cards as :content and the exact terms as :query; no match is still ok with the answer's :match none line, so a run learns the index holds no such card rather than a failed op")
+fn ! knowRec! rid: String op: (List (Pair String c/KvVal)) root: String -> (List (Pair String RVal))
+  (let [q (knowQuery op)]
+    (if (stringEmpty? q)
+      (list (pair "id" (rStr rid)) (pair "op" (rStr "know")) (pair "status" (rStr "rejected"))
+        (pair "error" (rStr "ERR_MISSING_ARG")) (pair "message" (rStr "know needs :q terms, a card id or a symbol name")))
+      (let [budget (knowBudget op)
+            text (kw/knowText! root q budget)]
+        (list (pair "id" (rStr rid)) (pair "op" (rStr "know")) (pair "query" (rStr q))
+          (pair "content" (rStr text)) (pair "status" (rStr "ok"))
+          (pair "cmd" (rStr (str "asl know q " q))) (pair "exit" (rInt 0))))))
+
 fn buildIntelForm sub: String op: (List (Pair String c/KvVal)) -> String
   (let [f0 (str "(:intel :op " sub)
         keys (list "file" "symbol" "target" "filter")
@@ -1196,6 +1218,8 @@ fn ! execAslOpMemo! op: (List (Pair String c/KvVal)) owns: (List String) root: S
               (if ownedNew (list (pair "new" (rBool true))) (list))
               (match repairedTo ((some p) (list (pair "repaired" (rStr (str "(:path \"" (c/escapeAsn asked) "\" \"" (c/escapeAsn p) "\")"))))) ((none) (list))))
           (if (some? memoHit) (list (pair "memo" (rStr "hit"))) (if putOk (list) (list (pair "memo" (rStr "skipped")))))))))))
+      ((and (or (= opName "query") (= opName "q")) (= (k/lstripColons (getKvStr op "in")) "know")) (knowRec! rid op root))
+      ((= opName "know") (knowRec! rid op root))
       ((or (= opName "query") (= opName "q"))
         (let [queryText (let [q (getKvStr op "query")] (if (!= q "") q (getKvStr op "text")))
               inMode (getKvStr op "in")

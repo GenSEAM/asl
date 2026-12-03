@@ -94,7 +94,7 @@ fn gitOpNames -> (List String)
   (list "gitDiff" "gitLog" "gitShow")
 
 fn aslOpNames -> (List String)
-  (list "write" "edit" "replaceDef" "read" "check" "diff" "flush" "discard" "query" "q" "test" "tree" "fix" "tools" "help" "observe"
+  (list "write" "edit" "replaceDef" "read" "check" "diff" "flush" "discard" "query" "q" "know" "test" "tree" "fix" "tools" "help" "observe"
         "outline" "intel" "search" "research" "crawl")
 
 
@@ -376,6 +376,7 @@ fn opShapes -> (List (Pair String String))
     (pair "replaceDef" "(:step :op \"replaceDef\" :file f :symbol name :content :raw) ; :content is the whole definition from its head line to its last paren, nothing else")
     (pair "read" "(:step :op \"read\" :file f [:symbol name] [:anchor s] [:start n :end m])")
     (pair "query" "(:step :op \"query\" :query s [:in code|text|all] [:limit n])")
+    (pair "know" "(:step :op \"know\" :q terms [:budget n]) ; L0/L1 asl-know cards for an intent, a package or a symbol")
     (pair "outline" "(:step :op \"outline\" :file f)")
     (pair "intel" "(:step :op \"intel\" :sub impact [:file f] [:symbol s])")
     (pair "check" "(:step :op \"check\" :file f)")

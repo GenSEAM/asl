@@ -3,7 +3,7 @@
       Review reviewError reviewVerdict AdviceForm adviceOf AdvisorResult advisorSkipped advisorError advisorAdvice Cover coverOf
       vendorBounds fitVendorCall contextTokensFor contextTokensForIn contextTokensAt! contextTokensFor! gatewayConfigPathFrom aliasRowText modelBase calibrationIndexPath calibrationIndexPath! servedContextTokens servedContextTokens!
       readPayloadChars renderTranscript renderTurnContext renderWindow stableSectionAt stableWindowTurn gateOutcome gateTail gateNow
-      noWriteNudge noWriteNudgeTurns readStreakEscalate readStreakNudgeIn readStreakEscalateIn readStreakNudgeFor! readStreakEscalateFor! doneNoWriteTurns doneNoWriteTurnsIn doneNoWriteTurnsFor! readStreakNudgeLine allDownWaitSecIn allDownPauseSecIn allDownWaitSecFor! allDownPauseSecFor! noWriteTurns parseDefectEscalate parseDefectEscalateIn parseDefectEscalateFor! batchingRates costForm reinforceWhyFor escalationNear nowForm stepState! spanHolder seenReceipt failureSignatures
+      noWriteNudge noWriteNudgeTurns readStreakEscalate readStreakNudgeIn readStreakEscalateIn readStreakNudgeFor! readStreakEscalateFor! doneNoWriteTurns doneNoWriteTurnsIn doneNoWriteTurnsFor! readStreakNudgeLine allDownWaitSecIn allDownPauseSecIn allDownWaitSecFor! allDownPauseSecFor! creditWaitSecIn creditWaitSecFor! noWriteTurns parseDefectEscalate parseDefectEscalateIn parseDefectEscalateFor! batchingRates costForm reinforceWhyFor escalationNear nowForm stepState! spanHolder seenReceipt failureSignatures
       renderTranscriptBounded renderTranscriptKept freezeTranscriptHistory readRangesOf sameMarkedGot mustEditForm rereadAskDue rereadStaleGot asnUnescape ReadSpan readSpanOf spanCovers keptBefore rereadMarked rereadCount rereadAsk contextKeptCapBytes contextLatestCapBytes contextWindowLatestCapBytes contextCompactStep compactionCut turnReceiptLine contextKeepTurns contextKeepTurnsIn contextKeepTurnsFor! contextToolCapBytes contextToolCapBytesIn contextToolCapBytesFor!
       contextMaxOlderLines contextMaxOlderLinesIn contextMaxOlderLinesFor!
       coreDelta coreStatsLine formEnd sitePath possibleSitesOf readCovers siteNamed openPossible findingsRun possibleSiteList possibleNotice
@@ -753,6 +753,14 @@ fn ! allDownWaitSecFor! root: String -> Int64
 fn ! allDownPauseSecFor! root: String -> Int64
   (let [cfg (pathJoin root ".asl.config.asn")]
     (if (isFile! cfg) (optionOr (allDownPauseSecIn (resultOr (fileReadString cfg) "")) 60) 60))
+
+; (:m :ref SPEND-PACE-SYN-FLOOR :do "seconds a turn may wait in all on a regenerating Synthetic balance (:creditWaitSec, default 10800): credits refill 2% every 202 min, so three hours covers several probes inside a unit's wall instead of ending it with :stop provider")
+fn creditWaitSecIn text: String -> (Option Int64)
+  (configInt text ":creditWaitSec")
+
+fn ! creditWaitSecFor! root: String -> Int64
+  (let [cfg (pathJoin root ".asl.config.asn")]
+    (if (isFile! cfg) (optionOr (creditWaitSecIn (resultOr (fileReadString cfg) "")) 10800) 10800))
 
 ; (:m :ref READSTREAK-TUNE :do "node2 2026-11-02: no readStreak stop had a nudge before it, since only the deliver-patch nudge reached the live prompt; from the nudge threshold on, a red declared gate tells the model how many turns it has left before the stop")
 fn readStreakNudgeLine readStreak: Int64 redGate: Bool nudgeAt: Int64 escalateAt: Int64 -> String

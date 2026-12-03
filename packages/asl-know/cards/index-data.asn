@@ -2,7 +2,7 @@
 (:c "asl-crypto" "cryptographic..." (hmacSha256 hmacSha256Hex))
 (:c "asl-csv" "RFC 4180 CSV row reader..." (csvParseRows csvParseColumns))
 (:c "asl-http" "Streaming HTTP/1.1 and..." (makeHeaders getHeader))
-(:c "asl-json" "RFC 8259 JSON parser,..." (jsonParse jsonEmit))
+(:c "asl-json" "RFC 8259 JSON parser,..." (jsonParse jsonParseLenient))
 (:c "asl-linalg" "Dense linear algebra on..." (pow2Exponent mul2))
 (:c "asl-oauth" "OAuth 2 client:..." (oauthAuthorizeUrl deviceNextInterval))
 (:c "asl-parquet" "Parquet writer, footer..." (parquetMergeDecodes parquetMergeSourceCount))

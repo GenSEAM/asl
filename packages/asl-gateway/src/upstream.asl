@@ -72,6 +72,8 @@
       looksProviderWideQuota?
       looksTransientText?
       retryableHttpStatus?
+      balanceRegenError?
+      balanceRegenDelayMs
       dailyCapKind
       dailyCapParkSec
       parseCurlExitCode
@@ -748,10 +750,11 @@ fn modelScopedQuota? body: String -> Bool
 ; (:m :tags (retry) :do "duplicated from breaker.breakerIsProviderWideQuota (not imported, to keep upstream.asl free of a breaker dependency); keep both in sync")
 fn looksProviderWideQuota? body: String -> Bool
   (let [(t (stringUpper body))]
+    (and (not (stringContains? (stringLower body) "exceeded your subscription rate limits"))
     (or (stringContains? t "INSUFFICIENT_QUOTA")
       (and (not (modelScopedQuota? body))
         (or (stringContains? t "BILLING")
-          (and (stringContains? t "ACCOUNT") (stringContains? t "QUOTA"))))))
+          (and (stringContains? t "ACCOUNT") (stringContains? t "QUOTA")))))))
 
 fn looksTransientText? body: String -> Bool
   (let [(t (pyLower body))]
@@ -759,10 +762,18 @@ fn looksTransientText? body: String -> Bool
       (or (stringContains? t "overloaded")
         (stringContains? t "rate limit"))))
 
-; (:m :ref GW-RETRY-CLASSES :do "a status is retried only when it is 429 (unless the body is an account-wide quota or a daily cap, which no retry can clear), 502, 503 or 504 (a gateway timeout, so the timeout class); 400 401 402 403 413 and every other status are never retried, and timeouts and transport resets are classified by retryableRaised? instead")
+; (:m :ref GW-RETRY-CLASSES :do "a status is retried only when it is 429 (unless the body is an account-wide quota or a daily cap, which no retry can clear), 502, 503 or 504 (a gateway timeout, so the timeout class); 400 401 402 403 413 and every other status are never retried, and timeouts and transport resets are classified by retryableRaised? instead; Synthetic's weekly credit limit answers 429 with You've exceeded your subscription rate limits (captured node2 2026-11/12): credits regenerate ~2% every 202 min, so the call waits this fixed delay between probes instead of exponential jitter, and the ledger writes outcome balanceRegen; any other status or body keeps its own retry class")
+fn balanceRegenError? status: Int64 body: String -> Bool
+  (and (= status 429) (stringContains? (stringLower body) "exceeded your subscription rate limits"))
+
+; (:m :ref SPEND-PACE-SYN-FLOOR :do "the fixed wait before a balanceRegen probe: one 10 min sleep inside the 900 s attempt deadline, so the call usually ends on the regenerated credits instead of failing the unit")
+fn balanceRegenDelayMs -> Int64
+  600000
+
+; (:m :ref SPEND-PACE-SYN-FLOOR :do "a Synthetic weekly-credit 429 carries the word billing in its usage URL, which the generic provider-wide check reads as an account quota; balanceRegen is checked first so that body keeps retrying (the balance refills) instead of being treated as a dead account")
 fn retryableHttpStatus? status: Int64 body: String -> Bool
   (cond
-    ((= status 429) (and (not (looksProviderWideQuota? body)) (stringEmpty? (dailyCapKind status body))))
+    ((= status 429) (or (balanceRegenError? status body) (and (not (looksProviderWideQuota? body)) (stringEmpty? (dailyCapKind status body)))))
     ((or (= status 502) (or (= status 503) (= status 504))) true)
     (else false))
 

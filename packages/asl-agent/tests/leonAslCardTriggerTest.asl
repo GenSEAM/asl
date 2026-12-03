@@ -16,10 +16,10 @@ fn ! runTests -> Bool
     (do
       (assert (not (stringStartsWith? doc "ERR ")) "the prompts build")
       (assert (and (stringContains? doc "(:aslCard :compact true") (not (stringContains? doc "(:aslCard :types"))) "a doc task whose gate runs an .asl test gets the compact card only")
-      (assert (stringContains? code "(:aslCard :types") "a run owning an .asl file gets the full card")
-      (assert (stringContains? create "(:aslCard :types") "an unowned task that creates an .asl file gets the full card")
+      (assert (and (stringContains? code "(:aslCard :compact true") (not (stringContains? code "(:aslCard :types"))) "a run owning an .asl file gets the compact card in the prefix; the full card is the repair tail's")
+      (assert (and (stringContains? create "(:aslCard :compact true") (not (stringContains? create "(:aslCard :types"))) "an unowned task that creates an .asl file gets the compact card in the prefix")
       (assert (not (stringContains? none "(:aslCard")) "a task and gates that do not mention .asl get no card")
-      (assert (< (stringLength doc) (- (stringLength code) 2000)) "the compact prompt is at least 2000 bytes smaller than the code prompt")
+      (assert (< (stringLength code) 12000) "the write prompt with the compact card stays under the 12906-byte mean that carried the full card")
       (assert (not (gr/wantsAslCard "Read asl/foo.asl and summarize it" (list))) "a read-only mention with no authoring verb does not ask for the full card")
       (assert (not (gr/wantsAslCard "Fix docs" (list "docs/a.md"))) "owned markdown does not ask for the card")
       true))

@@ -1941,7 +1941,7 @@ fn httpAttemptSend cx: Ctx l: Loop a: Attempt -> ChatStep
 fn retryPolicyFor cx: Ctx a: Attempt -> c/RetryPolicy
   (c/mergedRetryPolicy cx.table a.upstream.provider a.v2)
 
-; (:m :tags (retry) :do "the shared backoff decision for both httpFailed and raised: read the clock once, anchor the retry deadline to the first failure's clock + the attempt's own timeout budget, abort (fall through to finish) once now or the wanted delay would cross that deadline, else sleep and recurse into httpAttempt on the SAME attempt (model, payload, alias unchanged) with retryUsed incremented")
+; (:m :tags (retry) :do "the shared backoff decision for both httpFailed and raised: read the clock once, anchor the retry deadline to the first failure's clock + the attempt's own timeout budget, abort (fall through to finish) once now or the wanted delay would cross that deadline, else sleep and recurse into httpAttempt on the SAME attempt (model, payload, alias unchanged) with retryUsed incremented; a balanceRegen outcome waits the fixed u/balanceRegenDelayMs instead of the jittered exponential window, so the probe lands after credits have regenerated rather than at a random moment")
 fn retryOrFinish cx: Ctx l: Loop a: Attempt policy: c/RetryPolicy retryAfterHeader: (Option String) logLine: String usageOutcome: String finish: (fn [] -> ChatStep) -> ChatStep
   (let [(timeoutBudget (resultOr (upTimeout cx l a) 45.0))]
     (askFloat (effClock)
@@ -1949,7 +1949,7 @@ fn retryOrFinish cx: Ctx l: Loop a: Attempt policy: c/RetryPolicy retryAfterHead
         (let [(deadline (optionOr a.retryDeadline (+ now timeoutBudget)))
               (attemptN (+ a.retryUsed 1))
               (retryAfterSec (retryAfterSecondsFromNow retryAfterHeader now))
-              (wantMs (u/retryDelayMs policy.baseMs policy.capMs attemptN retryAfterSec now))
+              (wantMs (if (= usageOutcome "balanceRegen") (u/balanceRegenDelayMs) (u/retryDelayMs policy.baseMs policy.capMs attemptN retryAfterSec now)))
               (remainMs (optionOr (float64ToInt64 (* (- deadline now) 1000.0)) 0))]
           (if (or (<= (- deadline now) 0.0) (> wantMs remainMs))
             (finish)
@@ -2498,12 +2498,15 @@ fn retryAfterSecondsFromNow headerText: (Option String) now: Float64 -> (Option 
                     ((some epoch) (some (- epoch now)))
                     ((none) none)))))))
 
-; (:m :ref GW-BREAKER-STALE-20261018 :tags (breaker pool) :do "401/402 and an explicit provider-wide quota marker trip the whole provider; a 429 or any body matching breakerIsQuotaError trips only this model's pool, so a rate-limited free model does not block its siblings; a plain 503/502/504 with no quota marker is deliberately provider-wide after 3 strikes (parity-pinned in chatParityFixture.asn), treated as generic infra trouble rather than a per-model limit -- checked against the real incident: Gemini's RESOURCE_EXHAUSTED body already matches breakerIsQuotaError and was already per-model, so the staleness there was the fixed 600s cooldown outlasting the sweep, not pool scope")
+; (:m :ref GW-BREAKER-STALE-20261018 :tags (breaker pool) :do "401/402 and an explicit provider-wide quota marker trip the whole provider; a 429 or any body matching breakerIsQuotaError trips only this model's pool, so a rate-limited free model does not block its siblings; a plain 503/502/504 with no quota marker is deliberately provider-wide after 3 strikes (parity-pinned in chatParityFixture.asn), treated as generic infra trouble rather than a per-model limit -- checked against the real incident: Gemini's RESOURCE_EXHAUSTED body already matches breakerIsQuotaError and was already per-model, so the staleness there was the fixed 600s cooldown outlasting the sweep, not pool scope balanceRegen: a Synthetic weekly-credit 429 retries the same attempt after the fixed balance delay and writes outcome balanceRegen, so the stop reason is told from a dead provider.")
 fn retryHttp cx: Ctx l: Loop a: Attempt status: Int64 reason: String headers: (List (Pair String String)) body: String policy: c/RetryPolicy -> ChatStep
-  (retryOrFinish cx l a policy (retryAfterHeaderOf headers)
-    (str "[Gateway Retry] " a.model " HTTP " (stringFromInt64 status) ". Retrying attempt " (stringFromInt64 (+ a.retryUsed 1)) " of " (stringFromInt64 policy.maxAttempts) "...\n")
-    (str "retry " (stringFromInt64 status))
-    (fn [] -> ChatStep (httpFailedFinal cx l a status reason headers body)))
+  (let [(balance (u/balanceRegenError? status body))]
+    (retryOrFinish cx l a policy (retryAfterHeaderOf headers)
+      (str "[Gateway Retry] " a.model
+           (if balance " balance regenerating (synthetic weekly credits), retrying attempt " (str " HTTP " (stringFromInt64 status) ". Retrying attempt "))
+           (stringFromInt64 (+ a.retryUsed 1)) " of " (stringFromInt64 policy.maxAttempts) "...\n")
+      (if balance "balanceRegen" (str "retry " (stringFromInt64 status)))
+      (fn [] -> ChatStep (httpFailedFinal cx l a status reason headers body))))
 
 fn httpFailed cx: Ctx l: Loop a: Attempt status: Int64 reason: String headers: (List (Pair String String)) body: String -> ChatStep
   (if (and (b/breakerIsConcurrency429 status body) (limitedAttempt? cx a))
@@ -2582,8 +2585,12 @@ fn httpFailedParked cx: Ctx l: Loop a: Attempt status: Int64 reason: String head
         (limited (accountLimited? cx a))
         (providerWide (b/breakerProviderWide status body limited))
         (quota (or (= status 429) (b/breakerIsQuotaError body)))
+        (balance (b/breakerIsBalanceRegen body))
         (pool (b/breakerScopeFor status body a.providerPool a.pool limited))
-        (park (if (and (> parkSec 0) (and quota (not providerWide))) parkSec 0))
+        (park (cond
+                (balance (b/creditRegenCooldownSec))
+                ((and (> parkSec 0) (and quota (not providerWide))) parkSec)
+                (else 0)))
         ; (:m :ref GW-429-WINDOW-WAIT :do "a 429 that is not a daily cap sends note429 (note429window:SECONDS for a member with an aligned window, see memberWindowSec) with the wait its headers name; the breaker turns that into the hint, the minute window end or the growing base")
         (windowSec (memberWindowSec cx a))
         (errText (u/httpErrorText status reason))

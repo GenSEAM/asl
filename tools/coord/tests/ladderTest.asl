@@ -31,8 +31,15 @@ fn lookup replies: (List (Pair String String)) alias: String -> String
     ((some p) (pairSecond p))
     ((none) "no reply"))
 
+; (:m :do "these mechanics fixtures ask two reviewers explicitly, as a lane file does with a minFamilies row; the single-reviewer default is covered by testSingleFamily, testRank and testSelect")
+fn table2 -> String
+  (stringReplace (l/familyTableAsn) "(:families " "(:families (:review :minFamilies 2) ")
+
+fn review2 u: l/ReviewUnit diff: String gates: String lanes: (List l/Lane) callModel: (fn ! [String String] -> (Result String String)) -> (Result l/Ruling String)
+  (l/reviewWith (table2) u diff gates lanes callModel)
+
 fn run u: l/ReviewUnit gates: String lanes: (List l/Lane) replies: (List (Pair String String)) -> l/Ruling
-  (match (l/review u "+ a\n- b" gates lanes (fn [(a String) (p String)] -> (Result String String) (ok (lookup replies a))))
+  (match (review2 u "+ a\n- b" gates lanes (fn [(a String) (p String)] -> (Result String String) (ok (lookup replies a))))
     ((ok r) r)
     ((err e) (l/Ruling :action "error" :rung "" :defects (list) :awaitLane "" :rows (list) :verdicts (list) :why e)))
 
@@ -61,9 +68,9 @@ fn testSelect -> Bool
         (fam (fn [(a String)] -> String (l/familyIn rs a)))]
     (do (match (l/selectFree rs "flashHigh" (pool))
           ((l/pickOk ls)
-            (do (assert (= (listLength ls) 2) "R1 picks two reviewers")
+            (do (assert (= (listLength ls) 1) "R1 picks one reviewer by default")
                 (assert (not (listContains? (map (fn [(x l/Lane)] -> String (fam x.alias)) ls) "google")) "R1 never picks the writer's family")
-                (assert (let [(fs (map (fn [(x l/Lane)] -> String (fam x.alias)) ls))] (!= (optionOr (listGet fs 0) "") (optionOr (listGet fs 1) ""))) "R1 reviewers are of different families")
+                (assert (= (optionOr (listHead (map (fn [(x l/Lane)] -> String x.alias) ls)) "") "orNemotronUltraFree") "R1 picks the highest quality lane of another family")
                 true))
           ((l/pickAwait a w) (do (assert false "R1 should pick") true)))
         (match (l/selectOne rs "ocDeepseekFlash" "paid" (pool))
@@ -73,7 +80,7 @@ fn testSelect -> Bool
           ((l/pickOk ls) (assert false "R3 must not pick the writer's own family"))
           ((l/pickAwait a w) (assert (= a "strong") "R3 waits on the strong tier when its only lane is the writer family")))
         (match (l/selectFree rs "mimoMimoV26Pro+olGptOss120b+ccInclusionaiLing31Flash" (pool))
-          ((l/pickOk ls) (assert (= (listLength ls) 2) "R1 picks two non-overlapping reviewers when writer used a multi-family profile"))
+          ((l/pickOk ls) (assert (= (listLength ls) 1) "R1 picks one non-writer-family reviewer when the writer used a multi-family profile"))
           ((l/pickAwait a w) (assert false "multi-family writer profile must not stall on writerFamily")))
         (assert (= (l/reviewWriter "unknown" "") "unknown") "an unknown writer with no configured alias stays unknown, not replaced by a guessed alias")
         (assert (= (l/reviewWriter "" "") "") "no writer evidence at all stays empty, distinct from the literal unknown")
@@ -85,7 +92,7 @@ fn testSelect -> Bool
           ((l/pickOk ls) (assert false "R1 for an unresolved literal unknown writer must still wait"))
           ((l/pickAwait a w) (assert (= a "writerFamily") "R1 for the literal unknown writer waits on writerFamily")))
         (match (l/selectFree rs "" (pool))
-          ((l/pickOk ls) (assert (= (listLength ls) 2) "R1 with no writer evidence picks two reviewers of different families, no exclusion"))
+          ((l/pickOk ls) (assert (= (listLength ls) 1) "R1 with no writer evidence picks one reviewer, no exclusion"))
           ((l/pickAwait a w) (assert false (str "R1 with no writer evidence must not defer: " w))))
         (match (l/selectOne rs "" "paid" (pool))
           ((l/pickOk ls) (assert (= (listLength ls) 1) "R2 with no writer evidence picks a paid lane"))
@@ -199,13 +206,13 @@ fn testAbsenceKinds -> Bool
               (list (pair "orNemotronUltraFree" (passReply)) (pair "ocLongcat" "") (pair "ocDeepseekFlash" "") (pair "ccKimi31Pro" "garbled"))))
         (sloppy (run (unit "low" false) (goodGates) (pool)
               (list (pair "orNemotronUltraFree" (passReply)) (pair "ocLongcat" "(:verdict :fail :defects ())") (pair "ocDeepseekFlash" "") (pair "ccKimi31Pro" "(:verdict :fail :defects ())"))))
-        (rate (match (l/review (unit "low" false) "+ a\n- b" (goodGates) (pool)
+        (rate (match (review2 (unit "low" false) "+ a\n- b" (goodGates) (pool)
                        (fn [(a String) (p String)] -> (Result String String)
                          (if (= a "ccKimi31Pro") (err "http 429 rate limited")
                            (if (= a "orNemotronUltraFree") (ok (passReply)) (ok "")))))
                 ((ok r) r)
                 ((err e) (l/Ruling :action "error" :rung "" :defects (list) :awaitLane "" :rows (list) :verdicts (list) :why e))))
-        (credit (match (l/review (unit "low" false) "+ a\n- b" (goodGates) (pool)
+        (credit (match (review2 (unit "low" false) "+ a\n- b" (goodGates) (pool)
                          (fn [(a String) (p String)] -> (Result String String)
                            (if (= a "ccKimi31Pro") (err "http 400 insufficient credits")
                              (if (= a "orNemotronUltraFree") (ok (passReply)) (ok "")))))
@@ -222,7 +229,7 @@ fn testAbsenceKinds -> Bool
 fn testPermanentLane -> Bool
   (let [(lanes (list (lane "orNemotronUltraFree" "free" 5) (lane "ocLongcat" "free" 5) (lane "orKimiFree" "free" 5) (lane "ccKimi31Pro" "strong" 5)))
         (via (fn [(deadAlias String) (msg String)] -> l/Ruling
-               (match (l/review (unit "low" false) "+ a\n- b" (goodGates) lanes
+               (match (review2 (unit "low" false) "+ a\n- b" (goodGates) lanes
                         (fn [(a String) (p String)] -> (Result String String) (if (= a deadAlias) (err msg) (ok (passReply)))))
                  ((ok r) r)
                  ((err e) (l/Ruling :action "error" :rung "" :defects (list) :awaitLane "" :rows (list) :verdicts (list) :why e)))))
@@ -243,7 +250,7 @@ fn testPermanentLane -> Bool
 
 ; (:m :ref LANE-PERMANENT-ERROR-FIX :do "a sole strong lane that fails with 401 blocks in one ruling with the sig, the escalate row and one laneUnavailable row, never an await on a tier name; permanent needs a real status: the numbers inside retry or timing text stay transient, a 429 or 5xx mark wins, HTTP 401 and insufficient credits stay permanent")
 fn testSoleLaneBlocks -> Bool
-  (let [(r (match (l/review (unit "low" false) "+ a\n- b" (goodGates) (pool)
+  (let [(r (match (review2 (unit "low" false) "+ a\n- b" (goodGates) (pool)
                     (fn [(a String) (p String)] -> (Result String String)
                       (if (= a "ccKimi31Pro") (err "HTTP 401 unauthorized") (if (= a "orNemotronUltraFree") (ok (passReply)) (ok "")))))
              ((ok x) x)
@@ -389,11 +396,14 @@ fn testRank -> Bool
                   (l/Lane :alias "groqQwen" :tier "free" :allowance 5 :quality 7)))]
     (do (assert (= (map (fn [(x l/Lane)] -> String x.alias) (l/rankLanes ls)) (list "orGemma431Free" "orNemotronUltraFree" "groqQwen" "ocLongcat")) "higher quality first, ties keep caller order")
         (match (l/selectFree rs "flashHigh" ls)
-          ((l/pickOk ps) (assert (= (map (fn [(x l/Lane)] -> String x.alias) ps) (list "orNemotronUltraFree" "groqQwen")) "R1 takes the best non-writer-family reviewers (gemma is the writer's family)"))
+          ((l/pickOk ps) (assert (= (map (fn [(x l/Lane)] -> String x.alias) ps) (list "orNemotronUltraFree")) "the single-reviewer default takes the best non-writer-family lane (gemma is the writer's family)"))
           ((l/pickAwait a w) (assert false "R1 should pick")))
         (match (l/selectFree rs "ocDeepseekFlash" ls)
-          ((l/pickOk ps) (assert (= (map (fn [(x l/Lane)] -> String x.alias) ps) (list "orGemma431Free" "orNemotronUltraFree")) "R1 takes the two best quality lanes of different families"))
+          ((l/pickOk ps) (assert (= (map (fn [(x l/Lane)] -> String x.alias) ps) (list "orGemma431Free")) "the single-reviewer default takes the best quality lane of another family"))
           ((l/pickAwait a w) (assert false "R1 should pick")))
+        (match (l/selectFree (l/familyRows (stringReplace (l/familyTableAsn) "(:families " "(:families (:review :minFamilies 2) ")) "ocDeepseekFlash" ls)
+          ((l/pickOk ps) (assert (= (map (fn [(x l/Lane)] -> String x.alias) ps) (list "orGemma431Free" "orNemotronUltraFree")) "a lane file asking minFamilies 2 takes the two best quality lanes of different families"))
+          ((l/pickAwait a w) (assert false "minFamilies 2 should pick two")))
         true))
 
 ; (:m :ref REVIEW-DEFER :do "a paid rung with no lane falls through to the strong rung instead of parking: high risk with paid allowance 0 and a strong lane merges on one R3 pass; with no strong lane either the R2 await stands on its paid lane and its row names both rungs")
@@ -430,7 +440,7 @@ fn rev table: String lanes: (List l/Lane) replies: (List (Pair String String)) -
 fn famRows r: l/Ruling -> (List String)
   (filter (fn [(x String)] -> Bool (stringStartsWith? x "(:reviewFamilies ")) r.rows)
 
-; (:m :ref REVIEW-SINGLE-FAMILY :do "one reviewer family: R1 takes the one lane and proceeds with a journal row, zero eligible goes to R2 at once with a row, two families keep two lanes, minFamilies 1 and 3 are honoured, a configured family out of allowance still waits")
+; (:m :ref REVIEW-SINGLE-FAMILY :do "single reviewer by default: R1 takes one lane and proceeds with no row when one family exists, a lane file's minFamilies 2 still journals :want 2 :have 1, two families ask one lane unless the lane file says 2, zero eligible goes to R2 at once with a row, minFamilies 1 and 3 are honoured, a configured family out of allowance still waits")
 fn testSingleFamily -> Bool
   (let [(rs (l/familyRows (tbl "")))
         (one (list (lane "aliQwen4Max" "free" 5) (lane "aliQwen4Plus" "free" 5)))
@@ -439,24 +449,31 @@ fn testSingleFamily -> Bool
         (a (rev (tbl "") one qpass))
         (z (rev (tbl "") (list (lane "ocDsFlash" "free" 5) (lane "aliQwen4Max" "paid" 5)) qpass))
         (t (rev (tbl "") two qpass))
-        (m1 (rev (tbl " (:review :minFamilies 1)") two qpass))]
+        (m1 (rev (tbl " (:review :minFamilies 1)") two qpass))
+        (m2 (rev (tbl " (:review :minFamilies 2)") two qpass))
+        (a2 (rev (tbl " (:review :minFamilies 2)") one qpass))]
     (do (match (l/selectFree rs "synDs41Flash" one)
           ((l/pickOk ls) (assert (= (map (fn [(x l/Lane)] -> String x.alias) ls) (list "aliQwen4Max")) "one reviewer family: R1 takes one lane of it"))
           ((l/pickAwait w y) (assert false (str "one family must not wait: " y))))
         (assert (and (= a.action "merge") (= (rungs a) (list "R1"))) (str "one family: R1 reviews and merges: " a.action " " (stringJoin (rungs a) ",")))
-        (assert (= (famRows a) (list "(:reviewFamilies :unit U1 :want 2 :have 1 :families (qwen))")) (str "one family: one reviewFamilies row: " (stringJoin (famRows a) "|")))
+        (assert (listEmpty? (famRows a)) (str "the single-reviewer default is met by one lane: no row: " (stringJoin (famRows a) "|")))
         (assert (and (= z.action "merge") (= (rungs z) (list "R2"))) (str "zero eligible free lanes: R2 at once: " z.action " " (stringJoin (rungs z) ",")))
         (assert (= (listLength (famRows z)) 1) "zero eligible: one row naming why")
         (assert (and (stringContains? (optionOr (listHead (famRows z)) "") ":have 0") (stringContains? (optionOr (listHead (famRows z)) "") ":why ")) (str "zero row: " (stringJoin (famRows z) "|")))
-        (assert (and (= (listLength (rungs t)) 2) (listEmpty? (famRows t))) (str "two families: two lanes and no row: " (stringJoin (rungs t) ",") " " (stringJoin (famRows t) "|")))
+        (assert (and (= (listLength (rungs t)) 1) (listEmpty? (famRows t))) (str "two families: the default asks one lane, no row: " (stringJoin (rungs t) ",") " " (stringJoin (famRows t) "|")))
         (assert (= (listLength (rungs m1)) 1) (str "minFamilies 1: one lane though two families exist: " (stringJoin (models m1) ",")))
         (assert (listEmpty? (famRows m1)) "minFamilies 1 met: no row")
+        (assert (= (listLength (rungs m2)) 2) (str "minFamilies 2 in the lane file: two lanes though the default is one: " (stringJoin (models m2) ",")))
+        (assert (and (= a2.action "merge") (= (famRows a2) (list "(:reviewFamilies :unit U1 :want 2 :have 1 :families (qwen))"))) (str "minFamilies 2 with one family: one lane proceeds and journals :want 2 :have 1: " a2.action " " (stringJoin (famRows a2) "|")))
         (match (l/selectFree (l/familyRows (tbl " (:review :minFamilies 3)")) "synDs41Flash" two)
           ((l/pickOk ls) (assert (= (listLength ls) 2) "minFamilies 3 with two families takes the two that exist"))
           ((l/pickAwait w y) (assert false (str "minFamilies 3 must not wait for a family no lane has: " y))))
         (match (l/selectFree rs "synDs41Flash" (list (lane "aliQwen4Max" "free" 5) (lane "ocGlm53" "free" 0)))
-          ((l/pickOk ls) (assert false "a configured second family out of allowance still waits"))
-          ((l/pickAwait w y) (assert (= w "ocGlm53") (str "waits on the depleted lane: " w))))
+          ((l/pickOk ls) (assert (= (map (fn [(x l/Lane)] -> String x.alias) ls) (list "aliQwen4Max")) "the single-reviewer default proceeds on the one family it has"))
+          ((l/pickAwait w y) (assert false (str "one lane meets the default and must not wait: " w))))
+        (match (l/selectFree (l/familyRows (tbl " (:review :minFamilies 2)")) "synDs41Flash" (list (lane "aliQwen4Max" "free" 5) (lane "ocGlm53" "free" 0)))
+          ((l/pickOk ls) (assert false "minFamilies 2: a configured second family out of allowance still waits"))
+          ((l/pickAwait w y) (assert (= w "ocGlm53") (str "minFamilies 2 waits on the depleted lane: " w))))
         (assert (!= (rev (tbl " (:review :minFamilies 0)") one qpass).action "merge") "minFamilies below 1 is an error, not a default")
         true))
 

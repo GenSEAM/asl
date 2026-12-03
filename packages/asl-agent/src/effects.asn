@@ -3,6 +3,7 @@
   :entries (
     (:effect :op "read" :class :local :doc "Read file content")
     (:effect :op "query" :class :local :doc "Search workspace")
+    (:effect :op "know" :class :local :doc "Read the asl-know L0/L1 cards for an intent, a package or a symbol within a token budget (:know :q terms)")
     (:effect :op "write" :class :local :doc "Write a file at once inside :owns, as one (:txn)")
     (:effect :op "edit" :class :local :doc "Replace a string in a file at once inside :owns, as one (:txn)")
     (:effect :op "replaceDef" :class :local :doc "Replace one definition of a file, found by its symbol name, with a new body inside :owns")

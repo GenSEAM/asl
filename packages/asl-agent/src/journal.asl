@@ -1002,8 +1002,8 @@ fn runKindOf owns: (List String) -> String
 ; (:m :ref LEONFIX-09 :do "the ops a run kind can run: a write unit reads, edits, checks and gates and never searches the web or drives a process; a read unit surveys and searches and never edits; the card lists only these, so the prompt and the cached prefix stay small")
 fn runKindOps kind: String -> (List String)
   (if (= kind "write")
-    (list "read" "query" "outline" "write" "edit" "replaceDef" "txn" "check" "test" "gate" "run" "fix" "delete" "note" "done" "escalate" "need" "evidence" "findings" "help")
-    (list "read" "query" "outline" "tree" "observe" "intel" "tools" "search" "research" "crawl" "gitDiff" "gitLog" "gitShow" "findings" "evidence" "need" "note" "done" "escalate" "gate" "help"))
+    (list "read" "query" "know" "outline" "write" "edit" "replaceDef" "txn" "check" "test" "gate" "run" "fix" "delete" "note" "done" "escalate" "need" "evidence" "findings" "help")
+    (list "read" "query" "know" "outline" "tree" "observe" "intel" "tools" "search" "research" "crawl" "gitDiff" "gitLog" "gitShow" "findings" "evidence" "need" "note" "done" "escalate" "gate" "help"))
 
 fn ! buildSystemPrompt repoRoot: String task: String rootDir: String base: String gates: (List String) contextTokens: (Option Int64) plan: Bool -> (Result String String)
   (buildSystemPromptDrop repoRoot task rootDir base gates contextTokens plan (list))
@@ -1012,7 +1012,7 @@ fn ! buildSystemPrompt repoRoot: String task: String rootDir: String base: Strin
 fn ! buildSystemPromptDrop repoRoot: String task: String rootDir: String base: String gates: (List String) contextTokens: (Option Int64) plan: Bool drop: (List String) -> (Result String String)
   (buildSystemPromptFor repoRoot task (list) rootDir base gates contextTokens plan drop)
 
-; (:m :ref ASLCARD-TRIGGER :do "the run's :owns decides the card: an owned .asl file loads the full card, a task or gate that only mentions .asl gets the compact one")
+; (:m :ref LEON-INTEL-CARD-BUDGET :do "the run's :owns decides the card row: an owned .asl file or a task or gate that mentions .asl gets the compact lookup row; the full card is the repair tail's, never the prefix")
 fn ! buildSystemPromptFor repoRoot: String task: String owns: (List String) rootDir: String base: String gates: (List String) contextTokens: (Option Int64) plan: Bool drop: (List String) -> (Result String String)
   (let [ids (dropIds drop)
         kept (fn [row] (not (listContains? ids (sectionId row))))
@@ -1034,8 +1034,7 @@ fn ! buildSystemPromptFor repoRoot: String task: String owns: (List String) root
                  ((none) (err "RuntimeError: ERR_PROMPT_NO_BUDGET: no context budget, so the harness layers cannot be sized; the run states :contextTokens")))
         card (cond
                ((listContains? ids "aslCard") (ok ""))
-               ((gr/wantsAslCard task owns) (gr/aslCard! repoRoot))
-               ((gr/mentionsAsl task gates) (ok (gr/aslCardCompact)))
+               ((or (gr/wantsAslCard task owns) (gr/mentionsAsl task gates)) (ok (gr/aslCardCompact)))
                (else (ok "")))]
     (match layers
       ((err e) (err e))
