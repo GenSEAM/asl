@@ -3600,7 +3600,7 @@ fn ! gitSanity! ctx: Ctx -> Int64
             (names (map (fn [(l String)] -> String (optionOr (listGet (stringSplit l " ") 1) "")) refs))
             (failed (filter (fn [(ref String)] -> Bool (not (vg/deleteRef! repo ref))) names))
             (_ (fold (fn [(z Int64) (sha String)] -> Int64 (let [(_ (pathRemove (str gd "/objects/" (optionOr (stringSlice sha 0 2) "") "/" (optionOr (stringSlice sha 2 (stringLength sha)) ""))))] 0)) 0 bad))
-            (_ (if (listEmpty? bad) () (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:gitSanity :repo " (st/q repo) " :emptyObjects " (st/qList bad) " :refsDropped " (st/qList names) " :refsFailed " (st/qList failed) " :at " (n (nowMs)) ")\n")))] ())))
+            (_ (if (listEmpty? bad) () (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:gitSanity :repo " (st/q repo) " :emptyObjects " (st/qList bad) " :refsDropped " (st/qList (filter (fn [(r String)] -> Bool (not (listContains? failed r))) names)) " :refsFailed " (st/qList failed) " :at " (n (nowMs)) ")\n")))] ())))
             (_ (fileWrite mark (str ctx.holder "\n")))]
         (listLength bad))))
 
