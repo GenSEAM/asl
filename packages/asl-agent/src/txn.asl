@@ -2,7 +2,7 @@
   :x [RVal AslRun TxnStep TxnPrep AbortAid WidenItem Effect FileText
       execTxn! execEditUnit! txnPrepare txnFinish! serReceipt serValue balanceAid balanceFix balanceRepair txnRefusal abortAid! abortAidOn applySteps stepsOf
       intelSubop widenWanted widenPick widenForm widenToSymbol! insideRoot normPath parseEffects loadEffects! checkEffect readText! splitLines outlineItems stripRightAt
-      langForPath tryRepairText! orderSubs moduleHints moduleOf importsOf expectedModule txnSubs retryTemplate largeFileHint replyUnits!]
+      langForPath tryRepairText! orderSubs moduleHints moduleOf importsOf expectedModule txnSubs retryTemplate largeFileHint replyUnits! outlineRows]
   :i [(aslAgent/core :a c)
       (aslAgent/diff :a diff)
       (aslAgent/pathResolve :a pres)
