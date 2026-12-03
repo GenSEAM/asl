@@ -12,7 +12,7 @@ fn ! cuNow store: String id: String -> cd/CUnit
 
 fn ! seedIn! root: String id: String stateName: String -> String
   (let [(u (with (pf/unitIn id (pf/gate1)) :owns (list (str id ".txt"))))
-        (wt (pf/seedUnit! root u stateName "impl.txt"))
+        (wt (pf/seedUnit! root u stateName (str id ".txt")))
         (_ (cd/writeCUnit! (str root "/store") (with (pf/cuIn id stateName wt (str "sh/" id)) :launched 0)))]
     wt)
 

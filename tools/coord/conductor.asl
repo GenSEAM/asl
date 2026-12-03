@@ -2883,13 +2883,22 @@ fn ! landedSweep! ctx: Ctx -> Int64
         (home (if (stringEmpty? dev) repo dev))
         (landed (if (stringEmpty? home) (list)
                   (filter (fn [(c CUnit)] -> Bool
-                            (and (= c.st "merging")
-                                 (and (= c.launched 0)
-                                      (and (not (stringEmpty? c.branch))
-                                           (match (vcs/isAncestor! home (str "refs/heads/" c.branch) "HEAD") ((ok b) b) ((err _) false))))))
+                            (and (or (and (= c.st "merging") (= c.launched 0)) (listContains? (list "admitting" "gating" "reviewing" "awaitReview") c.st))
+                                 (and (not (stringEmpty? c.branch))
+                                      (match (vcs/isAncestor! home (str "refs/heads/" c.branch) "HEAD") ((ok b) b) ((err _) false))))) 
                           (readCUnits! ctx.dir))))
-        (done (filter (fn [(c CUnit)] -> Bool (closeUnit! ctx c "landedOnDev" "merged")) landed))]
+        (done (filter (fn [(c CUnit)] -> Bool (landedClose! ctx home c)) landed))]
     (listLength done))
+
+; (:m :ref OPERATOR-LAND-CLOSES :do "a unit landed on dev by hand while it sits in admitting, gating, reviewing, awaitReview or an unlaunched merge is closed as merged at the next tick and the stage tree of its running stage killed, with one landedOutOfBand row naming unit, state, branch tip, dev head and the killed stage, so no second admit or review runs for work already on dev (UNBALANCED-NAMES-FN, node2 2026-11-29)")
+fn ! landedClose! ctx: Ctx home: String c: CUnit -> Bool
+  (let [(stage (stageName c.st))
+        (running (and (!= c.launched 0) (!= stage "")))
+        (_ (if running (let [(_ (killRun! ctx.dir c.id stage)) (_ (dropRun! ctx.dir c.id stage))] ()) ()))
+        (tip (stringTrim (gitOut home (list "rev-parse" (str "refs/heads/" c.branch))).out))
+        (devHead (stringTrim (gitOut home (list "rev-parse" "HEAD")).out))
+        (_ (cj/appendRow! (journalPath ctx.dir) (str "(:landedOutOfBand :unit " (st/q c.id) " :state " (st/q c.st) " :tip " (st/q tip) " :dev " (st/q devHead) " :killed " (st/q (if running stage "none")) " :at " (n (nowMs)) ")\n")))]
+    (closeUnit! ctx c "landedOnDev" "merged"))
 
 ; (:m :ref CONDUCTOR-CLOSE-CMD :do "close: `conductor close --ids A,B --store DIR` appends (:close :unit ID) rows to <store>/close.asn; the running tick claims the file by rename, and each named unit that is blocked, failed, queued or ready (work already on main, no stage running) goes to merged with one journal row (stage close, verdict closed), so its dependents release; unknown ids and units mid-stage are ignored")
 fn closePath dir: String -> String
