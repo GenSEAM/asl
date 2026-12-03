@@ -3540,6 +3540,14 @@ fn ! stuckSweep! ctx: Ctx -> Int64
               acc))
           0 (readCUnits! ctx.dir)))
 
+; (:m :ref COND-LEASE-RESTART-FENCE :do "a parseable lease older than a minute whose unit row is not leased is an orphan of a grant killed between its writes: the fence sweep removes it so the next claim succeeds")
+fn ! orphanWhy! ctx: Ctx l: st/Lease path: String -> String
+  (let [(age (match (fileStat path) ((ok s) (- (/ (nowNs) 1000000000) s.mtime)) ((err _) 0)))]
+    (if (< age 60) ""
+      (match (fileReadString (st/unitPath ctx.dir l.id))
+        ((ok raw) (match (st/parseUnit raw) ((ok u) (if (= u.st "leased") "" "orphan")) ((err _) "")))
+        ((err _) ""))))
+
 ; (:m :ref COND-STUCK-STATE :do "a lease file that is empty or does not parse (a torn write: node2 2026-12-03 had one 29 min after a hard stop) fails every store read, so the reaper saw nothing; the tick sets it aside first: the lease is removed, a unit row still leased goes back to queued, one leaseTorn row names unit and cause, and the count is returned")
 fn ! tornLeaseSweep! ctx: Ctx -> Int64
   (match (dirList (st/leasesDir ctx.dir))
@@ -3551,7 +3559,7 @@ fn ! tornLeaseSweep! ctx: Ctx -> Int64
                       (id (optionOr (stringSlice name 0 (- (stringLength name) 4)) name))
                       (why (match (fileReadString path)
                              ((err _) "unreadable")
-                             ((ok raw) (if (stringEmpty? (stringTrim raw)) "empty" (match (st/parseLease raw) ((ok _) "") ((err _) "unparseable"))))))]
+                             ((ok raw) (if (stringEmpty? (stringTrim raw)) "empty" (match (st/parseLease raw) ((ok pl) (orphanWhy! ctx pl path)) ((err _) "unparseable"))))))]
                   (if (stringEmpty? why) acc
                     (let [(unit (match (fileReadString (st/unitPath ctx.dir id)) ((ok raw) (match (st/parseUnit raw) ((ok u) (some u)) ((err _) (none)))) ((err _) (none))))
                           (back (match unit ((some u) (if (= u.st "leased") (ok? (st/closeLease! ctx.dir u "queued" "" "released" (nowNs))) false)) ((none) false)))
@@ -3611,7 +3619,7 @@ fn ! leaseDead? ctx: Ctx cus: (List CUnit) l: st/Lease now: Int64 -> Bool
   (and (!= l.holder ctx.holder)
        (and (not (listAny? (fn [(c CUnit)] -> Bool (and (= c.id l.id) (and (active? c) (= c.epoch l.epoch)))) cus))
             (or (not (st/live? l now))
-                (let [(pid (holderPid l.holder))] (and (> pid 0) (not (alive? pid)))))))
+                (or (st/bootStale? l.boot) (let [(pid (holderPid l.holder))] (and (> pid 0) (not (alive? pid))))))))
 
 ; (:m :ref COND-RECOVER-C2 :do "the lease reaper: every dead lease is released through the stores fenced release (unit back to queued, lease file removed, one log row) and journalled as a leaseReaped row naming unit, holder, epoch and cause; returns the units freed")
 fn ! reapLeases! ctx: Ctx -> (List String)

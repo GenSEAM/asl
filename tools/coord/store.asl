@@ -1,5 +1,5 @@
 (module asl-tools/coord/store
-  :x [Task Lease Req q qList rowFields textField intField opt intOpt defaultDir! clashPath sharedPath? cardsDir missingFile unitsDir leasesDir unitPath leasePath renderUnit renderLease parseUnit parseLease closeLease!
+  :x [Task Lease Req q qList rowFields textField intField opt intOpt defaultDir! clashPath sharedPath? cardsDir missingFile unitsDir leasesDir unitPath leasePath renderUnit renderLease parseUnit parseLease closeLease! bootId bootStale?
       live? fenced? ownsClash readUnits! readLeases! put! claim! claimNext! heartbeat! release! commit! markDone! list! apply! main]
   :i [(asl-syntax/asl/asn :a asn) (asl-coord/claims :a cl)])
 
@@ -9,7 +9,7 @@
   (:f base String) (:f after (List String)) (:f st String) (:f epoch Int64) (:f receipt String))
 
 (schema Lease
-  (:f id String) (:f holder String) (:f epoch Int64) (:f at Int64) (:f beat Int64) (:f ttl Int64) (:f owns (List String)) (:f reads (List String)))
+  (:f id String) (:f holder String) (:f epoch Int64) (:f at Int64) (:f beat Int64) (:f ttl Int64) (:f owns (List String)) (:f reads (List String)) (:f boot String :default ""))
 
 (schema Req
   (:f op String) (:f id String) (:f holder String) (:f ttl Int64) (:f epoch Int64) (:f unit Task) (:f receipt String))
@@ -45,7 +45,7 @@ fn renderUnit u: Task -> String
 fn renderLease l: Lease -> String
   (str "(:lease :id " (q l.id) " :holder " (q l.holder) " :epoch " (stringFromInt64 l.epoch)
        " :at " (stringFromInt64 l.at) " :beat " (stringFromInt64 l.beat) " :ttl " (stringFromInt64 l.ttl)
-       " :owns " (qList l.owns) " :reads " (qList l.reads) ")")
+       " :owns " (qList l.owns) " :reads " (qList l.reads) (if (stringEmpty? l.boot) "" (str " :boot " (q l.boot))) ")")
 
 fn refusal id: String why: String detail: String -> String
   (str "(:refused :unit " (q id) " :why " why detail ")")
@@ -102,7 +102,7 @@ fn parseLease raw: String -> (Result Lease String)
       (let [(id (textField fs "id"))]
         (if (stringEmpty? id) (err "lease row without :id")
           (ok (Lease :id id :holder (textField fs "holder") :epoch (intField fs "epoch") :at (intField fs "at")
-                     :beat (intField fs "beat") :ttl (intField fs "ttl") :owns (listField fs "owns") :reads (listField fs "reads")))))))
+                     :beat (intField fs "beat") :ttl (intField fs "ttl") :owns (listField fs "owns") :reads (listField fs "reads") :boot (textField fs "boot")))))))
 
 fn validId? id: String -> Bool
   (and (not (stringEmpty? id)) (not (stringStartsWith? id ".")) (not (stringContains? id "/"))
@@ -225,12 +225,31 @@ fn claimRefusal u: Task units: (List Task) held: (List Lease) -> String
 fn ! appendLog! dir: String row: String -> (Result Unit String)
   (fileAppend (str dir "/log.asn") (str row "\n"))
 
+; (:m :ref COND-LEASE-RESTART-FENCE :do "a lease carries the boot id of the process that granted it, pid:start-time from /proc (empty where /proc is absent); a lease whose pid is alive with another start time belongs to a dead process whose pid was reused")
+fn ! bootStart pid: Int64 -> String
+  (match (fileReadString (str "/proc/" (stringFromInt64 pid) "/stat"))
+    ((err _) "")
+    ((ok raw) (optionOr (listGet (stringSplit (stringTrim (optionOr (listLast (stringSplit raw ")")) "")) " ") 19) "")))
+
+fn ! bootId -> String
+  (let [(pid (procSelf))
+        (start (bootStart pid))]
+    (if (stringEmpty? start) "" (str (stringFromInt64 pid) ":" start)))
+
+fn ! bootStale? boot: String -> Bool
+  (let [(parts (stringSplit boot ":"))
+        (pid (optionOr (stringToInt64 (optionOr (listHead parts) "")) 0))
+        (start (optionOr (listGet parts 1) ""))
+        (now (if (> pid 0) (bootStart pid) ""))]
+    (and (> pid 0) (and (not (stringEmpty? start)) (and (not (stringEmpty? now)) (!= now start)))))
+
+; (:m :ref COND-LEASE-RESTART-FENCE :do "grant writes the lease first, then the unit row, then the log: a kill between the steps leaves at worst an orphan lease (its unit not leased), which the conductor's fence sweep reclaims, never a leased unit without its lease")
 fn ! grant! dir: String u: Task holder: String ttl: Int64 now: Int64 -> (Result String String)
   (let [(epoch (+ u.epoch 1))
-        (lease (Lease :id u.id :holder holder :epoch epoch :at now :beat now :ttl ttl :owns u.owns :reads u.reads))]
-    (match (writeAtomic! (unitPath dir u.id) (renderUnit (with u :st "leased" :epoch epoch)))
+        (lease (Lease :id u.id :holder holder :epoch epoch :at now :beat now :ttl ttl :owns u.owns :reads u.reads :boot (bootId)))]
+    (match (writeAtomic! (leasePath dir u.id) (renderLease lease))
       ((err e) (err e))
-      ((ok _) (match (writeAtomic! (leasePath dir u.id) (renderLease lease))
+      ((ok _) (match (writeAtomic! (unitPath dir u.id) (renderUnit (with u :st "leased" :epoch epoch)))
                 ((err e) (err e))
                 ((ok _) (match (appendLog! dir (str "(:claimed :unit " (q u.id) " :epoch " (stringFromInt64 epoch) " :holder " (q holder) " :at " (stringFromInt64 now) ")"))
                           ((err e) (err e))
