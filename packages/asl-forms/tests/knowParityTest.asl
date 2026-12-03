@@ -58,7 +58,7 @@ fn copyFile! from: String to: String -> Bool
     ((err _) false)
     ((ok text) (ok? (fileWrite to text))))
 
-; (:m :do "a toolchain tree that builds a tool natively needs the workspace config and package manifests above its importer; the fixture embeds only sources, so they come from the repo")
+; (:m :ref KNOWPARITY-ROOTCONFIG :do "a toolchain tree that builds a tool natively needs the workspace config and package manifests above its importer; the fixture embeds only sources, so they come from the repo")
 fn linkWorkspaceMarkers! repo: String tc: String -> Bool
   (if (not (k/isDir! (k/joinPath tc "asl/packages")))
     true
@@ -167,19 +167,9 @@ fn around s: String at: Int64 -> String
 fn firstDiff a: String b: String i: Int64 n: Int64 -> Int64
   (if (or (>= i n) (!= (stringSlice a i (+ i 1)) (stringSlice b i (+ i 1)))) i (firstDiff a b (+ i 1) n))
 
-; (:m :do "the :index tail of a query receipt reports cache state (hits vs built) of the shared symbol index, which depends on earlier runs; parity compares the answer without it, symIndexTest owns the index claims")
-fn dropIndex s: String -> String
-  (match (stringIndexOf s " :index (")
-    ((none) s)
-    ((some i) (let [(rest (optionOr (stringSlice s (+ i 9) (stringLength s)) ""))]
-                (match (stringIndexOf rest ")")
-                  ((none) s)
-                  ((some j) (dropIndex (str (optionOr (stringSlice s 0 i) "") (optionOr (stringSlice rest (+ j 1) (stringLength rest)) ""))))))))
-
 fn checkCase! repo: String base: String files: (List FileSpec) today: String c: CaseSpec tally: Tally -> Tally
   (let [(dirs (prepareCase! repo base files c))
-        (raw (if (stringEmpty? dirs.dir) (pair "(:prepareFailed)" -1) (runForm! dirs c.form)))
-        (got (pair (dropIndex (pairFirst raw)) (pairSecond raw)))
+        (got (if (stringEmpty? dirs.dir) (pair "(:prepareFailed)" -1) (runForm! dirs c.form)))
         (state (ledgerState! dirs.ws))
         (norm (fn [(x String)] -> String (let [(m (maskDigitsAfter x ":timestamp "))] (if (= c.mask "date") (maskRecordedDate m) m))))
         (sameOut (and (= (pairFirst got) c.stdout) (= (pairSecond got) c.exit)))

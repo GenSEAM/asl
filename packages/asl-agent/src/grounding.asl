@@ -205,13 +205,13 @@ fn ! aslCard! repoRoot: String -> (Result String String)
                  " :reply \"a write step ends its line; the file follows unescaped in a ``` fence\")\n"
                  (rawStep libPath (libExample lib (cardItems))))))))))
 
-; (:m :ref ASLCARD-TRIGGER :do "the full card is 37% of the prompt and loaded in 362 of 363 sessions because any .asl substring in the task or a gate triggered it; it now loads when the run owns an .asl file, or, with no :owns, when the task names an .asl path and an authoring verb; a gate that merely runs an .asl test no longer counts")
+; (:m :ref LEON-INTEL-CARD-BUDGET :do "the run owns an .asl file (or, with no :owns, names an .asl path and an authoring verb): the system prompt gets the compact lookup row, and the full card comes from the repair tail of a turn refused for a syntax cause")
 fn wantsAslCard task: String owns: (List String) -> Bool
   (if (listEmpty? owns)
     (and (stringContains? task ".asl") (authoringTask? task))
     (listAny? (fn [o] (stringEndsWith? o ".asl")) owns))
 
-; (:m :ref ASLCARD-TRIGGER :do "a task that only mentions ASL (an .asl path or gate with no .asl code to write) keeps the compact card: the lookup row that says where names come from, not the language rules and the example")
+; (:m :ref LEON-INTEL-CARD-BUDGET :do "a task or gate that only mentions ASL keeps the same compact lookup row: where names come from, not the language rules and the example")
 fn mentionsAsl task: String gates: (List String) -> Bool
   (or (stringContains? task ".asl") (listAny? (fn [g] (stringContains? g ".asl")) gates))
 

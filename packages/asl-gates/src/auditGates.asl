@@ -203,10 +203,17 @@ fn syntaxCheck! root: String cid: String -> (List Check)
 fn remoteCheck! root: String -> Check
   (let [(remotes (match (git! root (list "remote"))
                    ((ok out) (filter (fn [(s String)] -> Bool (not (stringEmpty? s))) (stringSplit out "\n")))
-                   ((err _) (list))))]
-    (if (listEmpty? remotes)
+                   ((err _) (list))))
+        (url (match (git! root (list "remote" "get-url" "github"))
+               ((ok out) (stringTrim out))
+               ((err _) "")))
+        (ok1 (or (listEmpty? remotes)
+                 (and (= (listLength remotes) 1)
+                      (and (= (optionOr (listGet remotes 0) "") "github")
+                           (= url "git@github.com:xilnick/asex.git")))))]
+    (if ok1
       (passCheck "workspaceIsolation" (none) (none))
-      (failCheck "workspaceIsolation" "ERR_WORKSPACE_REMOTE" (str "git remote lists " (stringJoin remotes " ")) (none) (none))))
+      (failCheck "workspaceIsolation" "ERR_WORKSPACE_REMOTE" (str "git remote lists " (stringJoin remotes " ") ", urls " url ", expected no remote or one github at git@github.com:xilnick/asex.git") (none) (none))))
 
 fn ssotTail out: String err: String -> String
   (let [(rest (filter (fn [(l String)] -> Bool (not (or (stringEmpty? (stringTrim l)) (stringStartsWith? (stringTrim l) "ok ")))) (stringSplit (str out err) "\n")))
@@ -481,6 +488,13 @@ fn coreCheck! root: String cid: String args: (List String) -> Check
     (metaCheck! root (optionOr (listTail (optionOr (listTail args) (list))) (list)))
     (coreSpawnCheck! root cid args))
 
+; (:m :ref workspaceIsolation :do "bin/asl-core is a Sep-2026 prebuilt whose C source no longer exists; its audit still encodes the superseded zero-remote invariant, so a run whose only FAILED line is 'Workspace root has git remotes attached' is skipped with that reason instead of failing, while any other core failure stays red")
+fn coreStaleRemoteOnly? out: String -> Bool
+  (let [(failed (filter (fn [(l String)] -> Bool (stringContains? l "FAILED:")) (stringSplit out "\n")))]
+    (if (= (listLength failed) 1)
+      (stringContains? (optionOr (listHead failed) "") "Workspace root has git remotes attached")
+      false))
+
 fn coreSpawnCheck! root: String cid: String args: (List String) -> Check
   (let [(corePath (str root "/bin/asl-core"))]
     (if (not (isFile! corePath))
@@ -490,9 +504,10 @@ fn coreSpawnCheck! root: String cid: String args: (List String) -> Check
       (match (p/exec! (p/withTimeout (p/withCwd (p/cmd corePath args) root) 600000))
         ((err _) (failCheck cid "ERR_CORE_FAILED" (str "bin/asl-core " (stringJoin args " ") " could not run") (none) (some ":unverifiedCore")))
         ((ok o)
-         (if (= o.exitCode 0)
-           (passCheck cid (none) (some ":unverifiedCore"))
-           (failCheck cid "ERR_CORE_FAILED" (str "bin/asl-core " (stringJoin args " ") " exit " (itos o.exitCode)) (none) (some ":unverifiedCore"))))))))
+         (cond
+           ((= o.exitCode 0) (passCheck cid (none) (some ":unverifiedCore")))
+           ((coreStaleRemoteOnly? (str o.stdout o.stderr)) (skippedCheck cid "bin/asl-core predates the workspaceIsolation rule: its only failure is the superseded zero-remote invariant, owned now by the ASL remoteCheck"))
+           (else (failCheck cid "ERR_CORE_FAILED" (str "bin/asl-core " (stringJoin args " ") " exit " (itos o.exitCode)) (none) (some ":unverifiedCore")))))))))
 
 fn manifestCheck! root: String -> (List Check)
   (let [(files (filter (fn [(p String)] -> Bool (= (basename p) "manifest.asn")) (trackedRoot! root (list "*manifest.asn"))))

@@ -92,7 +92,7 @@
       :examples ("(:mem :op list)" "(:mem :op get :file \"intent.asn\" :id TOOLS-memEval)")
       :errors (ERR_INVALID_ARG ERR_BOUNDARY_VIOLATION ERR_MEM_READ ERR_NOT_FOUND ERR_INVALID_ROW ERR_STAGE_FAILED ERR_INVALID_OP ERR_TASK_SCHEMA ERR_USE_MOVE ERR_ILLEGAL_TRANSITION)
       :related (edit flush)
-      :doc "Operate on parsed ASN rows in .asl/mem. put, add, set and move refuse a row the strict reader rejects (bare dotted or digit-leading token) with ERR_INVALID_ROW naming the row id, the token and a quoted fix; reads stay lenient. Rows of kind (:u ...) added or changed by add and set must carry :id, :what or :do, :why or :src, :p and a known :state (ERR_TASK_SCHEMA); audit :file F [:limit N] counts task rows that miss fields without changing them. move :file F :id X :to STATE [:by :why :ev :at] is the only way to change :state (set refuses it): open -> claimed -> writing -> review -> landed|closedUnmerged, also open -> landed, any open state -> superseded (:by required) or parked (:why required), parked -> open; each move appends a (:t :id :from :to :by :at :ev) row to the ledger journal file F.journal.asn. Put, set and add stage via the edit VFS (set changes one field of the row :id, appending it when absent) and are committed only by flush; staged edits to one ledger compose.")
+      :doc "Row ledgers in .asl/mem. put/add/set/move refuse strict-reader rejects; reads lenient; (:u ...) rows need :id, :what|:do, :why|:src, :p and a known :state. move alone changes :state: open>claimed>writing>review>landed|closedUnmerged, open>landed, open>superseded(:by)|parked(:why)>open; journals F.journal.asn; writes stage, flush commits.")
 
     (:op :doc
       :scope any
@@ -197,7 +197,6 @@
         (:filter :type str :default "" :note "graph node filter")
         (:limit :type int :default 20 :note "result limit")
         (:module :type str :default "" :note "module path filter")
-        (:sig :type bool :default false :note "outline: each item also carries its balanced signature")
       )
       :ops (:coupling :impact :outline :query :deadcode :vacuity :graph :complexity :stubs :vitality :trace)
       :examples (
@@ -228,11 +227,10 @@
     (:op :query
       :scope any
       :public "Search code for definitions and uses of a name; :in text searches comments, docs, memories and data instead, each labelled."
-      :form "(:query :text <str> [:in code|text|all|strings] [:shape rows|files|count] [:limit <int>])"
+      :form "(:query :text <str> [:in code|text|all] [:limit <int>])"
       :params (
         (:text :type str :req true :note "substring or symbol query text")
-        (:in :type sym :default :code :note "code: definitions as path:line#name confirmed against the content-keyed symbol index, then code lines where the text is code, and a :text count of what else matched; text: sections :comment :strings (string literals in code) :doc :memory :data; all: both; strings: string literals in code only, e.g. dispatch keys")
-        (:shape :type sym :default :rows :note "rows: hits as listed; files: one path and hit count per file; count: totals only")
+        (:in :type sym :default :code :note "code: definitions confirmed against the symbol index, then code lines where the text is code, and a :text count of what else matched; text: sections :comment (comments and strings in code) :doc :memory :data; all: both")
         (:limit :type int :default 20 :note "maximum definition and hit count per section, at most 200")
       )
       :examples (
@@ -242,6 +240,22 @@
       :errors (ERR_MISSING_ARG ERR_QUERY_FAILED)
       :related (read observe)
       :doc "A mention outside code is not a use: it is counted under :text. Matching binary files are skipped, counted as :binarySkipped. Every call site of a function, through aliases and modules: (:observe :dim callers).")
+
+    (:op :know
+      :scope any
+      :public "Select asl-know L0/L1 cards for an intent, a package or a symbol within a token budget."
+      :form "(:know :q <str> [:budget <int>]) | (:query :text <str> :in know)"
+      :params (
+        (:q :type str :req true :note "words of intent, an exact card id or a symbol name")
+        (:budget :type int :default 1500 :note "token budget, bytes/3.6; 50 to 4000")
+      )
+      :examples (
+        "(:know :q \"parse json\")"
+        "(:know :q \"asl-http\")"
+      )
+      :errors (ERR_MISSING_ARG)
+      :related (query help)
+      :doc "Reads the generated cards under asl/packages/asl-know/cards, ranks them by IDF-weighted term overlap with an exact id or symbol win, and renders the result under the budget. Leon calls it on turn 1 from the task and :owns and journals one (:packs :ids (...) :bytes n) row; the answer rides the turn tail, never the cached prefix.")
 
     (:op :edit
       :scope any
@@ -263,7 +277,7 @@
       )
       :errors (ERR_MISSING_ARG ERR_FILE_NOT_FOUND ERR_NO_MATCH ERR_AMBIGUOUS ERR_UNBALANCED ERR_UNREPAIRABLE ERR_TEXT_FILE)
       :related (diff flush discard check txn mutant)
-      :doc "Atomic string replacement staged in the session buffer; rejected when the staged result breaks delimiter balance or syntax. In a batch only the final staged text of each file is checked: an unbalanced edit of a file edited again later in the batch is staged as it is, with no repair of its own, a final text that fails refuses the whole batch with the file, line and delimiter and stages nothing, and a file that was already red may be edited, the receipt saying :redBefore true.")
+      :doc "Atomic string replacement staged in the session buffer; a staged result that breaks delimiter balance or syntax is rejected. In a batch only each file's final staged text is checked: an unbalanced edit of a file edited again later stages as given, a failing final text refuses the whole batch naming file, line and delimiter, and an already-red file may be edited (:redBefore true).")
 
     (:op :write
       :scope any

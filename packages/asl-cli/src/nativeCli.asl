@@ -23,7 +23,7 @@ fn verbKind args: (List String) -> String
                                      "crawler" "crawl" "engine" "mesh" "train" "run-bounded" "timeout" "version" "-v" "--version"
                                      "human" "build" "cache" "audit" "pack" "target" "vcs" "help" "-h" "--help"
                                      "note" "doc" "heal" "lens" "consilium" "browser" "web" "search" "research"
-                                     "gateway" "relay" "rla" "mem" "tool" "lint" "perf" "gate" "profile" "-" "-f") verb)))
+                                     "gateway" "relay" "rla" "mem" "tool" "lint" "perf" "gate" "profile" "-" "-f" "know") verb)))
         "forms")
       (else "host")))
 
@@ -222,9 +222,10 @@ fn ! fresh? root: String dir: String -> Bool
 fn probeCommand root: String dir: String -> String
   (str "cd " (shQuote root) " && ASL_CLI_ROOT=" (shQuote root) " ASL_CLI_SCRIPT_DIR=" (shQuote (str root "/bin")) " ASL_CLI_ARGV0=" (shQuote (str root "/bin/asl")) " ASL_CLI_ENTRY_PID=$$ ASL_NATIVE_CLI_DIR=" (shQuote dir) " ASL_NATIVE_QUIET_PID=$$ exec " (shQuote (str dir "/bin")) " test --fresh --jobserverDir none " (shQuote (str root "/asl/packages/asl-cli/tests/fixtures/sweep/passTest.asl")))
 
+; (:m :ref SELF-PROBE-LOAD :do "node2 2026-12-02: a 42-suite train shard plus a deploy overran the 30 s self-probe budget, exit 124 read as a failed build and every gate that builds a CLI in a cold snapshot (suiteRunnerTest recorded corpus) turned red at base with ERR_RUNNER; the probe keeps a bounded 180 s, so a load spike is not a build defect while a hung binary still fails")
 fn ! probe? root: String dir: String -> Bool
   (let [(cmd (probeCommand root dir))
-        (result (boundedCapture! cmd 30000))]
+        (result (boundedCapture! cmd 180000))]
     (if (and (= result.exitCode 0)
           (and (stringContains? result.stdout "passTest.asl: 1 assertion(s) executed") (not (stringContains? result.stdout "asl-host"))))
       true
@@ -485,8 +486,9 @@ fn formsPinOn? text: String -> Bool
 fn ! formsPinned? root: String dir: String cmd: (List String) -> Bool
   (let [(text (resultOr (fileReadString (str root "/.asl.config.asn")) ""))]
     (and (formsPinOn? text)
-      (and (sys/executable? (str dir "/bin"))
-        (or (readOnly? cmd) (and (formsOnly? cmd) (not (toolchainMoved? root dir)))))))
+      (and (not (stringEmpty? dir))
+        (and (sys/executable? (str dir "/bin"))
+          (or (readOnly? cmd) (and (formsOnly? cmd) (not (toolchainMoved? root dir))))))))
 
 ; (:m :ref FORMS-PINNED-CLI :do "the last known-good CLI may serve a forms-only argv even when the toolchain moved (a compiler-closure source mid-edit): the forms stage and check text and never run the user's code, so a stale head is no stale verdict; refresh (aslNativeBuild) starts one background rebuild, prints one (:cli :pinned ...) stderr row and exits 97, bin/asl runs the head and its gate lets the same argv shapes through; check, test, run and every other verb never take this path")
 ; (:m :ref FORMS-PINNED-CLI :do "a release install (path under /.asl/releases/) is judged by its version, not by mtimes: its CLI is never stale for the gate")
@@ -495,7 +497,7 @@ fn releaseTree? root: String -> Bool
 
 fn ! formsFallback? root: String dir: String cmd: (List String) -> Bool
   (and (formsPinOn? (resultOr (fileReadString (str root "/.asl.config.asn")) ""))
-    (and (sys/executable? (str dir "/bin")) (or (readOnly? cmd) (formsOnly? cmd))))
+    (and (not (stringEmpty? dir)) (and (sys/executable? (str dir "/bin")) (or (readOnly? cmd) (formsOnly? cmd)))))
 
 ; (:m :ref PERF-CLI-REBUILD :do "the one answer the CLI's own stale gate and aslNativeBuild refresh share: a forms-only argv, the relay tool on an unmoved toolchain, or asl test outside the reached files keeps the current CLI")
 fn ! kept? root: String dir: String stampPath: String cmd: (List String) -> Bool

@@ -1,6 +1,6 @@
 (module aslAgent/tests/stablePrefixTest
   :x [runTests]
-  :i [(aslAgent/journal :a jr) (asl-harness/launch :a lh) (aslAgent/context :a ctx) (asl-json/json :a j)])
+  :i [(aslAgent/journal :a jr) (asl-harness/launch :a lh) (aslAgent/context :a ctx) (asl-json/json :a j) (aslAgent/main :a m) (aslAgent/core :a c)])
 
 ; (:m :ref LEON-STABLE-PREFIX :do "two sessions of the same card in different worktrees, with different tasks, bases and gates, share a byte-identical system prefix that covers the layers, ops, batch and pool rows; only the env layer, gates and base differ and come last")
 
@@ -50,7 +50,7 @@ fn prefixFreeze history: (List j/Json) -> (List j/Json)
 fn prefixRender history: (List j/Json) -> String
   (ctx/renderTranscriptKept history 2 40 50 60 400)
 
-fn ! runTests -> Bool
+fn ! runTestsPrefix -> Bool
   (let [repo (resultOr (realPath ".") ".")
         a (promptFor! repo "Create hello.txt" "main" (list "true"))
         b (promptFor! (str repo "/asl") "Fix the parser bug in ring.py and run the suite" "sh/OTHER" (list "echo one" "echo two"))
@@ -88,3 +88,108 @@ fn ! runTests -> Bool
       (assert (stringStartsWith? text7 text6) "the rendered history after turn 6 is a byte prefix of the history after turn 7")
       (assert (stringStartsWith? text8 text7) "the rendered history after turn 7 is a byte prefix of the history after turn 8")
       true))
+
+; (:m :ref PREFIX-APPEND-ONLY :do "a write unit and a read unit get only the op forms their kind can run: a writer reads, edits, checks and gates and never searches the web or drives a process; a reader surveys and searches and never edits; the card is the tool list a model copies, so a smaller accurate card is both cheaper and less wrong")
+fn ! promptOwns! repo: String task: String owns: (List String) -> String
+  (match (jr/buildSystemPromptFor repo task owns repo "main" (list "true") (some 200000) false (list))
+    ((ok p) p)
+    ((err e) ""))
+
+fn escOp name: String -> String
+  (str ":op \\\"" name "\\\"")
+
+fn ! runUnitDiet -> Bool
+  (let [repo (resultOr (realPath ".") ".")
+        writeP (promptOwns! repo "Write subject.txt" (list "subject.txt"))
+        readP (promptOwns! repo "Survey the parser" (list))]
+    (do
+      (assert (stringContains? writeP "(:ops ") "the write unit keeps an ops row")
+      (assert (stringContains? writeP (escOp "edit")) "the write unit is taught edit")
+      (assert (stringContains? writeP (escOp "gate")) "the write unit is taught gate")
+      (assert (stringContains? writeP (escOp "write")) "the write unit is taught write")
+      (assert (not (stringContains? writeP (escOp "crawl"))) "the write unit is not taught crawl")
+      (assert (not (stringContains? writeP (escOp "manage"))) "the write unit is not taught manage")
+      (assert (not (stringContains? writeP (escOp "observe"))) "the write unit is not taught observe")
+      (assert (stringContains? readP (escOp "observe")) "the read unit is taught observe")
+      (assert (stringContains? readP (escOp "search")) "the read unit is taught search")
+      (assert (not (stringContains? readP (escOp "edit"))) "the read unit is not taught edit")
+      (assert (not (stringContains? readP (escOp "write"))) "the read unit is not taught write")
+      true))
+
+fn turnForm num: Int64 reply: String -> String
+  (str "    (:turn :num " (stringFromInt64 num) " :reply \"" (c/escapeAsn reply) "\")\n")
+
+fn writeTurn i: Int64 -> String
+  (str "(:step :op \"write\" :file \"subject1.txt\" :content :raw)\n```\nturn " (stringFromInt64 i) "\n```")
+
+fn fixtureText id: String turns: Int64 -> String
+  (let [replies (map writeTurn (range 1 (+ turns 1)))
+        rows (map (fn [p] (turnForm (+ (pairFirst p) 1) (pairSecond p))) (enumerate replies))]
+    (str "(:script :id \"" id "\" :mode :implement\n  :turns (\n" (stringJoin rows "") "  )\n)\n"))
+
+fn ! freshRoot! tag: String -> String
+  (let [base (optionOr (envGet "TMPDIR") "/tmp")
+        path (str base "/asl-prefix-" tag "-" (stringFromInt64 (procSelf)) "-" (stringFromInt64 (nowNs)))]
+    (do
+      (dirCreate path)
+      (fileWrite (str path "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 100 :readOnlyTurnCap 200 :noWriteTurns 100))\n")
+      (fileWrite (str path "/subject.txt") "before\n")
+      (resultOr (realPath path) path)))
+
+fn ! runFixture! root: String id: String turns: Int64 -> Int64
+  (let [dir (str root "/tests/fixtures/agentLoop/mvp")]
+    (do
+      (dirCreate dir)
+      (fileWrite (str dir "/" id ".asn") (fixtureText id turns))
+      (m/main (list (str "(:agent :task \"Write subject.txt\" :backend \"script/" id "\" :root \"" (c/escapeAsn root)
+        "\" :mode \"implement\" :owns (\"subject1.txt\") :budget " (stringFromInt64 turns) " :contextTokens 120000)")))))
+
+fn ! journalLines! root: String -> (List String)
+  (let [journalDir (str root "/.asl/run/agentLoop")
+        names (resultOr (dirList journalDir) (list))
+        journalName (optionOr (listHead (filter (fn [n] (stringEndsWith? n ".journal")) names)) "")
+        text (if (stringEmpty? journalName) "" (resultOr (fileReadString (str journalDir "/" journalName)) ""))]
+    (filter (fn [l] (stringContains? l " :prefixTokens ")) (stringSplit text "\n")))
+
+fn afterKey line: String key: String -> String
+  (match (stringIndexOf line key)
+    ((none) "")
+    ((some i) (optionOr (stringSlice line (+ i (stringLength key)) (stringLength line)) "")))
+
+fn sentPayload line: String -> String
+  (optionOr (listHead (stringSplit (afterKey line ":sent \"") "\" :prefixTokens ")) "")
+
+fn intAfter line: String key: String -> Int64
+  (let [digits (optionOr (listHead (stringSplit (afterKey line key) " ")) "")]
+    (optionOr (stringToInt64 digits) 0))
+
+fn chainLines lines: (List String) -> Bool
+  (match (listHead lines)
+    ((none) true)
+    ((some l)
+      (let [rest (optionOr (listTail lines) (list))]
+        (match (listHead rest)
+          ((none) true)
+          ((some n) (and (stringStartsWith? n l) (chainLines rest)))))))
+
+; (:m :ref PREFIX-APPEND-ONLY :do "six turns of a real write unit through main: every turn records the stable prefix it sent, the prefixes chain byte for byte (turn 2 to 6 share the bytes of the turns before), and the turn-1 input stays under 3000 tokens by the recorded tokenizer")
+fn ! runAppendOnly -> Bool
+  (let [root (freshRoot! "append")
+        turns 6
+        exit (runFixture! root "prefixAppend" turns)
+        lines (journalLines! root)
+        payloads (map sentPayload lines)
+        firstLoad (intAfter (optionOr (listHead lines) "") ":inputTokens ")
+        prefixes (map (fn [l] (intAfter l ":prefixTokens ")) lines)
+        cleaned (ok? (pathRemove root))]
+    (do
+      (assert (< exit 2) (str "the six-turn write unit runs to its budget, exit " (stringFromInt64 exit)))
+      (assert (>= (listLength lines) turns) (str "six turns journaled their stable prefix, got " (stringFromInt64 (listLength lines))))
+      (assert (chainLines payloads) "each turn's stable prefix extends the turn before it byte for byte")
+      (assert (< firstLoad 3000) (str "the turn-1 input stays under 3000 tokens, got " (stringFromInt64 firstLoad)))
+      (assert (> (optionOr (listLast prefixes) 0) (optionOr (listHead prefixes) 0)) "the stable prefix grows turn over turn")
+      (assert cleaned "the fixture root is removed")
+      true))
+
+fn ! runTests -> Bool
+  (and (runTestsPrefix) (and (runUnitDiet) (runAppendOnly)))

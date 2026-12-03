@@ -16,8 +16,9 @@ fn readReply file: String -> String
   (str "(:step :op \"read\" :file \"" file "\")")
 
 ; (:m :ref LEON-CONTEXT-DEDUPE :do "a streak of reads alternates two forms: the same reply three turns in a row with nothing written is a repeat streak that takes a fresh look, and these runs are about the read streak")
+; (:m :ref LEON-WITNESS-KEY :do "the witness key is the receipt line, so two forms of one read of a one-line file are the same turn (:file and :lines (1 1) both); the alternation reads a second small file c.txt instead, and that receipt differs by :file, so the read streak is what stops these runs")
 fn altRead file: String i: Int64 -> String
-  (if (= (mod i 2) 0) (readReply file) (str "(:step :op \"read\" :file \"" file "\" :start 1 :end 1)"))
+  (if (= (mod i 2) 0) (readReply file) (readReply "c.txt"))
 
 fn replies -> (List String)
   (listAppend (list "(:step :op \"run\" :argv \"ls\")" (readReply "a.txt") (readReply "b.txt"))
@@ -27,7 +28,7 @@ fn ! recordedRun! tag: String config: String -> rk/RecordedRun
   (recordedWith! tag config (replies))
 
 fn badEdit n: Int64 -> String
-  (str "(:step :op \"edit\" :file \"b.txt\" :old \"no-such-text\" :new \"x" (stringFromInt64 n) "\")")
+  (str "(:step :op \"edit\" :file \"" (if (= (mod n 2) 0) "b.txt" "c.txt") "\" :old \"no-such-text\" :new \"x" (stringFromInt64 n) "\")")
 
 fn mixedReplies -> (List String)
   (cons "(:step :op \"run\" :argv \"ls\")" (listAppend (fold (fn [acc n] (listAppend acc (list (readReply "b.txt") (badEdit n)))) (list) (range 0 7)) (list (readReply "b.txt") (readReply "b.txt") (readReply "b.txt"))))
@@ -39,6 +40,7 @@ fn ! recordedWith! tag: String config: String script: (List String) -> rk/Record
   (let [root (rk/freshRecorderRoot! tag)
         wroteA (fileWrite (str root "/a.txt") (padded "ENDOFA" 500))
         wroteB (fileWrite (str root "/b.txt") (padded "ENDOFB" 10))
+        wroteC (fileWrite (str root "/c.txt") (padded "ENDOFC" 2))
         wroteCfg (fileWrite (str root "/.asl.config.asn") config)
         repo (gk/initGitRepo! root "readStreakCause" "read-streak@example.invalid")
         fixtureDir (str root "/tests/fixtures/agentLoop/mvp")

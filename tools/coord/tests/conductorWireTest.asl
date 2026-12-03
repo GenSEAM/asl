@@ -33,6 +33,7 @@ fn ! realCfgIn home: String lanes: String -> cd/RealCfg
   (cd/realCfg (list "--repo" "." "--home" home "--lanes" lanes) home)
 
 ; (:m :ref COND3 :do "coverage refusal: an alias with no family that the lane table does not list unknown is a startup problem; listing it clears the problem; a lane naming a missing alias or an alias without family is a problem; the run command refuses to start and exits 1")
+; (:m :ref WIRE-FIXTURE :do "node2 cold compile of the conductor closure in a scratch home exceeds the 150 s fixture wall under quota (measured exit 124 twice at load 18 and 5); 300 s covers the documented 131-200 s cold build, PROBE-BOUND precedent")
 fn ! testCoverage -> Bool
   (let [(refused (rs/startupProblems (gatewayText) (lanesText "")))
         (cleared (rs/startupProblems (gatewayText) (lanesText "zzNewModel")))
@@ -45,7 +46,7 @@ fn ! testCoverage -> Bool
         (_ (fileWrite (str home "/lanes.asn") (lanesText "")))
         (viaCfg (cd/startupProblemsFor (realCfgIn home (str home "/lanes.asn"))))
         (run (fr/runOneLimited (fr/job (list (fr/nativeCli!) "run" "asl/tools/coord/conductor.asl" "run" "--store" (str home "/store") "--repo" "." "--home" home "--lanes" (str home "/lanes.asn") "--refresh-min" "600") "." (fr/childEnv (list)))
-                                   (fr/limits 150 64)))
+                                   (fr/limits 300 64)))
         (_ (cleanup home))]
     (do (assert (stringContains? (stringJoin refused "|") "zzNewModel: no family and not listed unknown") (str "unlisted unknown alias is a problem: " (stringJoin refused "|")))
         (assert (listEmpty? cleared) (str "listing it unknown clears it: " (stringJoin cleared "|")))
@@ -174,7 +175,7 @@ fn passCall alias: String prompt: String -> (Result String String)
 fn ! unit -> l/ReviewUnit
   (l/ReviewUnit :id "U1" :task "doc line" :risk "low" :closureChanged false :writerAlias "flashHigh" :writerChannel "agy" :startRung "" :fixesUsed 0 :prior (list))
 
-; (:m :ref COND3 :do "the ladder through the stage wiring with a fake model call: with a red-before receipt two free lanes of two families merge; without a redBefore row it does not merge; with every free lane out of allowance the ruling awaits and carries the lane to wake")
+; (:m :ref COND3 :do "the ladder through the stage wiring with a fake model call: with a red-before receipt one free lane of another family merges under the single-reviewer default; without a redBefore row it does not merge; with every free lane out of allowance the ruling awaits and carries the lane to wake")
 fn ! testLadderWiring -> Bool
   (let [(good "(:receipt U1 :gates ((:gate g :exit 0 :executed 3)) :redBefore ((:gate g :exit 1 :executed 0)))")
         (bad "(:receipt U1 :gates ((:gate g :exit 0 :executed 3)))")
@@ -186,8 +187,8 @@ fn ! testLadderWiring -> Bool
         (awaiting (rs/reviewUnit! (gatewayText) zeroFree (list) "." "/nonexistent" (unit) "+ a" good call))
         (stealth (rs/reviewUnit! (gatewayText) (lanesText "zzNewModel") (pacesAt "20") "." "/nonexistent" (with (unit) :writerAlias "zzNewModel") "+ a" good call))
         (unlisted (rs/reviewUnit! (gatewayText) (lanesText "") (pacesAt "20") "." "/nonexistent" (with (unit) :writerAlias "zzNewModel") "+ a" good call))]
-    (do (assert (match merged ((ok r) (= r.action "merge")) ((err _) false)) (str "two free reviewers pass with a redBefore receipt: " (match merged ((ok r) r.action) ((err e) e))))
-        (assert (match merged ((ok r) (and (stringContains? r.models "+") (not (listEmpty? r.rows)))) ((err _) false)) "two models reviewed and a grade row came back")
+    (do (assert (match merged ((ok r) (= r.action "merge")) ((err _) false)) (str "one free reviewer passes with a redBefore receipt: " (match merged ((ok r) r.action) ((err e) e))))
+        (assert (match merged ((ok r) (and (not (stringContains? r.models "+")) (not (listEmpty? r.rows)))) ((err _) false)) (str "the default asks one model though two families have lanes: " (match merged ((ok r) r.models) ((err e) e))))
         (assert (match nored ((ok r) (!= r.action "merge")) ((err _) true)) "without a redBefore row the ladder does not merge")
         (assert (match awaiting ((ok r) (and (= r.action "await") (not (stringEmpty? r.sig)))) ((err _) false)) (str "out-of-allowance free lanes await and name the lane: " (match awaiting ((ok r) (str r.action " " r.sig)) ((err e) e))))
         (assert (match stealth ((ok r) (= r.action "merge")) ((err _) false)) (str "a writer listed :unknown is its own family and known lanes review it: " (match stealth ((ok r) (str r.action " " r.sig)) ((err e) e))))
@@ -1018,6 +1019,10 @@ fn ! testTrialPin -> Bool
         (assert (listContains? launch "--lease-sec") (str "launch passes the lease: " launch))
         true))
 
+; (:m :do "this fixture asks two reviewers explicitly, as a lane file does with a minFamilies row; the single-reviewer default is covered by testLadderWiring and testFamilyWire")
+fn twoTable -> String
+  (stringReplace (l/familyTableAsn) "(:families " "(:families (:review :minFamilies 2) ")
+
 ; (:m :ref LANE-UNAVAILABLE-MEMORY :do "two reviews in a row: the first meets a lane with no credit and stores it, the second makes no call to that lane and does not extend or repeat the lead warn; the store row carries cause and until; one window later the lane is called again")
 fn ! testLaneMemory -> Bool
   (let [(root (scratch "lanemem"))
@@ -1033,7 +1038,7 @@ fn ! testLaneMemory -> Bool
                  (let [(_ (fileAppend seen (str a "\n")))]
                    (if (= a "ocLongcat") (err "http 400 insufficient credits") (ok "(:verdict :pass :defects () :model m)")))))
         (rev (fn [(now Int64)] -> l/Ruling
-               (match (l/review u "+ a\n- b" gates lanes (cd/skipDead dir now inner))
+               (match (l/reviewWith (twoTable) u "+ a\n- b" gates lanes (cd/skipDead dir now inner))
                  ((ok r) (let [(_ (cd/rememberDeadLanes! dir 600 now r.rows))] r))
                  ((err e) (l/Ruling :action "error" :rung "" :defects (list) :awaitLane "" :rows (list) :verdicts (list) :why e)))))
         (callsTo (fn [] -> Int64 (listLength (filter (fn [(x String)] -> Bool (= x "ocLongcat")) (stringLines (resultOr (fileReadString seen) ""))))))
@@ -1948,7 +1953,7 @@ fn ! testWriteBaseGuard -> Bool
         (assert (and (stringContains? j "(:writeBase :unit \"W1\"") (stringContains? j ":holdsDev true") (stringContains? j "(:writeBase :unit \"W2\"") (stringContains? j ":holdsDev false")) (str "one writeBase row per write: " j))
         true))
 
-; (:m :ref REVIEW-FAMILY-WIRE :do "a lane file's (:review :minFamilies N) row, as :review (:minFamilies N) or as a child row, reaches the ladder through the stage (N 3 with two families asks for three and journals a :want 3 row; no row keeps two), and a (:reviewFamilies) row is journaled once per unit while its :families stay the same")
+; (:m :ref REVIEW-FAMILY-WIRE :do "a lane file's (:review :minFamilies N) row, as :review (:minFamilies N) or as a child row, reaches the ladder through the stage (N 3 with two families asks for three and journals a :want 3 row; no row keeps the single-reviewer default of one), and a (:reviewFamilies) row is journaled once per unit while its :families stay the same")
 fn ! testFamilyWire -> Bool
   (let [(good "(:receipt U1 :gates ((:gate g :exit 0 :executed 3)) :redBefore ((:gate g :exit 1 :executed 0)))")
         (call (fn [(a String) (p String)] -> (Result String String) (passCall a p)))
@@ -1966,7 +1971,7 @@ fn ! testFamilyWire -> Bool
         (src (resultOr (fileReadString "asl/tools/coord/conductor.asl") ""))
         (rrAt (optionOr (stringIndexOf src "fn ! realReview rc") 0))
         (kept (cd/dedupeFamilies jr (list fam1 fam2 other "(:grade :unit \"U1\")")))]
-    (do (assert (not (stringContains? r0 ":want 3")) (str "no row: the default two families, no :want 3 row: " r0))
+    (do (assert (not (stringContains? r0 ":want 3")) (str "no row: the single-reviewer default asks no second family, no :want 3 row: " r0))
         (assert (stringContains? rk ":want 3") (str ":review (:minFamilies 3) reaches the ladder: " rk))
         (assert (stringContains? rr ":want 3") (str "a child (:review :minFamilies 3) row reaches the ladder: " rr))
         (assert (not (listContains? kept fam1)) "the same families as the unit's last row are not journaled again")

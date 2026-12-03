@@ -1,12 +1,12 @@
 (module aslGateway/research
-  :x [asnAtom asnRead asnProps asnScalar asnText asnRepr
+  :x [asnAtom asnRead asnProps asnScalar asnText asnRepr researchQuestionList
       classifySourceKind extractOutermostSexpr stripTagsAndWhitespace extractHtmlTables extractHtmlCodeBlocks isSpaShell isWafChallenge
       fetchReq fetchResult fetchSinglePage! parallelCrawlDistill!
       researchPrompt researchEntryLabel researchEntryProvider researchCall! breakerDownFor
       researchDebracket researchParse researchNorm researchWords researchQuoteFound researchVerify researchAuditPrompt researchAudit!
       auditVerdicts researchRelation researchExtract! executeResearchHub! researchRelationAsn formatResearchAsn
-      researchModeOf researchParts subQueries executeResearchPlan! stageSeconds stageEntry wallLeftMs subDeadline
-      searchKeyNames withSearchKeys! researchEntryJson researchRoutesFor! researchGatewayRoutes! resolveResearchEntry! routeUpstream researchDepth researchModeAt! researchPipeline! researchCallRow researchLogCalls! researchSecretEnv! stageLeftFor mergeHub breakerOpen ddgStagger ddgSpreadMs scaleRpm acctKey acctPace! paceAcquire!]
+      researchModeOf researchParts subQueries executeResearchPlan! stageSeconds stageEntry wallLeftMs researchQuestionList researchPipelineWith!
+      searchKeyNames withSearchKeys! researchEntryJson researchRoutesFor! researchGatewayRoutes! resolveResearchEntry! routeUpstream researchDepth researchModeAt! researchPipeline! researchCallRow researchLogCalls! researchSecretEnv! stageLeftFor]
   :i [(asl-json/json :a j)
       (pyText :a pt)
       (search :a srch)
@@ -16,8 +16,7 @@
       (usage :a g)
       (usageLedger :a ul)
       (federation :a fed)
-      (secrets :a sc)
-      (researchClean :a rc)])
+      (secrets :a sc)])
 
 fn asnAtom s: String -> j/Json
   (j/jobj (list (pair "atom" (j/jstr s))))
@@ -154,10 +153,37 @@ fn asnScalar v: j/Json -> j/Json
 fn anyIn u: String ds: (List String) -> Bool
   (listAny? (fn [(d String)] -> Bool (pt/hasSubstr u d)) ds)
 
+; (:m :ref RESEARCH-RECEIPT :do "a resolvable DOI in the URL path (/10.<registrant>/<suffix>, at least four registrant digits) marks the work peer reviewed whatever host serves it, so doi.org, a publisher landing page and a PDF of the same work land in one class")
+fn doiSuffix bs: Bytes n: Int64 j: Int64 k: Int64 -> Bool
+  (if (>= j n)
+    (>= k 4)
+    (let [(c (bytesGet bs j))]
+      (if (and (>= c 48) (<= c 57))
+        (doiSuffix bs n (+ j 1) (+ k 1))
+        (if (= c 47) (>= k 4) false))))
+
+fn doiScan bs: Bytes n: Int64 i: Int64 -> Bool
+  (if (> (+ i 3) (- n 1))
+    false
+    (if (and (= (bytesGet bs i) 47) (= (bytesGet bs (+ i 1)) 49) (= (bytesGet bs (+ i 2)) 48) (= (bytesGet bs (+ i 3)) 46))
+      (doiSuffix bs n (+ i 4) 0)
+      (doiScan bs n (+ i 1))))
+
+fn hasDoi u: String -> Bool
+  (let [(bs (stringToBytes u))] (doiScan bs (bytesLength bs) 0))
+
+; (:m :ref RESEARCH-RECEIPT :do "publisher hosts that serve peer-reviewed landing pages and PDFs: a URL under one of them is not downgraded to unverifiedWeb just because the DOI sits on the resolver and not in the path")
+fn peerHost? u: String -> Bool
+  (anyIn u (list "arxiv.org" "biorxiv.org" "doi.org" "frontiersin.org" "tandfonline.com" "epj-conferences.org"
+                 "sciencedirect.com" "springer.com" "link.springer.com" "wiley.com" "nature.com" "science.org"
+                 "plos.org" "mdpi.com" "sagepub.com" "cambridge.org" "academic.oup.com" "ieee.org" "acm.org"
+                 "jstor.org" "ncbi.nlm.nih.gov" "pubmed.ncbi.nlm.nih.gov"))
+
 fn classifySourceKind url: String -> String
   (let [(u (pt/pyLower url))]
     (cond
-      ((anyIn u (list "arxiv.org" "doi.org" "biorxiv.org")) "peerReviewed")
+      ((hasDoi u) "peerReviewed")
+      ((peerHost? u) "peerReviewed")
       ((anyIn u (list "github.com" "gitlab.com" "ietf.org" "/docs" "docs.")) "primaryArtifact")
       ((anyIn u (list "wikipedia.org" "stackoverflow.com" "stackexchange.com")) "crowdsourced")
       ((anyIn u (list "medium.com" "dev.to" "substack.com" "news." "/blog")) "secondaryReport")
@@ -408,30 +434,21 @@ fn fetchResult url: String fallback: j/Json r: srch/HttpResult decoded: (Result 
   (match r
     ((srch/httpFail e _) (notCrawled url fallback (str "fetchTimeoutOrError: " e.msg)))
     ((srch/httpResp code _ hs body)
-      (let [(skip (rc/rawSkipReason url hs body))]
-        (cond
-          ((not (srch/httpOk? code)) (notCrawled url fallback "fetchTimeoutOrError"))
-          ((not (stringEmpty? skip)) (notCrawled url fallback skip))
-          (else
-            (match decoded
-              ((err e) (notCrawled url fallback (str "fetchTimeoutOrError: " e.msg)))
-              ((ok html)
-                (if (isWafChallenge code html)
-                  (notCrawled url fallback "wafChallenge")
-                  (let [(whole (stripTagsAndWhitespace html))
-                        (main (rc/mainHtml html))
-                        (clean (rc/dropBlobLines (stripTagsAndWhitespace main)))
-                        (stub (rc/stubReason clean))]
-                    (cond
-                      ((isSpaShell html whole) (notCrawled url fallback "spaShell"))
-                      ((stringEmpty? whole) (notCrawled url fallback "emptyPage"))
-                      ((not (stringEmpty? stub)) (notCrawled url fallback stub))
-                      (else
-                        (j/jobj (list (pair "url" (j/jstr url))
-                                      (pair "distilledText" (j/jstr (pt/cpPrefix clean 1500)))
-                                      (pair "tables" (extractHtmlTables main 2 5))
-                                      (pair "codeBlocks" (extractHtmlCodeBlocks main 2))
-                                      (pair "crawled" (j/jbool true)))))))))))))))
+      (if (not (srch/httpOk? code))
+        (notCrawled url fallback "fetchTimeoutOrError")
+        (match decoded
+          ((err e) (notCrawled url fallback (str "fetchTimeoutOrError: " e.msg)))
+          ((ok html)
+            (if (isWafChallenge code html)
+              (notCrawled url fallback "wafChallenge")
+              (let [(clean (stripTagsAndWhitespace html))]
+                (if (isSpaShell html clean)
+                  (notCrawled url fallback "spaShell")
+                  (j/jobj (list (pair "url" (j/jstr url))
+                                (pair "distilledText" (if (stringEmpty? clean) fallback (j/jstr (pt/cpPrefix clean 1500))))
+                                (pair "tables" (extractHtmlTables html 2 5))
+                                (pair "codeBlocks" (extractHtmlCodeBlocks html 2))
+                                (pair "crawled" (j/jbool true))))))))))))
 
 fn ! fetchDecode! st: srch/HubState r: srch/HttpResult -> (Result String pt/PyErr)
   (match r
@@ -810,33 +827,8 @@ fn ! httpOutcome st: srch/HubState r: Route pool: String res: srch/HttpResult ->
                       (pair (ok text) (srch/hubNote (clearBreaker st pool) r.prov r.alias "ok" (optionOr (pt/jget data "usage") (j/jnull))))))
                   (_ (pair (err (runtimeErr "empty content")) (srch/hubNote st r.prov r.alias "empty" (j/jnull))))))))))))
 
-; (:m :ref RESEARCH-FANOUT :do "waits, on the hub clock, until the bucket of key holds a token and takes it; unlike bucketAcquire! it never refuses, since a search has no next route to fall to")
-fn ! paceAcquire! st: srch/HubState key: String rate: Float64 -> srch/HubState
-  (let [(now (toSeconds st.nowMs))
-        (b0 (optionOr (mapGet st.buckets key) (srch/Bucket :tokens 1.0 :last now :rate rate)))
-        (b1 (bucketFill b0 now))]
-    (if (>= b1.tokens 1.0)
-      (srch/hubWithBuckets st (mapSet st.buckets key (bucketTake b1)))
-      (let [(st1 (srch/hubSleep! (srch/hubWithBuckets st (mapSet st.buckets key b1)) (roundHalfEven (* (/ (- 1.0 b1.tokens) b1.rate) 1000.0))))
-            (b2 (bucketFill b1 (toSeconds st1.nowMs)))]
-        (srch/hubWithBuckets st1 (mapSet st1.buckets key (bucketTake b2))))))
-
-; (:m :ref RESEARCH-FANOUT :do "the account of a provider is one budget for its models and its search: both draw from the bucket acct:PROVIDER, so a limit in calls a minute is counted once; an entry carries :accountRpm when a minute row of the gateway :limits names its provider")
-fn acctKey provider: String -> String
-  (str "acct:" provider)
-
-fn entryProvider e: j/Json -> String
-  (pt/pyStr (optionOr (pt/jget (optionOr (pt/jget e "upstream") (j/jnull)) "provider") (j/jstr "")))
-
-fn entryNum e: j/Json k: String -> Float64
-  (match (optionOr (pt/jget e k) (j/jnull)) ((j/jint v) (int64ToFloat64 v)) ((j/jfloat f) f) (_ 0.0))
-
-fn ! acctPace! st: srch/HubState entry: j/Json -> srch/HubState
-  (if (> (entryNum entry "accountRpm") 0.0) (paceAcquire! st (acctKey (entryProvider entry)) (/ (entryNum entry "accountRpm") 60.0)) st)
-
-fn ! researchCall! st00: srch/HubState entry: j/Json prompt: String up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) -> (Pair (Result j/Json pt/PyErr) srch/HubState)
-  (let [(st (acctPace! st00 entry))]
-   (match (routeOf entry up)
+fn ! researchCall! st: srch/HubState entry: j/Json prompt: String up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) -> (Pair (Result j/Json pt/PyErr) srch/HubState)
+  (match (routeOf entry up)
     ((err e) (pair (err e) st))
     ((ok r)
       (match (cliName r.prov)
@@ -848,7 +840,7 @@ fn ! researchCall! st00: srch/HubState entry: j/Json prompt: String up: (fn [Str
               (if (pairFirst acq)
                 (httpCall! (pairSecond acq) r prompt)
                 (pair (err (runtimeErr (str "rate limit of " (pt/pyStr r.rpm) " rpm reached"))) (srch/hubNote (pairSecond acq) r.prov r.alias "throttled" (j/jnull)))))
-            (httpCall! st r prompt)))))))
+            (httpCall! st r prompt))))))
 
 fn debracketLoop s: String bs: Bytes n: Int64 i: Int64 seg: Int64 inStr: Bool esc: Bool acc: (List String) -> String
   (if (>= i n)
@@ -1214,6 +1206,27 @@ fn ! auditBatchesLoop! rest: (List j/Json) byUrl: j/Json cur: (List j/Json) curL
             (auditBatchesLoop! rest byUrl (list) 0 (cons (listReverse cur) done))
             (auditBatchesLoop! (optionOr (listTail rest) (list)) byUrl (cons f cur) (+ curLen n) done))))))
 
+; (:m :ref RESEARCH-RECEIPT :do "an audit batch's verdicts as an accepted count and the ids the auditor rejected, so every rejection is attributed to the call that produced it")
+fn auditTally verdicts: j/Json -> (Pair Int64 (List String))
+  (match verdicts
+    ((j/jobj kvs)
+      (fold (fn [(acc (Pair Int64 (List String))) (kv (Pair String j/Json))] -> (Pair Int64 (List String))
+              (let [(w (match (pairSecond kv) ((j/jarr xs) (pt/pyStr (optionOr (listHead xs) (j/jstr "")))) (_ "")))]
+                (cond
+                  ((= w "unsupported") (pair (pairFirst acc) (listAppend (pairSecond acc) (list (pairFirst kv)))))
+                  ((= w "supported") (pair (+ (pairFirst acc) 1) (pairSecond acc)))
+                  ((= w "partial") (pair (+ (pairFirst acc) 1) (pairSecond acc)))
+                  (else acc))))
+            (pair 0 (list)) kvs))
+    (_ (pair 0 (list))))
+
+fn auditCallRow batch: Int64 aud: j/Json wallMs: Int64 tally: (Pair Int64 (List String)) -> j/Json
+  (let [(ids (pairSecond tally))]
+    (j/jobj (list (pair "batch" (j/jint batch)) (pair "outcome" (j/jstr "ok"))
+                  (pair "alias" (optionOr (pt/jget aud "alias") (j/jnull))) (pair "model" (optionOr (pt/jget aud "model") (j/jnull)))
+                  (pair "wallMs" (j/jint wallMs)) (pair "accepted" (j/jint (pairFirst tally)))
+                  (pair "rejected" (j/jarr (map (fn [(s String)] -> j/Json (j/jstr s)) ids))))))
+
 ; (:m :ref RESEARCH-ENGINE-FIX :do "every batch runs the whole audit chain; one batch with no answering auditor leaves every fact unaudited, since verdicts for part of the facts would leave the rest looking unchecked-but-clean; the first answering entry names the auditor, tried rows of all batches are kept")
 fn ! auditEach! st: srch/HubState batches: (List (List j/Json)) byUrl: j/Json entries: (List j/Json) up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) leftMs: (fn [Int64] -> Int64) acc: j/Json -> (Pair (Result j/Json pt/PyErr) srch/HubState)
   (match (listHead batches)
@@ -1222,19 +1235,26 @@ fn ! auditEach! st: srch/HubState batches: (List (List j/Json)) byUrl: j/Json en
       (match (researchAuditPrompt batch byUrl)
         ((err e) (pair (err e) st))
         ((ok prompt)
-          (let [(r (attemptJson
+          (let [(batchNo (+ (modeInt acc "batch") 1))
+                (before (leftMs 0))
+                (r (attemptJson
                      (chainUntil! entries st (list) prompt up dispatch
                        (fn [(text j/Json)] -> (Result j/Json String)
                          (let [(v (auditVerdicts (pt/pyStr text)))]
                            (if (= (listLength (match v ((j/jobj kvs) kvs) (_ (list)))) 0) (err "no (:check) verdicts") (ok (j/jobj (list (pair "verdicts" v)))))))
                        leftMs)
                      (list "alias" "model" "verdicts")))
+                (wallMs (max 0 (- before (leftMs 0))))
                 (st2 (pairSecond r))]
             (match (pairFirst r)
               ((err e) (pair (err e) st2))
               ((ok aud)
                 (let [(tried (listAppend (listOf (optionOr (pt/jget acc "tried") (j/jarr (list)))) (listOf (optionOr (pt/jget aud "tried") (j/jarr (list))))))
-                      (acc1 (pt/jset acc "tried" (j/jarr tried)))]
+                      (attempts (map (fn [(t j/Json)] -> j/Json (pt/jset (pt/jset t "batch" (j/jint batchNo)) "outcome" (j/jstr "failed"))) (listOf (optionOr (pt/jget aud "tried") (j/jarr (list))))))
+                      (verdicts (optionOr (pt/jget aud "verdicts") (j/jnull)))
+                      (trail0 (listOf (optionOr (pt/jget acc "auditTrail") (j/jarr (list)))))
+                      (trail (listAppend (listAppend trail0 attempts) (if (pt/pyEq verdicts (j/jnull)) (list) (list (auditCallRow batchNo aud wallMs (auditTally verdicts))))))
+                      (acc1 (pt/jset (pt/jset (pt/jset acc "tried" (j/jarr tried)) "batch" (j/jint batchNo)) "auditTrail" (j/jarr trail)))]
                   (match (pt/jget aud "verdicts")
                     ((none) (pair (ok (pt/jset acc1 "failed" (j/jbool true))) st2))
                     ((some (j/jobj kvs))
@@ -1248,13 +1268,13 @@ fn ! researchAuditUntil! st: srch/HubState facts: (List j/Json) byUrl: j/Json en
   (match (auditBatchesLoop! facts byUrl (list) 0 (list))
     ((err e) (pair (err e) st))
     ((ok batches)
-      (let [(r (auditEach! st batches byUrl entries up dispatch leftMs (j/jobj (list (pair "tried" (j/jarr (list)))))))]
+      (let [(r (auditEach! st batches byUrl entries up dispatch leftMs (j/jobj (list (pair "tried" (j/jarr (list))) (pair "auditTrail" (j/jarr (list))) (pair "batch" (j/jint 0))))))]
         (match (pairFirst r)
           ((err e) (pair (err e) (pairSecond r)))
           ((ok merged)
             (pair (ok (withTried (match (pt/jget merged "failed") ((some (j/jbool true)) (none)) (_ (match (pt/jget merged "verdicts") ((some _) (some merged)) ((none) (none)))))
                                  (listOf (optionOr (pt/jget merged "tried") (j/jarr (list))))
-                                 (list "alias" "model" "verdicts")))
+                                 (list "alias" "model" "verdicts" "auditTrail")))
                   (pairSecond r)))))))
 
 fn researchRelation pred: j/Json -> (Result (List String) pt/PyErr)
@@ -1435,11 +1455,11 @@ fn ! auditStage! st: srch/HubState rep: j/Json props: j/Json evidence: (List j/J
       ((err e) (pair (err e) st1))
       ((ok aud)
         (let [(atried (optionOr (pt/jget aud "tried") (j/jarr (list))))
-              (rep1 (pt/jset rep "auditTried" atried))]
+              (rep1 (pt/jset (pt/jset rep "auditTried" atried) "auditCalls" (optionOr (pt/jget aud "auditTrail") (j/jarr (list)))))]
           (match (pt/jget aud "verdicts")
             ((none)
               (done (pt/jset rep1 "facts" (j/jarr (unaudited passed))) "unverified"
-                    (str "auditor unavailable after " (stringFromInt64 (listLength (listOf atried))) " model(s); " (stringFromInt64 (listLength passed)) " fact(s) not audited") st1))
+                    (str "auditor unavailable after " (stringFromInt64 (listLength (listOf atried))) " model(s) on the audit route; " (stringFromInt64 (listLength passed)) " fact(s) not audited") st1))
             ((some verdicts)
               (let [(rep2 (pt/jset rep1 "auditor" (j/jobj (list (pair "alias" (optionOr (pt/jget aud "alias") (j/jnull))) (pair "model" (optionOr (pt/jget aud "model") (j/jnull)))))))
                     (sorted (auditSort verdicts rejected passed))
@@ -1467,6 +1487,27 @@ fn repGet rep: j/Json k: String -> j/Json
 
 fn triedLine key: String rows: j/Json -> String
   (str "  :" key " (" (pt/joinSep (map (fn [(t j/Json)] -> String (str "(:alias \"" (srch/escapeAsnStr (repGet t "alias")) "\" :model \"" (srch/escapeAsnStr (repGet t "model")) "\" :error \"" (srch/escapeAsnStr (repGet t "error")) "\")")) (listOf rows)) " ") ")")
+
+; (:m :ref RESEARCH-RECEIPT :do "the run's own search and fetch totals, read from :plan :spent so the header can never contradict the accounting below it")
+fn planSpentLine rep: j/Json -> (List String)
+  (match (pt/jget rep "plan")
+    ((none) (list))
+    ((some p)
+      (let [(s (repGet p "spent"))]
+        (list (str "  :searches " (pt/pyStr (repGet s "searches")) " :fetches " (pt/pyStr (repGet s "fetches")))))))
+
+; (:m :ref RESEARCH-RECEIPT :do "one audit call: a successful row carries alias, model, wall time and accepted/rejected counts, a failed attempt carries alias, model and its error, so :status :verified names the call that produced it and each rejection is traceable to its batch")
+fn auditCallLine r: j/Json -> String
+  (let [(head (str "(:batch " (pt/pyStr (repGet r "batch")) " :alias \"" (esc (repGet r "alias")) "\" :model \"" (esc (repGet r "model")) "\""))]
+    (if (pt/pyTruthy (repGet r "error"))
+      (str head " :outcome :failed :error \"" (esc (repGet r "error")) "\")")
+      (let [(ids (listOf (repGet r "rejected")))]
+        (str head " :outcome :ok :wallMs " (pt/pyStr (repGet r "wallMs")) " :accepted " (pt/pyStr (repGet r "accepted"))
+             (if (listEmpty? ids) "" (str " :rejected (" (pt/joinSep (map (fn [(s j/Json)] -> String (str "\"" (esc s) "\"")) ids) " ") ")")) ")"))))
+
+fn auditCallsLine rep: j/Json -> (List String)
+  (let [(rows (listOf (repGet rep "auditCalls")))]
+    (if (listEmpty? rows) (list) (list (str "  :auditCalls (" (pt/joinSep (map auditCallLine rows) " ") ")"))))
 
 fn factLine f: j/Json triage: Bool -> (Result String pt/PyErr)
   (let [(fals (if (pt/pyTruthy (repGet f "isFalsifying")) "true" "false"))]
@@ -1503,9 +1544,11 @@ fn formatResearchAsn rep: j/Json triage: Bool -> (Result String pt/PyErr)
                     (if (t "auditor") (list (str "  :auditor (:alias \"" (esc (repGet (repGet rep "auditor") "alias")) "\" :model \"" (esc (repGet (repGet rep "auditor") "model")) "\")")) (list))
                     (if (t "auditorIndependent") (list (str "  :auditorIndependent " (pt/pyStr (repGet rep "auditorIndependent")) (if (t "auditNote") (str " :auditNote \"" (esc (repGet rep "auditNote")) "\"") ""))) (list))
                     (if (t "reason") (list (str "  :reason \"" (esc (repGet rep "reason")) "\"")) (list))
-                    (if (some? (pt/jget rep "searched")) (list (str "  :searched " (pt/pyStr (repGet rep "searched")))) (list))
+                    (planSpentLine rep)
                     (if (t "tried") (list (triedLine "tried" (repGet rep "tried"))) (list))
                     (if (t "auditTried") (list (triedLine "auditTried" (repGet rep "auditTried"))) (list))
+                    (auditCallsLine rep)
+                    (if (if (some? (pt/jget rep "rejectedCount")) true false) (list (str "  :rejectedCount " (pt/pyStr (repGet rep "rejectedCount")))) (list))
                     (if (t "rejected") (list (str "  :rejected (" (pt/joinSep (map (fn [(r j/Json)] -> String (str "\"" (esc r) "\"")) (listOf (repGet rep "rejected"))) " ") ")")) (list))
                     (if (t "errors") (list (str "  :errors (" (pt/joinSep (map (fn [(x j/Json)] -> String (str "(:engine \"" (esc (optionOr (pt/jget x "engine") (j/jstr ""))) "\" :error \"" (esc (optionOr (pt/jget x "error") (j/jstr ""))) "\")")) (listOf (repGet rep "errors"))) " ") ")")) (list))
                     (planLines rep)
@@ -1517,13 +1560,22 @@ fn formatResearchAsn rep: j/Json triage: Bool -> (Result String pt/PyErr)
               (ok (pt/joinSep (fold (fn [(acc (List String)) (l (List String))] -> (List String) (listAppend acc l)) (list) lines) "\n"))))))))
 
 ; (:m :ref RESEARCH-DEPTH :do "depth as a declared mode: a (:mode ...) row of asl/packages/asl-gateway/researchModes.asn names every budget; pipeline plan = decompose the topic, research each sub-question as its own bounded unit, follow up only below the coverage floor, audit once, report coverage per sub-question; pipeline single is researchHubMain! unchanged")
-(schema PlanState (:f st srch/HubState) (:f searches Int64) (:f fetches Int64) (:f modelCalls Int64) (:f stopped String) (:f tried (List j/Json)) (:f errors (List j/Json)) (:f alias j/Json) (:f model j/Json) (:f dropped (List String)) (:f seen (List j/Json)) (:f writers (List j/Json)) (:f audits (List j/Json)) (:f spread Int64) (:f searchRpm Float64) (:f searchProvider String) (:f subDeadlineMs Int64))
+(schema PlanState (:f st srch/HubState) (:f searches Int64) (:f fetches Int64) (:f modelCalls Int64) (:f stopped String) (:f tried (List j/Json)) (:f errors (List j/Json)) (:f alias j/Json) (:f model j/Json) (:f dropped (List String)) (:f seen (List j/Json)) (:f writers (List j/Json)) (:f nodeCap Int64) (:f fetchMs Int64) (:f modelMs Int64) (:f expanded Bool))
 
 fn modeInt mode: j/Json k: String -> Int64
   (match (optionOr (pt/jget mode k) (j/jnull)) ((j/jint v) v) (_ 0))
 
 fn modeStr mode: j/Json k: String -> String
   (match (optionOr (pt/jget mode k) (j/jnull)) ((j/jstr s) s) (_ ""))
+
+; (:m :ref RESEARCH-HYBRID :do "a caller-supplied decomposition: the strings of a :subquestions list, in order, as the plan's own sub-questions; empty keeps planner decomposition")
+fn questionStrings v: j/Json -> (List j/Json)
+  (match v
+    ((j/jarr xs) (filter (fn [(q j/Json)] -> Bool (match q ((j/jstr s) (not (stringEmpty? (pt/pyStrip s)))) (_ false))) xs))
+    (_ (list)))
+
+fn modeQuestionList mode: j/Json -> (List String)
+  (map (fn [(q j/Json)] -> String (pt/pyStrip (pt/pyStr q))) (questionStrings (optionOr (pt/jget mode "questionList") (j/jarr (list)))))
 
 fn modeIntKeys -> (List String)
   (list "subQuestions" "queriesPerSub" "resultsPerQuery" "fetchPerQuery" "batchSources" "maxSourcesPerSub" "saturationBatches" "resolveMargin" "maxDepth" "maxChildren" "maxNodes" "childSharedTerms" "childChars" "minFacts" "minSources" "followUpRounds" "followUpQueries" "maxSearches" "maxFetches" "maxModelCalls" "wallSeconds" "queryChars")
@@ -1569,7 +1621,9 @@ fn researchModeOf text: String id: String -> (Result j/Json pt/PyErr)
                 (base (j/jobj (list (pair "id" (j/jstr id)) (pair "pipeline" (j/jstr pipeline)) (pair "depth" (modeAtom p "depth" "targeted"))
                                     (pair "engine" (modeAtom p "engine" "auto")) (pair "decompose" (modeAtom p "decompose" "enumerated"))
                                     (pair "counterQuery" (j/jbool (pt/pyEq (asnScalar (propGet p "counterQuery" (asnAtom "false"))) (j/jbool true))))
-                                    (pair "reformulations" (j/jarr (filter (fn [(r j/Json)] -> Bool (match r ((j/jstr s) (not (stringEmpty? s))) (_ false))) (listOf (propGet p "reformulations" (j/jarr (list))))))))))]
+                                    (pair "autoExpand" (j/jbool (pt/pyEq (asnScalar (propGet p "autoExpand" (asnAtom "false"))) (j/jbool true))))
+                                    (pair "reformulations" (j/jarr (filter (fn [(r j/Json)] -> Bool (match r ((j/jstr s) (not (stringEmpty? s))) (_ false))) (listOf (propGet p "reformulations" (j/jarr (list)))))))
+                                    (pair "questionList" (j/jarr (questionStrings (propGet p "questionList" (j/jarr (list)))))))))]
             (cond
               ((not (match (propGet p "reformulations" (j/jarr (list))) ((j/jarr _) true) (_ false))) (err (valueErr (str "research mode " id " needs :reformulations as a list of strings"))))
               ((= pipeline "single") (ok base))
@@ -1590,7 +1644,7 @@ fn researchModeOf text: String id: String -> (Result j/Json pt/PyErr)
                       ((ok m)
                     (match (listHead (filter (fn [(k String)] -> Bool (< (modeInt m k) 1)) (list "subQuestions" "queriesPerSub" "resultsPerQuery" "fetchPerQuery" "batchSources" "maxSourcesPerSub" "maxNodes" "maxSearches" "maxFetches" "maxModelCalls" "wallSeconds")))
                       ((some k) (err (valueErr (str "research mode " id " needs :" k " of at least 1"))))
-                      ((none) (ok (match (asnScalar (propGet p "concurrency" (j/jnull))) ((j/jint v) (if (>= v 1) (pt/jset m "concurrency" (j/jint v)) m)) (_ m))))))))))))))))
+                      ((none) (ok m))))))))))))))
 
 ; (:m :do "a marker opens a part only at a part boundary: the start of the text, or after sentence or line punctuation (spaces between do not count), so option 1) or version 1. 2 in running text is not an enumeration")
 fn partBoundary? bs: Bytes at: Int64 -> Bool
@@ -1722,7 +1776,6 @@ fn stageLeftFor mode: j/Json pending: Bool prompt: String startMs: Int64 clock: 
 ; (:m :do "empty = the run may go on; a model stage keeps :reserve stages back for the audit")
 fn budgetStop ps: PlanState mode: j/Json model: Bool reserve: Int64 startMs: Int64 clock: (fn [Int64] -> Int64) -> String
   (cond
-    ((and (> ps.subDeadlineMs 0) (>= (clock 0) ps.subDeadlineMs)) "subWall")
     ((< (stageLeftMs mode reserve startMs clock) 1) "wall")
     ((and model (>= (+ ps.modelCalls reserve) (modeInt mode "maxModelCalls"))) "modelCalls")
     ((and (not model) (>= ps.searches (modeInt mode "maxSearches"))) "searches")
@@ -1744,6 +1797,18 @@ fn psModelCall ps: PlanState st: srch/HubState -> PlanState
 
 fn psFetched ps: PlanState k: Int64 -> PlanState
   (with ps :fetches (+ ps.fetches k))
+
+fn psNodeCap ps: PlanState -> PlanState
+  (with ps :nodeCap (+ ps.nodeCap 1))
+
+fn psFetchMs ps: PlanState ms: Int64 -> PlanState
+  (with ps :fetchMs (+ ps.fetchMs ms))
+
+fn psModelMs ps: PlanState ms: Int64 -> PlanState
+  (with ps :modelMs (+ ps.modelMs ms))
+
+fn psExpanded ps: PlanState -> PlanState
+  (with ps :expanded true)
 
 fn psErrors ps: PlanState more: (List j/Json) -> PlanState
   (with ps :errors (mergeErrors ps.errors more))
@@ -1781,8 +1846,10 @@ fn ! batchFacts! ps: PlanState mode: j/Json sub: j/Json fresh: (List j/Json) ent
     ((< (leftMs 0) 1) (pair (ok (setStop sub "budget")) (noteStop ps "wall")))
     (else
     (let [(question (subStr sub "question"))
+          (m0 (leftMs 0))
           (xp (planExtract! ps.st (planPrompt mode question fresh triage) entries triage up dispatch leftMs))
-          (ps1 (psModelCall ps (pairSecond xp)))]
+          (mms (max 0 (- m0 (leftMs 0))))
+          (ps1 (psModelCall (psModelMs ps mms) (pairSecond xp)))]
       (match (pairFirst xp)
         ((err e) (pair (err e) ps1))
         ((ok ext)
@@ -1811,12 +1878,10 @@ fn ! unit! ps: PlanState mode: j/Json sub: j/Json queries: (List (Pair Bool Stri
         (match (listHead queries)
           ((none) (pair (ok (setStop sub "queriesExhausted")) ps))
           ((some q)
-            (let [(stop (roundStop (shareFor ps sub) mode reserve startMs clock))]
+            (let [(stop (roundStop ps mode reserve startMs clock))]
               (if (not (stringEmpty? stop))
                 (pair (ok (setStop sub "budget")) (noteStop ps stop))
-                (let [(sh (if (and (> ps.spread 1) (ddgBound ps.st mode)) (srch/hubSleep! ps.st (ddgSpreadMs ps.st ps.spread)) ps.st))
-                      (sh2 (if (and (> ps.searchRpm 0.0) (and (listContains? (list "auto" "synthetic") (modeStr mode "engine")) (not (stringEmpty? (optionOr (mapGet sh.env "SYNTHETIC_API_KEY") ""))))) (paceAcquire! sh (acctKey ps.searchProvider) (/ ps.searchRpm 60.0)) sh))
-                      (sp (srch/executeSearchHub! sh2 (pairSecond q) (modeStr mode "engine") (modeInt mode "resultsPerQuery")))
+                (let [(sp (srch/executeSearchHub! ps.st (pairSecond q) (modeStr mode "engine") (modeInt mode "resultsPerQuery")))
                       (ps1 (psSearched ps (pairSecond sp)))
                       (sub1 (pt/jset (pt/jset sub "queries" (j/jarr (listAppend (subList sub "queries") (list (j/jstr (pairSecond q)))))) "initialLeft" (j/jint (max 0 (- (subInt sub "initialLeft") 1)))))
                       (rest (optionOr (listTail queries) (list)))]
@@ -1829,7 +1894,7 @@ fn ! unit! ps: PlanState mode: j/Json sub: j/Json queries: (List (Pair Bool Stri
                         (unit! (psErrors ps1 (listOf (optionOr (pt/jget sd "errors") (j/jarr (list))))) mode sub1 rest
                                (map (fn [(r j/Json)] -> (Pair Bool j/Json) (pair (pairFirst q) r)) results) 0 entries triage reserve up dispatch startMs clock))))))))))
       (else
-        (let [(mstop (budgetStop (shareFor ps sub) mode true reserve startMs clock))
+        (let [(mstop (budgetStop ps mode true reserve startMs clock))
               (leftMs (fn [(u Int64)] -> Int64 (stageLeftMs mode reserve startMs clock)))
               (callLeftMs (fn [(u Int64)] -> Int64 (stageCallLeftMs mode reserve startMs clock)))
               (n (min room (- (modeInt mode "maxFetches") ps.fetches)))]
@@ -1838,14 +1903,17 @@ fn ! unit! ps: PlanState mode: j/Json sub: j/Json queries: (List (Pair Bool Stri
             ((< n 1) (pair (ok (setStop sub "budget")) (noteStop ps "fetches")))
             (else
               (let [(batch (listTake queue n))
-                    (later (listDrop queue n))]
-                (match (parallelCrawlDistill! ps.st (map (fn [(b (Pair Bool j/Json))] -> j/Json (pairSecond b)) batch) n (j/jfloat (min 3.5 (/ (int64ToFloat64 (max 1 (leftMs 0))) 1000.0))))
-                  ((err e) (pair (err e) ps))
+                    (later (listDrop queue n))
+                    (f0 (leftMs 0))
+                    (fr (parallelCrawlDistill! ps.st (map (fn [(b (Pair Bool j/Json))] -> j/Json (pairSecond b)) batch) n (j/jfloat (min 3.5 (/ (int64ToFloat64 (max 1 (leftMs 0))) 1000.0)))))
+                    (fms (max 0 (- f0 (leftMs 0))))]
+                (match fr
+                  ((err e) (pair (err e) (psFetchMs ps fms)))
                   ((ok crawled)
                     (match (buildEvidence batch crawled (subList sub "evidence"))
-                      ((err e) (pair (err e) ps))
+                      ((err e) (pair (err e) (psFetchMs ps fms)))
                       ((ok evidence)
-                        (let [(xp (batchFacts! (psSeen (psFetched ps (listLength batch)) (map (fn [(b (Pair Bool j/Json))] -> j/Json (optionOr (pt/jget (pairSecond b) "url") (j/jnull))) batch)) mode (pt/jset sub "evidence" (j/jarr evidence)) (listDrop evidence sources) entries triage up dispatch callLeftMs))
+                        (let [(xp (batchFacts! (psSeen (psFetched (psFetchMs ps fms) (listLength batch)) (map (fn [(b (Pair Bool j/Json))] -> j/Json (optionOr (pt/jget (pairSecond b) "url") (j/jnull))) batch)) mode (pt/jset sub "evidence" (j/jarr evidence)) (listDrop evidence sources) entries triage up dispatch callLeftMs))
                               (ps1 (pairSecond xp))]
                           (match (pairFirst xp)
                             ((err e) (pair (err e) ps1))
@@ -1938,177 +2006,20 @@ fn ! planSubs! ps: PlanState mode: j/Json stem: String root: String subs: (List 
         (cond
           ((= (subStr sub "state") "budget") (planSubs! (noteStop ps "subQuestions") mode stem root rest (listAppend acc (list (setStop sub "budget"))) entries triage reserve up dispatch startMs clock))
           ((not (stringEmpty? stop)) (planSubs! (noteStop ps stop) mode stem root rest (listAppend acc (list (setStop (pt/jset sub "state" (j/jstr "budget")) "budget"))) entries triage reserve up dispatch startMs clock))
-          ((and (> (modeInt mode "concurrency") 1) (not (breakerOpen ps.st)))
-            (let [(wave (waveOf subs (modeInt mode "concurrency")))]
-              (planWave! ps mode stem root wave (listDrop subs (listLength wave)) acc entries triage reserve up dispatch startMs clock)))
           (else
-            (let [(st0 (subStart mode stem sub))
-                  (sub0 (pairFirst st0))
-                  (rp0 (unit! (with ps :subDeadlineMs (subDeadline mode reserve startMs clock (listLength subs))) mode sub0 (pairSecond st0) (list) 0 entries triage reserve up dispatch startMs clock))
-                  (rp (pair (pairFirst rp0) (endShare ps (pairSecond rp0))))]
+            (let [(part (subStr sub "part"))
+                  (variants (subQueries mode (if (> (subInt sub "depth") 0) "" stem) part))
+                  (pre (pt/pyTruthy (optionOr (pt/jget mode "counterQuery") (j/jnull))))
+                  (initial (listAppend (listTake variants (modeInt mode "queriesPerSub")) (if pre (list (pair true (counterQueryOf mode part))) (list))))
+                  (follow (listTake (listDrop variants (modeInt mode "queriesPerSub")) (* (modeInt mode "followUpRounds") (modeInt mode "followUpQueries"))))
+                  (sub0 (pt/jset (pt/jset sub "initialLeft" (j/jint (listLength initial))) "countered" (j/jbool pre)))
+                  (rp (unit! ps mode sub0 (listAppend initial follow) (list) 0 entries triage reserve up dispatch startMs clock))]
               (match (pairFirst rp)
                 ((err e) (planSubs! (pairSecond rp) mode stem root rest (listAppend acc (list (failSub sub0 e))) entries triage reserve up dispatch startMs clock))
                 ((ok sub1)
                   (let [(grown (growChildren mode root sub1 (map (fn [(k j/Json)] -> String (wordNorm (subStr k "part"))) (listAppend acc (cons sub1 rest))) (+ (+ (listLength acc) 1) (listLength rest))))
                         (ps1 (psDropped (pairSecond rp) (pairSecond grown)))]
-                    (planSubs! (if (listContains? (pairSecond grown) "nodes") (noteStop ps1 "nodes") ps1) mode stem root (listAppend rest (pairFirst grown)) (listAppend acc (list sub1)) entries triage reserve up dispatch startMs clock))))))))))
-
-fn subStart mode: j/Json stem: String sub: j/Json -> (Pair j/Json (List (Pair Bool String)))
-  (let [(part (subStr sub "part"))
-        (variants (subQueries mode (if (> (subInt sub "depth") 0) "" stem) part))
-        (pre (pt/pyTruthy (optionOr (pt/jget mode "counterQuery") (j/jnull))))
-        (initial (listAppend (listTake variants (modeInt mode "queriesPerSub")) (if pre (list (pair true (counterQueryOf mode part))) (list))))
-        (follow (listTake (listDrop variants (modeInt mode "queriesPerSub")) (* (modeInt mode "followUpRounds") (modeInt mode "followUpQueries"))))]
-    (pair (pt/jset (pt/jset sub "initialLeft" (j/jint (listLength initial))) "countered" (j/jbool pre)) (listAppend initial follow)))
-
-; (:m :ref RESEARCH-FANOUT :do "the sub-questions of one wave: the first k from the head, never past one already out of budget")
-fn waveOf subs: (List j/Json) k: Int64 -> (List j/Json)
-  (match (listHead subs)
-    ((none) (list))
-    ((some s) (if (or (< k 1) (= (subStr s "state") "budget")) (list) (cons s (waveOf (optionOr (listTail subs) (list)) (- k 1))))))
-
-; (:m :ref RESEARCH-FANOUT :do "audits the facts of one finished sub-question at once under their own ids, keeps the supported ones stamped with their verdict and the rest as rejected rows named after the sub-question; with no auditor answer the facts stay as they were")
-fn ! subAudit! ps: PlanState sub: j/Json up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) leftMs: (fn [Int64] -> Int64) -> (Pair j/Json PlanState)
-  (let [(facts (subList sub "facts"))]
-    (if (or (listEmpty? facts) (listEmpty? ps.audits))
-      (pair sub ps)
-      (let [(local (map (fn [(p (Pair Int64 j/Json))] -> j/Json (pt/jset (pairSecond p) "id" (j/jstr (str "fact-" (stringFromInt64 (+ (pairFirst p) 1)))))) (enumerate facts)))
-            (byUrl (fold (fn [(acc j/Json) (e j/Json)] -> j/Json (pt/jset acc (pt/pyStr (optionOr (pt/jget e "url") (j/jnull))) e)) (j/jobj (list)) (subList sub "evidence")))
-            (ap (researchAuditUntil! ps.st local byUrl (auditOrder ps.audits ps.writers) up dispatch leftMs))
-            (ps1 (psModelCall ps (pairSecond ap)))]
-        (match (pairFirst ap)
-          ((err e) (pair sub ps1))
-          ((ok aud)
-            (match (pt/jget aud "verdicts")
-              ((none) (pair sub ps1))
-              ((some verdicts)
-                (let [(sorted (auditSort verdicts (list) local))
-                      (sid (subStr sub "id"))]
-                  (pair (pt/jset (pt/jset (pt/jset sub "facts" (j/jarr (pairFirst sorted)))
-                                          "auditRejected" (j/jarr (map (fn [(r j/Json)] -> j/Json (j/jstr (str sid " " (pt/pyStr r)))) (pairSecond sorted))))
-                                 "auditor" (j/jobj (list (pair "alias" (optionOr (pt/jget aud "alias") (j/jnull))) (pair "model" (optionOr (pt/jget aud "model") (j/jnull))))))
-                        ps1)))))))))
-
-; (:m :ref U03-CRAWL-WALLCAP :do "a per-sub-question wall: a sub-question may start searches and fetches until its even share of the stage wall left, split over the rounds still to run, so the first sub-questions of a :deep run cannot spend the wall the later ones need; a model call already started keeps the run's wall, time left unused rolls to the next round, and the last round has no share; 0 = no share")
-fn subDeadline mode: j/Json reserve: Int64 startMs: Int64 clock: (fn [Int64] -> Int64) rounds: Int64 -> Int64
-  (if (<= rounds 1)
-    0
-    (+ (clock 0) (/ (max 0 (stageLeftMs mode reserve startMs clock)) rounds)))
-
-; (:m :ref U03-CRAWL-WALLCAP :do "a sub-question that reached its share stops itself, not the run: the share ends with it and its subWall stop is not the run's")
-fn endShare before: PlanState after: PlanState -> PlanState
-  (with after :subDeadlineMs 0 :stopped (if (and (stringEmpty? before.stopped) (= after.stopped "subWall")) "" after.stopped))
-
-; (:m :ref U03-CRAWL-WALLCAP :do "the first batch of a sub-question is outside its share: a sub-question with no source yet may always search and fetch once, so the share stops greedy follow-ups, never a sub-question before its first evidence")
-fn shareFor ps: PlanState sub: j/Json -> PlanState
-  (if (listEmpty? (subList sub "evidence")) (with ps :subDeadlineMs 0) ps)
-
-fn roundsLeft n: Int64 w: Int64 -> Int64
-  (/ (+ n (- (max 1 w) 1)) (max 1 w))
-
-fn ! runSub! ps: PlanState mode: j/Json stem: String sub: j/Json entries: (List j/Json) triage: Bool reserve: Int64 up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) startMs: Int64 clock: (fn [Int64] -> Int64) -> (Pair (Result j/Json pt/PyErr) PlanState)
-  (let [(s0 (subStart mode stem sub))
-        (rp0 (unit! ps mode (pairFirst s0) (pairSecond s0) (list) 0 entries triage reserve up dispatch startMs clock))
-        (rp (pair (pairFirst rp0) (endShare ps (pairSecond rp0))))]
-    (match (pairFirst rp)
-      ((err e) rp)
-      ((ok sub1)
-        (let [(ap (subAudit! (pairSecond rp) sub1 up dispatch (fn [(u Int64)] -> Int64 (wallLeftMs mode startMs clock))))]
-          (pair (ok (pairFirst ap)) (pairSecond ap))))))
-
-; (:m :ref RESEARCH-FANOUT :do "a breaker that opened in any worker stays open for the longest time any worker gave it")
-fn mergeUntil m: (Map String Int64) w: (Map String Int64) -> (Map String Int64)
-  (fold (fn [(acc (Map String Int64)) (k String)] -> (Map String Int64) (mapSet acc k (max (optionOr (mapGet acc k) 0) (optionOr (mapGet w k) 0)))) m (mapKeys w))
-
-; (:m :ref RESEARCH-FANOUT :do "a 503 counter adds what each worker counted beyond the base, so three workers with one 503 each make three, not one")
-fn mergeCounts b: (Map String Int64) m: (Map String Int64) w: (Map String Int64) -> (Map String Int64)
-  (fold (fn [(acc (Map String Int64)) (k String)] -> (Map String Int64) (mapSet acc k (max 0 (+ (optionOr (mapGet acc k) 0) (- (optionOr (mapGet w k) 0) (optionOr (mapGet b k) 0)))))) m (mapKeys w))
-
-; (:m :ref RESEARCH-FANOUT :do "a breaker still open in the hub: once one has tripped no further wave fans out, the serial walk then asks it before every call")
-fn breakerOpen st: srch/HubState -> Bool
-  (listAny? (fn [(until Int64)] -> Bool (> until st.nowMs)) (mapValues st.breakerUntil))
-
-; (:m :ref RESEARCH-FANOUT :do "every worker owns its copy of the rate-limit buckets and starts with a full one, so each entry of a worker keeps 1/w of its :rpm; the workers together then stay within the route's limit")
-fn scaleRpm entries: (List j/Json) w: Int64 -> (List j/Json)
-  (map (fn [(e j/Json)] -> j/Json
-         (let [(r (optionOr (pt/jget e "rpm") (j/jnull)))]
-           (let [(e1 (if (and (> w 1) (pt/pyTruthy r)) (pt/jset e "rpm" (j/jfloat (/ (numF r) (int64ToFloat64 w)))) e))
-               (a (entryNum e "accountRpm"))]
-           (if (and (> w 1) (> a 0.0)) (pt/jset e1 "accountRpm" (j/jfloat (/ a (int64ToFloat64 w)))) e1))))
-       entries)
-
-; (:m :ref RESEARCH-FANOUT :do "DuckDuckGo is throttled to one request a second per hub, and every worker has its own clock for it: worker i of w starts i seconds into a w-second round and waits w seconds between its own requests, so the wave together stays at one a second; the throttle only binds when the engine is ddg, or auto with no search key in the env")
-fn ddgBound st: srch/HubState mode: j/Json -> Bool
-  (or (= (modeStr mode "engine") "ddg")
-      (and (= (modeStr mode "engine") "auto") (listAll? (fn [(k String)] -> Bool (stringEmpty? (optionOr (mapGet st.env k) ""))) (searchKeyNames))))
-
-fn ddgStagger st: srch/HubState i: Int64 w: Int64 -> srch/HubState
-  (with st :lastDdgMs (- (+ st.nowMs (* i 1000)) (* w 1000)))
-
-fn ddgSpreadMs st: srch/HubState w: Int64 -> Int64
-  (max 0 (- (* w 1000) (- st.nowMs st.lastDdgMs)))
-
-fn workerPlan ps: PlanState mode: j/Json i: Int64 w: Int64 -> PlanState
-  (with ps :audits (scaleRpm ps.audits w) :spread w :searchRpm (if (> w 1) (/ ps.searchRpm (int64ToFloat64 w)) ps.searchRpm) :st (if (ddgBound ps.st mode) (ddgStagger ps.st i w) ps.st))
-
-fn mergeCache m: (Map String (Pair Int64 j/Json)) w: (Map String (Pair Int64 j/Json)) -> (Map String (Pair Int64 j/Json))
-  (fold (fn [(acc (Map String (Pair Int64 j/Json))) (k String)] -> (Map String (Pair Int64 j/Json)) (match (mapGet w k) ((some v) (mapSet acc k v)) ((none) acc))) m (mapKeys w))
-
-fn mergeHub b: srch/HubState a: srch/HubState x: srch/HubState -> srch/HubState
-  (with a :cache (mergeCache a.cache x.cache) :breakerUntil (mergeUntil a.breakerUntil x.breakerUntil) :count503 (mergeCounts b.count503 a.count503 x.count503)
-          :usage (listAppend a.usage (listDrop x.usage (listLength b.usage)))
-          :cliCalls (listAppend a.cliCalls (listDrop x.cliCalls (listLength b.cliCalls)))
-          :stderr (listAppend a.stderr (listDrop x.stderr (listLength b.stderr)))
-          :sleeps (listAppend a.sleeps (listDrop x.sleeps (listLength b.sleeps))))
-
-; (:m :ref RESEARCH-FANOUT :do "the plan state after a wave: every worker started from the same base, so each adds only what it spent beyond the base; budgets sum, logs append, the first stop wins")
-fn mergeWave base: PlanState ws: (List PlanState) -> PlanState
-  (fold (fn [(acc PlanState) (w PlanState)] -> PlanState
-          (let [(st1 (mergeHub base.st acc.st w.st))]
-            (with acc :st st1 :searches (+ acc.searches (- w.searches base.searches)) :fetches (+ acc.fetches (- w.fetches base.fetches)) :modelCalls (+ acc.modelCalls (- w.modelCalls base.modelCalls))
-                      :stopped (if (stringEmpty? acc.stopped) w.stopped acc.stopped)
-                      :tried (mergeErrors acc.tried (listDrop w.tried (listLength base.tried)))
-                      :errors (mergeErrors acc.errors (listDrop w.errors (listLength base.errors)))
-                      :dropped (listAppend acc.dropped (listDrop w.dropped (listLength base.dropped)))
-                      :seen (listAppend acc.seen (listDrop w.seen (listLength base.seen)))
-                      :writers (mergeErrors acc.writers (listDrop w.writers (listLength base.writers)))
-                      :alias (if (pt/pyTruthy acc.model) acc.alias w.alias) :model (if (pt/pyTruthy acc.model) acc.model w.model))))
-        base ws)
-
-; (:m :ref RESEARCH-FANOUT :do "the share of a spent-so-far budget worker i of w gets: the room left split evenly, the remainder to the first workers, so the workers together never pass the budget; the share is added to what is already spent, since the budget checks compare spent against a ceiling")
-fn workerCeiling spent: Int64 ceiling: Int64 i: Int64 w: Int64 -> Int64
-  (let [(room (max 0 (- ceiling spent)))]
-    (+ spent (+ (/ room w) (if (< i (mod room w)) 1 0))))
-
-fn workerMode ps: PlanState mode: j/Json i: Int64 w: Int64 -> j/Json
-  (pt/jset (pt/jset (pt/jset mode "maxSearches" (j/jint (workerCeiling ps.searches (modeInt mode "maxSearches") i w)))
-                    "maxFetches" (j/jint (workerCeiling ps.fetches (modeInt mode "maxFetches") i w)))
-           "maxModelCalls" (j/jint (workerCeiling ps.modelCalls (modeInt mode "maxModelCalls") i w)))
-
-; (:m :ref RESEARCH-FANOUT :do "a sub-question that ran beside an earlier one of its wave loses the sources the earlier one took, as it would have in a serial walk, so two sub-questions never count one fetch as independent confirmation; its evidence rows and facts from those urls are dropped")
-fn dedupeSub sub: j/Json taken: (List j/Json) -> j/Json
-  (let [(dup (fn [(u j/Json)] -> Bool (listAny? (fn [(t j/Json)] -> Bool (pt/pyEq t u)) taken)))]
-    (pt/jset (pt/jset sub "evidence" (j/jarr (filter (fn [(e j/Json)] -> Bool (not (dup (optionOr (pt/jget e "url") (j/jnull))))) (subList sub "evidence"))))
-             "facts" (j/jarr (filter (fn [(f j/Json)] -> Bool (not (dup (optionOr (pt/jget f "sourceUrl") (j/jnull))))) (subList sub "facts")))))
-
-; (:m :ref RESEARCH-FANOUT :do "a wave of sub-questions runs in forked workers (parMap), one worker per sub-question up to the mode's :concurrency; each worker gets an even share of the room left in the search, fetch and model-call budgets, researches and audits its own sub-question and hands its result back; the wave's children are then grown in order exactly as in the serial walk")
-fn ! planWave! ps: PlanState mode: j/Json stem: String root: String wave: (List j/Json) rest: (List j/Json) acc: (List j/Json) entries: (List j/Json) triage: Bool reserve: Int64 up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) startMs: Int64 clock: (fn [Int64] -> Int64) -> (Pair (Result (List j/Json) pt/PyErr) PlanState)
-  (let [(w (listLength wave))
-        (outs (parMap (fn [(p (Pair Int64 j/Json))] -> (Pair (Result j/Json pt/PyErr) PlanState) (runSub! (with (workerPlan ps mode (pairFirst p) w) :subDeadlineMs (subDeadline mode reserve startMs clock (roundsLeft (+ w (listLength rest)) w))) (workerMode ps mode (pairFirst p) w) stem (pairSecond p) (scaleRpm entries w) triage reserve up dispatch startMs clock)) (enumerate wave) w))
-        (psM (mergeWave ps (map pairSecond outs)))
-        (folded (fold (fn [(a (Pair (Pair (List j/Json) (List j/Json)) (Pair PlanState (List j/Json)))) (p (Pair j/Json (Pair (Result j/Json pt/PyErr) PlanState)))] -> (Pair (Pair (List j/Json) (List j/Json)) (Pair PlanState (List j/Json)))
-                        (let [(acc0 (pairFirst (pairFirst a))) (rest0 (optionOr (listTail (pairSecond (pairFirst a))) (list))) (ps0 (pairFirst (pairSecond a))) (taken (pairSecond (pairSecond a))) (sub (pairFirst p))]
-                          (match (pairFirst (pairSecond p))
-                            ((err e) (pair (pair (listAppend acc0 (list (failSub (pairFirst (subStart mode stem sub)) e))) rest0) (pair ps0 taken)))
-                            ((ok sub0)
-                              (let [(sub1 (dedupeSub sub0 taken))
-                                    (taken1 (listAppend taken (map (fn [(e j/Json)] -> j/Json (optionOr (pt/jget e "url") (j/jnull))) (subList sub0 "evidence"))))
-                                    (grown (growChildren mode root sub1 (map (fn [(k j/Json)] -> String (wordNorm (subStr k "part"))) (listAppend acc0 (cons sub1 rest0))) (+ (+ (listLength acc0) 1) (listLength rest0))))
-                                    (ps1 (psDropped ps0 (pairSecond grown)))]
-                                (pair (pair (listAppend acc0 (list sub1)) (listAppend rest0 (pairFirst grown)))
-                                      (pair (if (listContains? (pairSecond grown) "nodes") (noteStop ps1 "nodes") ps1) taken1)))))))
-                      (pair (pair acc (listAppend wave rest)) (pair psM ps.seen)) (zip wave outs)))]
-    (planSubs! (pairFirst (pairSecond folded)) mode stem root (pairSecond (pairFirst folded)) (pairFirst (pairFirst folded)) entries triage reserve up dispatch startMs clock))
+                    (planSubs! (if (listContains? (pairSecond grown) "nodes") (psNodeCap ps1) ps1) mode stem root (listAppend rest (pairFirst grown)) (listAppend acc (list sub1)) entries triage reserve up dispatch startMs clock))))))))))
 
 fn decomposePrompt topic: String k: Int64 -> String
   (pt/treeJoin (list
@@ -2144,6 +2055,7 @@ fn ! decompose! ps: PlanState mode: j/Json topic: String entries: (List j/Json) 
                          (newSub (pairFirst p) (if (stringEmpty? st0) (pairSecond p) (str st0 ": " (pairSecond p))) (pairSecond p) (if (< (pairFirst p) cap) "" "budget")))
                        (enumerate qs))))]
     (cond
+      ((not (listEmpty? (modeQuestionList mode))) (pair (ok (pair (pair "provided" "") (subsOf (modeQuestionList mode) ""))) ps))
       ((and (not (= (modeStr mode "decompose") "none")) (not (listEmpty? (pairSecond sp)))) (pair (ok (pair (pair "enumerated" stem) (subsOf (pairSecond sp) stem))) ps))
       ((or (not (= (modeStr mode "decompose") "model")) (< cap 2) (not (stringEmpty? (budgetStop ps mode true reserve startMs clock))))
         (pair (ok (pair (pair "none" "") (subsOf (list topic) ""))) ps))
@@ -2178,6 +2090,57 @@ fn coverageRow mode: j/Json sub: j/Json kept: (List j/Json) -> j/Json
                   (pair "sourcesTaken" (j/jint (listLength (subList sub "evidence")))) (pair "searches" (j/jint (listLength (subList sub "queries"))))
                   (pair "error" (optionOr (listHead (subList sub "errors")) (j/jstr ""))) (pair "parent" (j/jstr (subStr sub "parent"))) (pair "depth" (j/jint (subInt sub "depth"))) (pair "question" (j/jstr (subStr sub "question"))))))
 
+fn unspentNote mode: j/Json ps: PlanState -> String
+  (if (= ps.stopped "wall")
+    (let [(cap (modeInt mode "maxFetches"))
+          (left (max 0 (- cap ps.fetches)))]
+      (if (and (> cap 0) (> left 0)) (str ", " (stringFromInt64 left) " of " (stringFromInt64 cap) " fetches unspent") ""))
+    "")
+
+; (:m :ref RESEARCH-AUTOEXPAND :do "a mode ceiling raised to the exhaustive class, never lowered: a run that still has open roots may spend 96 searches and 300 fetches; :maxDepth 0 keeps the second pass on the roots so no child id repeats")
+fn setAtLeast mode: j/Json k: String v: Int64 -> j/Json
+  (if (< (modeInt mode k) v) (pt/jset mode k (j/jint v)) mode)
+
+fn escalatedMode mode: j/Json -> j/Json
+  (let [(m1 (setAtLeast mode "maxSearches" 96))
+        (m2 (setAtLeast m1 "maxFetches" 300))
+        (m3 (setAtLeast m2 "maxModelCalls" 120))
+        (m4 (setAtLeast m3 "maxSourcesPerSub" 24))
+        (m5 (setAtLeast m4 "followUpRounds" 2))
+        (m6 (setAtLeast m5 "followUpQueries" 2))
+        (m7 (setAtLeast m6 "queriesPerSub" 2))]
+    (pt/jset (pt/jset m7 "maxDepth" (j/jint 0)) "counterQuery" (j/jbool true)))
+
+fn rootGap? mode: j/Json sub: j/Json -> Bool
+  (and (= (subInt sub "depth") 0)
+       (not (= (subStr sub "state") "failed"))
+       (not (subCovered? mode (subList sub "facts"))))
+
+fn findSub subs: (List j/Json) id: String -> (Option j/Json)
+  (match (listHead subs)
+    ((none) (none))
+    ((some s) (if (= (subStr s "id") id) (some s) (findSub (optionOr (listTail subs) (list)) id))))
+
+fn mergeSubs subs: (List j/Json) grown: (List j/Json) -> (List j/Json)
+  (map (fn [(s j/Json)] -> j/Json
+         (match (findSub grown (subStr s "id")) ((some g) g) ((none) s)))
+       subs)
+
+fn resetGap sub: j/Json -> j/Json
+  (pt/jset (pt/jset sub "state" (j/jstr "")) "stop" (j/jstr ""))
+
+; (:m :ref RESEARCH-AUTOEXPAND :do "one extra pass over the roots still contested or below the coverage floor, with the exhaustive-class ceilings and the wall still left; the first pass stays in the report when the second fails, and node-cap counts carry over")
+fn ! autoExpand! ps: PlanState mode: j/Json topic: String subs: (List j/Json) entries: (List j/Json) triage: Bool reserve: Int64 up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) startMs: Int64 clock: (fn [Int64] -> Int64) -> (Pair (List j/Json) PlanState)
+  (let [(gaps (filter (fn [(s j/Json)] -> Bool (rootGap? mode s)) subs))
+        (open (map resetGap gaps))
+        (ps0 (with ps :stopped ""))]
+    (if (listEmpty? open)
+      (pair subs ps)
+      (let [(rp (planSubs! ps0 (escalatedMode mode) "" topic open (list) entries triage reserve up dispatch startMs clock))]
+        (match (pairFirst rp)
+          ((err _) (pair subs ps))
+          ((ok grown) (pair (mergeSubs subs grown) (psExpanded (pairSecond rp))))))))
+
 fn planReport rep: j/Json mode: j/Json origin: String subs: (List j/Json) ps: PlanState kept: (List j/Json) rejected: (List j/Json) evidence: (List j/Json) -> j/Json
   (let [(refs (assignRefs kept))
         (rows (map (fn [(s j/Json)] -> j/Json (coverageRow mode s (pairFirst refs))) subs))
@@ -2193,18 +2156,19 @@ fn planReport rep: j/Json mode: j/Json origin: String subs: (List j/Json) ps: Pl
                             (pair "budget" (j/jobj (list (pair "searches" (j/jint (modeInt mode "maxSearches"))) (pair "fetches" (j/jint (modeInt mode "maxFetches")))
                                                          (pair "modelCalls" (j/jint (modeInt mode "maxModelCalls"))) (pair "wallSeconds" (j/jint (modeInt mode "wallSeconds"))))))
                             (pair "spent" (j/jobj (list (pair "searches" (j/jint ps.searches)) (pair "fetches" (j/jint ps.fetches)) (pair "modelCalls" (j/jint ps.modelCalls)))))
-                            (pair "stoppedBy" (j/jstr (if (stringEmpty? ps.stopped) "none" ps.stopped)))
+                            (pair "stoppedBy" (j/jstr (if (stringEmpty? ps.stopped) "none" ps.stopped))) (pair "nodeCapReached" (j/jint ps.nodeCap)) (pair "expanded" (j/jbool ps.expanded)) (pair "autoExpand" (j/jbool (pt/pyTruthy (optionOr (pt/jget mode "autoExpand") (j/jnull))))) (pair "wall" (j/jobj (list (pair "fetchSeconds" (j/jint (/ ps.fetchMs 1000))) (pair "modelSeconds" (j/jint (/ ps.modelMs 1000))))))
                             (pair "domains" (j/jint (listLength (distinctJ (map urlDomain urls))))))))
-        (r1 (pt/jset (pt/jset (pt/jset (pt/jset rep "plan" plan) "coverage" (j/jarr rows)) "uncovered" (j/jarr (map (fn [(r j/Json)] -> j/Json (optionOr (pt/jget r "question") (j/jnull))) gaps))) "searched" (j/jint (listLength urls))))
+        (r1 (pt/jset (pt/jset (pt/jset rep "plan" plan) "coverage" (j/jarr rows)) "uncovered" (j/jarr (map (fn [(r j/Json)] -> j/Json (optionOr (pt/jget r "question") (j/jnull))) gaps))))
         (r2 (pt/jset (pt/jset (pt/jset r1 "facts" (j/jarr (pairFirst refs))) "sources" (j/jarr (pairSecond refs))) "rejected" (j/jarr rejected)))
-        (r3 (if (listEmpty? ps.tried) r2 (pt/jset r2 "tried" (j/jarr ps.tried))))
+        (r2c (pt/jset r2 "rejectedCount" (j/jint (listLength rejected))))
+        (r3 (if (listEmpty? ps.tried) r2c (pt/jset r2c "tried" (j/jarr ps.tried))))
         (r4 (if (listEmpty? ps.errors) r3 (pt/jset r3 "errors" (j/jarr ps.errors))))
         (r5 (if (pt/pyTruthy ps.model) (pt/jset (pt/jset r4 "alias" ps.alias) "model" ps.model) r4))
         (covered (- (listLength tops) (listLength gaps)))
         (gap (if (listEmpty? gaps) "" (str (stringFromInt64 (listLength gaps)) " of " (stringFromInt64 (listLength tops)) " sub-questions below the coverage floor"
-                                           (if (stringEmpty? ps.stopped) "" (str "; stopped by the " ps.stopped " budget")))))]
+                                           (if (stringEmpty? ps.stopped) "" (str "; stopped by the " ps.stopped " budget" (unspentNote mode ps))))))]
     (cond
-      ((listEmpty? evidence) (pt/jset (pt/jset r5 "status" (j/jstr "noEvidence")) "reason" (j/jstr (if (stringEmpty? ps.stopped) "no search results" (str "no search results; stopped by the " ps.stopped " budget")))))
+      ((listEmpty? evidence) (pt/jset (pt/jset r5 "status" (j/jstr "noEvidence")) "reason" (j/jstr (if (stringEmpty? ps.stopped) "no search results" (str "no search results; stopped by the " ps.stopped " budget" (unspentNote mode ps))))))
       ((listEmpty? kept) (pt/jset (pt/jset r5 "status" (j/jstr "unverified")) "reason" (j/jstr (str "no fact passed verification; " gap))))
       (else
         (let [(r6 (pt/jset (pt/jset r5 "status" (j/jstr "verified")) "summary"
@@ -2212,19 +2176,19 @@ fn planReport rep: j/Json mode: j/Json origin: String subs: (List j/Json) ps: Pl
                                         (if (listEmpty? gaps) "none stayed open" (str "without enough evidence: " (pt/joinSep (map (fn [(r j/Json)] -> String (pt/pyStr (optionOr (pt/jget r "question") (j/jnull)))) gaps) " | ")))))))]
           (if (stringEmpty? gap) r6 (pt/jset r6 "reason" (j/jstr gap)))))))
 
-fn ! planAudit! ps: PlanState rep: j/Json mode: j/Json origin: String subs: (List j/Json) done: (List j/Json) facts: (List j/Json) rejected: (List j/Json) evidence: (List j/Json) auditEntries: (List j/Json) up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) leftMs: (fn [Int64] -> Int64) -> (Pair (Result j/Json pt/PyErr) srch/HubState)
+fn ! planAudit! ps: PlanState rep: j/Json mode: j/Json origin: String subs: (List j/Json) facts: (List j/Json) rejected: (List j/Json) evidence: (List j/Json) auditEntries: (List j/Json) up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) leftMs: (fn [Int64] -> Int64) -> (Pair (Result j/Json pt/PyErr) srch/HubState)
   (let [(byUrl (fold (fn [(acc j/Json) (e j/Json)] -> j/Json (pt/jset acc (pt/pyStr (optionOr (pt/jget e "url") (j/jnull))) e)) (j/jobj (list)) evidence))
         (ap (researchAuditUntil! ps.st facts byUrl (auditOrder auditEntries ps.writers) up dispatch leftMs))
         (ps1 (psModelCall ps (pairSecond ap)))]
     (match (pairFirst ap)
       ((err e) (pair (err e) ps1.st))
       ((ok aud)
-        (let [(rep1 (pt/jset rep "auditTried" (optionOr (pt/jget aud "tried") (j/jarr (list)))))]
+        (let [(rep1 (pt/jset (pt/jset rep "auditTried" (optionOr (pt/jget aud "tried") (j/jarr (list)))) "auditCalls" (optionOr (pt/jget aud "auditTrail") (j/jarr (list)))))]
           (match (pt/jget aud "verdicts")
             ((none)
-              (let [(r (planReport rep1 mode origin subs ps1 (listAppend done (unaudited facts)) rejected evidence))]
+              (let [(r (planReport rep1 mode origin subs ps1 (unaudited facts) rejected evidence))]
                 (pair (ok (pt/jset (pt/jset r "status" (j/jstr "unverified")) "reason"
-                                   (j/jstr (str "auditor unavailable after " (stringFromInt64 (listLength (listOf (optionOr (pt/jget aud "tried") (j/jarr (list)))))) " model(s); " (stringFromInt64 (listLength facts)) " fact(s) not audited"))))
+                                   (j/jstr (str "auditor unavailable after " (stringFromInt64 (listLength (listOf (optionOr (pt/jget aud "tried") (j/jarr (list)))))) " model(s) on the audit route; " (stringFromInt64 (listLength facts)) " fact(s) not audited"))))
                       ps1.st)))
             ((some verdicts)
               (let [(amodel (optionOr (pt/jget aud "model") (j/jnull)))
@@ -2232,25 +2196,13 @@ fn ! planAudit! ps: PlanState rep: j/Json mode: j/Json origin: String subs: (Lis
                     (rep2 (pt/jset (pt/jset rep1 "auditor" (j/jobj (list (pair "alias" (optionOr (pt/jget aud "alias") (j/jnull))) (pair "model" amodel)))) "auditorIndependent" (j/jstr (if independent "true" "false"))))
                     (rep3 (if independent rep2 (pt/jset rep2 "auditNote" (j/jstr "the auditor is the writer's model: the audit chain of this profile has no other entry that answered"))))
                     (sorted (auditSort verdicts rejected facts))]
-                (pair (ok (planReport rep3 mode origin subs ps1 (listAppend done (pairFirst sorted)) (pairSecond sorted) evidence)) ps1.st))))))))
+                (pair (ok (planReport rep3 mode origin subs ps1 (pairFirst sorted) (pairSecond sorted) evidence)) ps1.st))))))))
 
-; (:m :ref RESEARCH-FANOUT :do "what a wave may run at once: the mode's :concurrency cut to the :concurrency the gateway limits allow the first research entry and the first audit entry (the :concurrency key route entries carry); an entry whose limit is unknown counts as 1")
-fn entryCap e: j/Json -> Int64
-  (match (optionOr (pt/jget e "concurrency") (j/jnull)) ((j/jint v) (max 1 v)) (_ 1))
-
-fn fanoutWidth mode: j/Json entries: (List j/Json) audits: (List j/Json) -> Int64
-  (let [(want (modeInt mode "concurrency"))
-        (w (match (listHead entries) ((some e) (entryCap e)) ((none) 1)))
-        (a (match (listHead audits) ((some e) (entryCap e)) ((none) 1000000)))]
-    (max 1 (min want (min w a))))
-
-fn ! executeResearchPlan! st: srch/HubState topic: String mode0: j/Json entries: (List j/Json) triage: Bool auditEntries: (Option (List j/Json)) up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) startMs: Int64 clock: (fn [Int64] -> Int64) -> (Pair (Result j/Json pt/PyErr) srch/HubState)
-  (let [(auditsRaw (if triage (list) (optionOr auditEntries (list))))
-        (mode (pt/jset mode0 "concurrency" (j/jint (fanoutWidth mode0 entries auditsRaw))))
-        (rep0 (j/jobj (list (pair "topic" (j/jstr topic)) (pair "depth" (j/jstr (modeStr mode "id"))) (pair "facts" (j/jarr (list))) (pair "sources" (j/jarr (list))))))
+fn ! executeResearchPlan! st: srch/HubState topic: String mode: j/Json entries: (List j/Json) triage: Bool auditEntries: (Option (List j/Json)) up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) startMs: Int64 clock: (fn [Int64] -> Int64) -> (Pair (Result j/Json pt/PyErr) srch/HubState)
+  (let [(rep0 (j/jobj (list (pair "topic" (j/jstr topic)) (pair "depth" (j/jstr (modeStr mode "id"))) (pair "facts" (j/jarr (list))) (pair "sources" (j/jarr (list))))))
         (audits (if triage (list) (optionOr auditEntries (list))))
         (reserve (if (listEmpty? audits) 0 1))
-        (ps0 (PlanState :st st :searches 0 :fetches 0 :modelCalls 0 :stopped "" :tried (list) :errors (list) :alias (j/jnull) :model (j/jnull) :dropped (list) :seen (list) :writers (list) :audits audits :spread 1 :searchRpm (match (listHead (listAppend entries audits)) ((some e) (entryNum e "searchRpm")) ((none) 0.0)) :subDeadlineMs 0 :searchProvider (match (listHead (listAppend entries audits)) ((some e) (pt/pyStr (optionOr (pt/jget e "searchProvider") (j/jstr "")))) ((none) ""))))]
+        (ps0 (PlanState :st st :searches 0 :fetches 0 :modelCalls 0 :stopped "" :tried (list) :errors (list) :alias (j/jnull) :model (j/jnull) :dropped (list) :seen (list) :writers (list) :nodeCap 0 :fetchMs 0 :modelMs 0 :expanded false))]
     (cond
       ((stringEmpty? topic) (done rep0 "failed" "no topic" st))
       ((listEmpty? entries) (done rep0 "failed" "no research route is configured" st))
@@ -2265,29 +2217,20 @@ fn ! executeResearchPlan! st: srch/HubState topic: String mode0: j/Json entries:
                 (match (pairFirst sp)
                   ((err e) (pair (err e) ps2.st))
                   ((ok subs)
-                    (let [(gatherAll (fn [(k String)] -> (List j/Json) (fold (fn [(acc (List j/Json)) (s j/Json)] -> (List j/Json) (listAppend acc (subList s k))) (list) subs)))
+                    (let [(ae (if (and (pt/pyTruthy (optionOr (pt/jget mode "autoExpand") (j/jnull))) (!= (modeStr mode "id") "flash") (> (wallLeftMs mode startMs clock) 0))
+                                (autoExpand! ps2 mode topic subs entries triage reserve up dispatch startMs clock)
+                                (pair subs ps2)))
+                          (subs1 (pairFirst ae))
+                          (ps3 (pairSecond ae))
+                          (gatherAll (fn [(k String)] -> (List j/Json) (fold (fn [(acc (List j/Json)) (s j/Json)] -> (List j/Json) (listAppend acc (subList s k))) (list) subs1)))
                           (facts (map (fn [(p (Pair Int64 j/Json))] -> j/Json (pt/jset (pairSecond p) "id" (j/jstr (str "fact-" (stringFromInt64 (+ (pairFirst p) 1)))))) (enumerate (gatherAll "facts"))))
-                          (rejected (listAppend (gatherAll "rejected") (gatherAll "auditRejected")))
-                          (evidence (gatherAll "evidence"))
-                          (isDone (fn [(f j/Json)] -> Bool (match (pt/jget f "audit") ((some a) (not (pt/pyEq a (j/jstr "unaudited")))) ((none) false))))
-                          (done (if (listEmpty? audits) (list) (filter isDone facts)))
-                          (pending (if (listEmpty? audits) facts (filter (fn [(f j/Json)] -> Bool (not (isDone f))) facts)))
-                          (auditor (listHead (filter (fn [(a j/Json)] -> Bool (pt/pyTruthy a)) (map (fn [(s j/Json)] -> j/Json (optionOr (pt/jget s "auditor") (j/jnull))) subs))))]
+                          (rejected (gatherAll "rejected"))
+                          (evidence (gatherAll "evidence"))]
                       (cond
-                        ((or (listEmpty? facts) (listEmpty? audits)) (pair (ok (planReport rep0 mode origin subs ps2 facts rejected evidence)) ps2.st))
-                        ((listEmpty? pending)
-                          (let [(independent (match auditor ((some a) (not (listAny? (fn [(w j/Json)] -> Bool (pt/pyEq (optionOr (pt/jget a "model") (j/jnull)) w)) ps2.writers))) ((none) true)))
-                                (rep1 (match auditor
-                                        ((some a) (let [(r (pt/jset (pt/jset rep0 "auditor" a) "auditorIndependent" (j/jstr (if independent "true" "false"))))]
-                                                    (if independent r (pt/jset r "auditNote" (j/jstr "the auditor is the writer's model: the audit chain of this profile has no other entry that answered")))))
-                                        ((none) rep0)))]
-                            (pair (ok (planReport rep1 mode origin subs ps2 done rejected evidence)) ps2.st)))
-                        ((= (budgetStop ps2 mode false 0 startMs clock) "wall")
-                          (pair (ok (pt/jset (pt/jset (planReport rep0 mode origin subs (noteStop ps2 "wall") (listAppend done (unaudited pending)) rejected evidence) "status" (j/jstr "unverified")) "reason"
-                                             (j/jstr (if (listEmpty? done) "the wall budget was spent before the audit stage; the facts are not audited"
-                                                         (str "the wall budget was spent before the audit stage finished; " (stringFromInt64 (listLength done)) " of " (stringFromInt64 (listLength facts)) " facts are audited")))))
-                                ps2.st))
-                        (else (planAudit! ps2 rep0 mode origin subs done pending rejected evidence audits up dispatch (fn [(u Int64)] -> Int64 (wallLeftMs mode startMs clock)))))))))))))))
+                        ((or (listEmpty? facts) (listEmpty? audits)) (pair (ok (planReport rep0 mode origin subs1 ps3 facts rejected evidence)) ps3.st))
+                        ((= (budgetStop ps3 mode false 0 startMs clock) "wall")
+                          (pair (ok (pt/jset (pt/jset (planReport rep0 mode origin subs1 (noteStop ps3 "wall") (unaudited facts) rejected evidence) "status" (j/jstr "unverified")) "reason" (j/jstr (str "the wall budget was spent before the audit stage; the facts are not audited" (unspentNote mode (noteStop ps3 "wall")))))) ps3.st))
+                        (else (planAudit! ps3 rep0 mode origin subs1 facts rejected evidence audits up dispatch (fn [(u Int64)] -> Int64 (wallLeftMs mode startMs clock)))))))))))))))
 
 fn planLines rep: j/Json -> (List String)
   (match (pt/jget rep "plan")
@@ -2298,7 +2241,7 @@ fn planLines rep: j/Json -> (List String)
         (list (str "  :plan (:mode :" (g p "mode") " :decomposition :" (g p "decomposition") " :subQuestions " (g p "subQuestions")
                    " :floor (:minFacts " (g f "minFacts") " :minSources " (g f "minSources") ") :batchSources " (g p "batchSources") " :sourceCeiling " (g p "sourceCeiling") " :followUpRounds " (g p "followUpRounds")
                    " :budget (:searches " (g b "searches") " :fetches " (g b "fetches") " :modelCalls " (g b "modelCalls") " :wallSeconds " (g b "wallSeconds")
-                   ") :spent (:searches " (g s "searches") " :fetches " (g s "fetches") " :modelCalls " (g s "modelCalls") ") :stoppedBy :" (g p "stoppedBy") " :domains " (g p "domains")
+                   ") :spent (:searches " (g s "searches") " :fetches " (g s "fetches") " :modelCalls " (g s "modelCalls") ") :stoppedBy :" (g p "stoppedBy") " :nodeCapReached " (g p "nodeCapReached") " :expanded " (g p "expanded") " :autoExpand " (g p "autoExpand") " :wall (:fetchSeconds " (pt/pyStr (repGet (repGet p "wall") "fetchSeconds")) " :modelSeconds " (pt/pyStr (repGet (repGet p "wall") "modelSeconds")) ") :domains " (g p "domains")
                    " :tree (:nodes " (g t "nodes") " :depthCeiling " (g t "depthCeiling") " :childrenCeiling " (g t "childrenCeiling") " :nodeCeiling " (g t "nodeCeiling")
                    " :notSpawned (:duplicate " (g t "duplicate") " :irrelevant " (g t "irrelevant") " :depth " (g t "depth") " :children " (g t "children") " :nodes " (g t "nodes!") " :budget " (g t "budget") ")))")
               (str "  :coverage ("
@@ -2359,30 +2302,9 @@ fn withProviderFields table: cfg/GatewayTable e: cfg/GatewayEntry json: j/Json -
         ((some up) (pt/jset json "upstream" (pt/jset (pt/jset (pt/jset up "keyEnv" (j/jstr pv.keyEnv)) "secret" (j/jstr pv.secret)) "sessionHeader" (j/jstr pv.sessionHeader))))
         ((none) json))))
 
-; (:m :ref RESEARCH-FANOUT :do "the :concurrency the gateway :limits allow this entry: the smallest :concurrency of the limit rows of its provider that count it (account, group and endpoint rows of the provider, model rows naming its alias); 0 when no row limits it")
-fn entryConcurrency e: cfg/GatewayEntry limits: (List cfg/GatewayLimit) -> Int64
-  (let [(rows (filter (fn [(l cfg/GatewayLimit)] -> Bool (and (> l.concurrency 0) (and (= l.provider e.provider) (or (not (= l.scope "model")) (= l.model e.alias))))) limits))]
-    (fold (fn [(acc Int64) (l cfg/GatewayLimit)] -> Int64 (if (= acc 0) l.concurrency (min acc l.concurrency))) 0 rows))
-
-; (:m :ref RESEARCH-FANOUT :do "calls a minute the gateway :limits give a provider: the smallest :calls of its minute rows (account, group and endpoint rows count for the provider, model rows only for their alias); 0 when no row limits it")
-fn minuteRows e: (Option cfg/GatewayEntry) provider: String limits: (List cfg/GatewayLimit) -> (List cfg/GatewayLimit)
-  (filter (fn [(l cfg/GatewayLimit)] -> Bool
-            (and (and (= l.window "minute") (> l.calls 0))
-                 (and (= l.provider provider) (match e ((some x) (or (not (= l.scope "model")) (= l.model x.alias))) ((none) (not (= l.scope "model")))))))
-          limits)
-
-fn minCalls rows: (List cfg/GatewayLimit) -> Int64
-  (fold (fn [(acc Int64) (l cfg/GatewayLimit)] -> Int64 (if (= acc 0) l.calls (min acc l.calls))) 0 rows)
-
-fn entryAccountRpm e: cfg/GatewayEntry limits: (List cfg/GatewayLimit) -> Int64
-  (minCalls (minuteRows (some e) e.provider limits))
-
-fn providerRpm provider: String limits: (List cfg/GatewayLimit) -> Int64
-  (minCalls (minuteRows (none) provider limits))
-
 fn resolvedResearchEntry table: cfg/GatewayTable r: cfg/GatewayResolvedEntry -> (Result j/Json pt/PyErr)
   (match r
-    ((cfg/entryResolved e) (ok (pt/jset (pt/jset (withProviderFields table e (researchEntryJson e)) "concurrency" (j/jint (entryConcurrency e table.limits))) "accountRpm" (j/jint (entryAccountRpm e table.limits)))))
+    ((cfg/entryResolved e) (ok (withProviderFields table e (researchEntryJson e))))
     ((cfg/entryUnresolved a) (err (pt/pyErr "ValueError" (str "unresolved research route " a)))))
 
 fn resolvedResearchEntries table: cfg/GatewayTable entries: (List cfg/GatewayResolvedEntry) -> (Result (List j/Json) pt/PyErr)
@@ -2404,36 +2326,17 @@ fn researchLabelMatches entry: j/Json model: String -> Bool
 fn researchUseHeaders table: cfg/GatewayTable profile: (Option String) -> (List (Pair String String))
   (if (and (stringEmpty? (stringTrim (optionOr profile ""))) (mapHas? table.uses "research")) (list (pair "X-ASL-Use" "research")) (list))
 
-; (:m :ref RESCUE-RESEARCH-FANOUT :do "search pacing follows the profile's own (:intent search ...) route: its first entry names the provider whose account the search calls draw on, and that provider's minute limit is the pace; no search route means no pacing, and the gateway, not research, names providers")
-fn searchPacing! table: cfg/GatewayTable headers: (List (Pair String String)) profile: String -> (Result (Pair String Int64) pt/PyErr)
-  (match (cfg/gatewayRouteEntriesExact! table headers (some profile) "search")
-    ((err message) (err (pt/pyErr "ValueError" message)))
-    ((ok routes)
-      (match (listHead routes.entries)
-        ((none) (ok (pair "" 0)))
-        ((some first)
-          (match first
-            ((cfg/entryResolved e) (ok (pair e.provider (providerRpm e.provider routes.table.limits))))
-            ((cfg/entryUnresolved a) (err (pt/pyErr "ValueError" (str "unresolved search route " a)))))))))
-
-fn withSearchPacing pace: (Pair String Int64) entries: (List j/Json) -> (List j/Json)
-  (map (fn [(e j/Json)] -> j/Json (pt/jset (pt/jset e "searchProvider" (j/jstr (pairFirst pace))) "searchRpm" (j/jint (pairSecond pace)))) entries)
-
 fn researchRoutesFor! table: cfg/GatewayTable profile: (Option String) intent: String model: String -> (Result (Pair String (List j/Json)) pt/PyErr)
   (match (cfg/gatewayRouteEntries! table (researchUseHeaders table profile) profile intent)
     ((err message) (err (pt/pyErr "ValueError" message)))
     ((ok routes)
       (match (resolvedResearchEntries routes.table routes.entries)
         ((err e) (err e))
-        ((ok resolved)
-          (match (searchPacing! routes.table (researchUseHeaders table profile) routes.name)
-          ((err e) (err e))
-          ((ok pace)
-           (let [(entries (withSearchPacing pace resolved))]
+        ((ok entries)
           (let [(selected (if (stringEmpty? model) entries (filter (fn [(e j/Json)] -> Bool (researchLabelMatches e model)) entries)))]
             (if (and (listEmpty? selected) (!= intent "audit"))
               (err (pt/pyErr "ValueError" (if (stringEmpty? model) (str "gateway profile has no " intent " route") (str "model " model " is not in the " intent " route of profile " routes.name))))
-              (ok (pair routes.name selected)))))))))))
+              (ok (pair routes.name selected))))))))
 
 fn researchGatewayRoutes! table: cfg/GatewayTable profile: (Option String) model: String -> (Result (Pair String (Pair (List j/Json) (List j/Json))) pt/PyErr)
   (match (researchRoutesFor! table profile "research" model)
@@ -2470,22 +2373,39 @@ fn ! researchModeAt! wsTable: String pkgTable: String depth: String -> (Result j
                  (err (pt/pyErr "ValueError" (str "research mode table is unreadable: " tablePath)))))
       ((ok text) (researchModeOf text depth))))
 
+; (:m :ref RESEARCH-HYBRID :do "a caller-held decomposition read from its ASN text: the token of a :subquestions keyword, or a file holding that list; malformed or absent text is an empty list so today's behaviour is preserved")
+fn researchQuestionList text: String -> (List String)
+  (match (asnRead text)
+    ((err _) (list))
+    ((ok forms)
+      (let [(arr (match (listHead forms)
+                   ((some (j/jarr xs)) (j/jarr xs))
+                   ((some x) (j/jarr (list x)))
+                   ((none) (j/jarr (list)))))]
+        (map (fn [(q j/Json)] -> String (pt/pyStrip (pt/pyStr q))) (questionStrings arr)))))
+
 ; (:m :ref HUB-GETROUTES-WIRING :do "the one research pipeline both callers run: the (:research) op of the agent plane and the hub's POST /api/asl/research hand it the routes of the active profile, the mode row and their model dispatchers; a :pipeline plan row runs executeResearchPlan!, every other row the single-pass executeResearchHub!, and the profile name is stamped on the report")
 fn ! researchPipeline! topic: String dTarget: String mode: j/Json triage: Bool routes: (Pair String (Pair (List j/Json) (List j/Json))) env: (Map String String) disp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) planDisp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) nowMs: Int64 clock: (fn [Int64] -> Int64) ledgerPath: String -> (Result j/Json pt/PyErr)
+  (researchPipelineWith! topic dTarget mode triage routes env disp planDisp nowMs clock ledgerPath (j/jobj (list)))
+
+; (:m :ref RESEARCH-HYBRID :do "the same pipeline with per-call options: :subquestions skips planner decomposition and each supplied question gets its own coverage accounting; no option preserves today's behaviour")
+fn ! researchPipelineWith! topic: String dTarget: String mode: j/Json triage: Bool routes: (Pair String (Pair (List j/Json) (List j/Json))) env: (Map String String) disp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) planDisp: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) nowMs: Int64 clock: (fn [Int64] -> Int64) ledgerPath: String opts: j/Json -> (Result j/Json pt/PyErr)
   (let [(st (srch/newHubState env nowMs 0 (mapEmpty) (mapEmpty)))
+        (qs (questionStrings (optionOr (pt/jget opts "subquestions") (j/jarr (list)))))
+        (mode1 (if (listEmpty? qs) mode (pt/jset mode "questionList" (j/jarr qs))))
         (entries (pairFirst (pairSecond routes)))
         (auditEntries (pairSecond (pairSecond routes)))
         (up (fn [(m String)] -> j/Json (routeUpstream (listAppend entries auditEntries) m)))
         (auditOpt (if (listEmpty? auditEntries) (none) (some auditEntries)))
-        (resPair (if (= (pt/pyStr (optionOr (pt/jget mode "pipeline") (j/jstr ""))) "plan")
-                   (executeResearchPlan! st topic mode entries triage auditOpt up planDisp nowMs clock)
-                   (executeResearchHub! st topic (pt/pyStr (optionOr (pt/jget mode "depth") (j/jstr dTarget))) entries (j/jstr "auto") triage auditOpt up disp)))]
+        (resPair (if (= (pt/pyStr (optionOr (pt/jget mode1 "pipeline") (j/jstr ""))) "plan")
+                   (executeResearchPlan! st topic mode1 entries triage auditOpt up planDisp nowMs clock)
+                   (executeResearchHub! st topic (pt/pyStr (optionOr (pt/jget mode1 "depth") (j/jstr dTarget))) entries (j/jstr "auto") triage auditOpt up disp)))]
     (let [(logged (researchLogCalls! ledgerPath (pairFirst routes) nowMs (pairSecond resPair).usage))]
       (match (pairFirst resPair)
         ((err e) (match logged ((err le) (err (pt/pyErr "RuntimeError" (str e.msg "; ledger: " le)))) ((ok _) (err e))))
         ((ok rawRep)
           (let [(rep0 (pt/jset rawRep "profile" (j/jstr (pairFirst routes))))
-                (unreserved (and (= (pt/pyStr (optionOr (pt/jget mode "pipeline") (j/jstr ""))) "plan") (and (not (listEmpty? auditEntries)) (none? (pt/jget mode "auditWallSeconds")))))
+                (unreserved (and (= (pt/pyStr (optionOr (pt/jget mode1 "pipeline") (j/jstr ""))) "plan") (and (not (listEmpty? auditEntries)) (none? (pt/jget mode1 "auditWallSeconds")))))
                 (rep (if unreserved (pt/jset rep0 "auditReserve" (j/jstr "none: the mode row has no :auditWallSeconds, extraction may take the whole wall")) rep0))]
             (ok (match logged ((err le) (pt/jset rep "ledgerError" (j/jstr le))) ((ok _) rep))))))))
 

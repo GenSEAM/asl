@@ -536,6 +536,7 @@ fn dumpsPieces v: j/Json indent: Int64 level: Int64 acc: (List String) -> (List 
     ((j/jnull) (cons "null" acc))
     ((j/jbool b) (cons (if b "true" "false") acc))
     ((j/jint i) (cons (stringFromInt64 i) acc))
+    ((j/jbig t) (cons t acc))
     ((j/jfloat f) (cons (jsonReprFloat f) acc))
     ((j/jnum f) (cons (jsonReprFloat f) acc))
     ((j/jstr s) (cons (jsonStr s) acc))
@@ -564,7 +565,7 @@ fn jsonDumps v: j/Json indent: Int64 -> String
   (treeJoin (listReverse (dumpsPieces v indent 0 (list))))
 
 fn pyTypeName v: j/Json -> String
-  (match v ((j/jnull) "NoneType") ((j/jbool _) "bool") ((j/jint _) "int") ((j/jfloat _) "float") ((j/jnum _) "float") ((j/jstr _) "str") ((j/jarr _) "list") ((j/jobj _) "dict"))
+  (match v ((j/jnull) "NoneType") ((j/jbool _) "bool") ((j/jint _) "int") ((j/jbig _) "int") ((j/jfloat _) "float") ((j/jnum _) "float") ((j/jstr _) "str") ((j/jarr _) "list") ((j/jobj _) "dict"))
 
 fn pyFloatStr f: Float64 -> String
   (cond ((isNan? f) "nan") ((= f (floatInf)) "inf") ((= f (floatNegInf)) "-inf") (else (stringFromFloat64 f)))
@@ -600,6 +601,7 @@ fn pyStr v: j/Json -> String
     ((j/jnull) "None")
     ((j/jbool b) (if b "True" "False"))
     ((j/jint i) (stringFromInt64 i))
+    ((j/jbig t) t)
     ((j/jfloat f) (pyFloatStr f))
     ((j/jnum f) (pyFloatStr f))
     ((j/jstr s) s)
@@ -611,6 +613,7 @@ fn pyTruthy v: j/Json -> Bool
     ((j/jnull) false)
     ((j/jbool b) b)
     ((j/jint i) (not (= i 0)))
+    ((j/jbig _) true)
     ((j/jfloat f) (not (= f 0.0)))
     ((j/jnum f) (not (= f 0.0)))
     ((j/jstr s) (not (stringEmpty? s)))

@@ -105,7 +105,7 @@ fn laneRowsOf text: String -> (List LaneRow)
                     :allowance (optionOr (fm/intOf (fm/kvGet items ":allowance")) 0))))
        (laneTable text))
 
-; (:m :ref REVIEW-FAMILY-WIRE :do "the (:review :minFamilies N) row of the lane file, written either as a child row (:review :minFamilies N) or as :review (:minFamilies N) of the lane form, becomes the table row ladder.minFamiliesIn reads; it comes before :familyExtra so the lane file's own row wins over one inside the extra text; no row gives the empty string and the ladder default of two families")
+; (:m :ref REVIEW-FAMILY-WIRE :do "the (:review :minFamilies N) row of the lane file, written either as a child row (:review :minFamilies N) or as :review (:minFamilies N) of the lane form, becomes the table row ladder.minFamiliesIn reads; it comes before :familyExtra so the lane file's own row wins over one inside the extra text; no row gives the empty string and the ladder default of one reviewer family")
 fn reviewRowOf lanesText: String -> String
   (match (fm/parseForms lanesText)
     ((err _) "")

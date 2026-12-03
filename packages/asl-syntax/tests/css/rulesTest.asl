@@ -27,6 +27,7 @@ fn jsonEqual? a: j/Json b: j/Json -> Bool
     ((jint i1) (match b ((jint i2) (= i1 i2)) ((jnum n2) (= (int64ToFloat64 i1) n2)) (_ false)))
     ((jfloat f1) (match b ((jfloat f2) (= f1 f2)) ((jnum n2) (= f1 n2)) (_ false)))
     ((jnum n1) (match b ((jnum n2) (= n1 n2)) ((jint i2) (= n1 (int64ToFloat64 i2))) ((jfloat f2) (= n1 f2)) (_ false)))
+    ((jbig s1) (match b ((jbig s2) (= s1 s2)) (_ false)))
     ((jstr s1) (match b ((jstr s2) (= s1 s2)) (_ false)))
     ((jarr xs) (match b ((jarr ys) (jsonListEqual xs ys)) (_ false)))
     ((jobj _) false))
