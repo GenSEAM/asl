@@ -2413,6 +2413,7 @@ fn ! tickRepo! ctx: Ctx -> (Result Int64 String)
       (let [(_ (requeueDrain! ctx units))
             (_ (closeDrain! ctx))
             (_ (holdDrain! ctx))
+            (_ (holdSelfLockSweep! ctx))
             (_ (priorityDrain! ctx))
             (_ (staleStateSweep! ctx))
             (_ (stuckSweep! ctx))
@@ -2584,6 +2585,29 @@ fn ! releaseUnit! ctx: Ctx c: CUnit by: String -> Bool
   (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:holdReleased :unit " (st/q c.id) " :by " (st/q by) " :at " (n (nowMs)) ")\n")))
         (_ (move! ctx (with c :await "" :sig "" :waited 0 :esc 0 :epoch 0 :fails 0) "ready" "release" "" 0 0 (str "release " by) 0))]
     true)
+
+fn lastRowAt lines: (List String) marker: String -> Int64
+  (fold (fn [(a Int64) (l String)] -> Int64
+          (if (stringContains? l marker) (max a (optionOr (stringToInt64 (stringReplace (sp/tokAfter l ":at") ")" "")) 0)) a))
+        0 lines)
+
+; (:m :ref HOLD-SELF-LOCK :do "a hold whose release condition names a state the hold itself prevents (52 units held 'pipeline rows first until median admit+merge < 20 min' while admits took 2 h, 0 dev merges for 4.5 h): when held units have sat 2 h and no unit reached merged in 2 h, one holdSelfLock row names them and as many as the free writer slots, at least one, higher p first, are released; the next alarm waits 10 min")
+fn ! holdSelfLockSweep! ctx: Ctx -> Int64
+  (let [(now (nowMs))
+        (win 7200000)
+        (cus (readCUnits! ctx.dir))
+        (old (filter (fn [(c CUnit)] -> Bool (and (held? c) (and (> c.since 0) (> (- now c.since) win)))) cus))]
+    (if (listEmpty? old) 0
+      (let [(lines (stringLines (readOr (journalPath ctx.dir))))
+            (lastMerge (lastRowAt (filter (fn [(l String)] -> Bool (stringContains? l " :to merged ")) lines) " :to merged "))
+            (lastAlarm (lastRowAt lines "(:holdSelfLock "))]
+        (if (or (< (- now lastMerge) win) (< (- now lastAlarm) 600000)) 0
+          (let [(pace ctx.pace)
+                (tokensOf pace.tokens)
+                (slots (max 1 (freeSlots (tokensOf) cus)))
+                (take (listTake (listSortBy (fn [(c CUnit)] -> Int64 (- 0 c.p)) old) slots))
+                (_ (cj/appendRow! (journalPath ctx.dir) (str "(:holdSelfLock :held " (n (listLength old)) " :oldestS " (n (/ (- now (fold (fn [(a Int64) (c CUnit)] -> Int64 (min a c.since)) now old)) 1000)) " :lastMergeAgoS " (n (if (= lastMerge 0) -1 (/ (- now lastMerge) 1000))) " :cond " (st/q (utf8Clip (stringJoin (map (fn [(c CUnit)] -> String c.sig) (listTake old 1)) "") 160)) " :releasing " (st/qList (map (fn [(c CUnit)] -> String c.id) take)) " :at " (n now) ")\n")))]
+            (listLength (filter (fn [(c CUnit)] -> Bool (releaseUnit! ctx c "holdSelfLock")) take)))))))
 
 ; (:m :ref COND-TRACK :do "HOLD-SURVIVES-STALL: an operator hold asked while the unit has a stage in flight (writing, gating, awaitReview, reviewing, admitting) was refused and lost, so the stage the operator killed came back as stalled: dead -> ready and was re-admitted (ATTRACTOR-DEFAULT-ASN, 2026-12-01); now the hold stays pending in <store>/holdPending.asn, is applied the moment the unit is queued, ready or blocked (stall requeue included), and a release or a terminal state drops it")
 fn holdPendingPath dir: String -> String
