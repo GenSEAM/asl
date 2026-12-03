@@ -1,5 +1,5 @@
 (module asl-lint/perfMain
-  :x [argError readHot! expand! groupRows hotRank shareOf main skipDir? aslFilesUnder! parseArgs Opts sortRows filterRows render pageOf readRows! writeRows! ruleOfRow]
+  :x [argError readHot! expand! groupRows hotRank shareOf main skipDir? aslFilesUnder! parseArgs Opts sortRows filterRows render pageOf readRows! writeRows! ruleOfRow lineOfRow contextOf! nextCommand]
   :i [(asl/packages/asl-lint/src/perf :a pl) (asl/packages/asl-lint/src/loud :a ld)])
 
 ; (:m :ref PERF-LINT :do "asl lint --perf [--top N] [--page K] [--rule R] [--path P] [--min-severity S] [--out F] [--from F] [PATHS]: scans, sorts by severity then hits per fn, saves every row to F (default .asl/cache/perfLint.asn) and prints one page plus a (:perfLint :shown ...) footer; default PATHS are asl/packages asl/tools tools minus tests, fixtures, out and dot dirs; exit 0 unless --strict and a hit exists")
@@ -17,7 +17,8 @@
   (:f from String)
   (:f tests Bool)
   (:f strict Bool)
-  (:f paths (List String)))
+  (:f paths (List String))
+  (:f context Int64 :default 0))
 
 fn skipDir? opts: Opts name: String -> Bool
   (or (stringStartsWith? name ".") (or (= name "out") (or (= name "fixtures") (and (= name "tests") (not opts.tests)))))
@@ -79,6 +80,7 @@ fn parseArgs args: (List String) o: Opts -> Opts
           ((= a "--min-severity") (parseArgs rest (with o :minSev (sevArg v))))
           ((= a "--out") (parseArgs rest (with o :out v)))
           ((= a "--from") (parseArgs rest (with o :from v)))
+          ((= a "--context") (parseArgs rest (with o :context (intArg v))))
           ((= a "--tests") (parseArgs more (with o :tests true)))
           ((= a "--strict") (parseArgs more (with o :strict true)))
           ((stringStartsWith? a "-") (parseArgs more o))
@@ -104,6 +106,26 @@ fn ruleOfRow row: String -> String
 
 fn pathOfRow row: String -> String
   (optionOr (listHead (stringSplit (fieldStr row ":at ") ":")) "")
+
+fn lineOfRow row: String -> Int64
+  (optionOr (stringToInt64 (optionOr (listGet (stringSplit (fieldStr row ":at ") ":") 1) "")) 0)
+
+; (:m :ref LINT-CONTEXT :do "a hit row printed with --context N carries the N source lines above and below its site, numbered, read from the row's own path; a footer row, an unreadable path or N 0 yields no context")
+fn ! contextOf! n: Int64 row: String -> (List String)
+  (if (<= n 0)
+    (list)
+    (let [(path (pathOfRow row)) (ln (lineOfRow row))]
+      (if (or (stringEmpty? path) (<= ln 0))
+        (list)
+        (match (fileReadString path)
+          ((err _) (list))
+          ((ok text)
+            (let [(lines (stringSplit text "\n"))
+                  (from (max 1 (- ln n)))
+                  (to (min (listLength lines) (+ ln n)))]
+              (map (fn [(i Int64)] -> String
+                     (str "  " (stringFromInt64 i) "| " (optionOr (listGet lines (- i 1)) "")))
+                   (range from (+ to 1)))))))))
 
 fn fnKey row: String -> String
   (str (pathOfRow row) "|" (fieldStr row ":fn "))
@@ -143,6 +165,7 @@ fn nextCommand o: Opts file: String -> String
        (if (> o.minSev 0) (str " --min-severity " (if (= o.kind "loud") (stringFromInt64 o.minSev) (pl/severityName o.minSev))) "")
        (if (= o.group "site") " --group site" "")
        (if (stringEmpty? o.hotFile) "" (str " --hot " o.hotFile))
+       (if (> o.context 0) (str " --context " (stringFromInt64 o.context)) "")
        (if (= o.top 20) "" (str " --top " (stringFromInt64 o.top))))
 
 fn suppressed? row: String -> Bool
@@ -275,6 +298,10 @@ fn argError args: (List String) -> String
               (str a " needs a severity name or a number, got " (if (stringEmpty? v) "nothing" v))
               (argError rest)))
           ((= a "--group") (if (listContains? (list "fn" "site") v) (argError rest) (str a " needs fn or site, got " (if (stringEmpty? v) "nothing" v))))
+          ((= a "--context")
+            (match (stringToInt64 v)
+              ((some n) (if (>= n 0) (argError rest) (str a " needs a whole number of at least 0, got " v)))
+              ((none) (str a " needs a whole number, got " (if (stringEmpty? v) "nothing" v)))))
           ((listContains? (list "--hot" "--rule" "--path" "--out" "--from") a)
             (if (stringEmpty? v) (str a " needs a value") (argError rest)))
           ((stringStartsWith? a "-") (str "unknown option " a))
@@ -301,12 +328,16 @@ fn ! run! o: Opts -> (Result Int64 String)
         (match (readHot! o.hotFile)
           ((err e) (err e))
           ((ok hot)
-            (let [(_ (fold (fn [(n Int64) (r String)] -> Int64 (do (println r) (+ n 1))) 0 (render rows (with o :hot hot) file)))]
+            (let [(_ (fold (fn [(n Int64) (r String)] -> Int64
+                             (do (println r)
+                                 (fold (fn [(m Int64) (c String)] -> Int64 (do (println c) (+ m 1))) n (contextOf! o.context r))
+                                 (+ n 1)))
+                           0 (render rows (with o :hot hot) file)))]
               (ok (if (and o.strict (> (listLength (filter (fn [(r String)] -> Bool (not (suppressed? r))) rows)) 0)) 1 0))))))))
 
 fn ! main args: (List String) -> (Result Int64 String)
   (if (not (or (listContains? args "--perf") (listContains? args "--loud")))
-    (err (usageErr "usage: asl lint --perf|--loud [--top N] [--page K] [--rule R] [--path P] [--min-severity S] [--out F] [--from F] [--tests] [--strict] [PATHS]"))
+    (err (usageErr "usage: asl lint --perf|--loud [--top N] [--page K] [--rule R] [--path P] [--min-severity S] [--out F] [--from F] [--context N] [--tests] [--strict] [PATHS]"))
     (let [(bad (argError args))]
       (if (not (stringEmpty? bad))
         (err (usageErr bad))

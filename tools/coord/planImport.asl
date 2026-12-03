@@ -1,6 +1,6 @@
 (module asl-tools/coord/planImport
   :x [PlanRow Report rowsOf rowsOfIn importable? needOf resolve refreshable? ownsLive? staleOwns autofillPick plan! planIn! report main]
-  :i [(asl-tools/coord/store :a st) (asl-tools/fleet/model :a fm) (asl-parser/reader :a rd)])
+  :i [(asl-tools/coord/journal :a cj) (asl-tools/coord/store :a st) (asl-tools/fleet/model :a fm) (asl-parser/reader :a rd)])
 
 ; (:m :ref COND4 :do "plan import: the ledger's (:u :id X ...) rows that are marked :auto true, or :queue conductor, and carry a :do become store tasks (:owns, :reads, :gate, :channel, :after) with the :do text as tasks/ID.txt; idempotent by row id (a unit already in the store is skipped, never rewritten); a row whose :owns or :gate is missing, or whose :after names something that will not be in the store, is parked in <store>/parked.asn with its :need and nothing is guessed; the ledger is only read")
 
@@ -204,7 +204,7 @@ fn ! refreshOne! store: String u: st/Task r: PlanRow changed: (List String) -> B
     ((ok _)
       (let [(oldDoc (resultOr (fileReadString (str store "/tasks/" r.id ".txt")) ""))
             (_ (fileWrite (str store "/tasks/" r.id ".txt") r.doc))
-            (_ (fileAppend (str store "/journal.asn") (str "(:refresh :unit " (st/q r.id) " :changed (" (stringJoin changed " ") ") :old " (stringFromInt64 (rowHash oldDoc u.owns u.gate)) " :new " (stringFromInt64 (rowHash r.doc r.owns r.gate)) " :at " (stringFromInt64 (/ (nowNs) 1000000)) ")\n")))]
+            (_ (cj/appendRow! (str store "/journal.asn") (str "(:refresh :unit " (st/q r.id) " :changed (" (stringJoin changed " ") ") :old " (stringFromInt64 (rowHash oldDoc u.owns u.gate)) " :new " (stringFromInt64 (rowHash r.doc r.owns r.gate)) " :at " (stringFromInt64 (/ (nowNs) 1000000)) ")\n")))]
         true)))
 
 ; (:m :ref COND-OWNS-DOC-SERIALISES :do "the store row holds the :owns the ledger row declares and nothing else: the lease is exclusive over exactly these paths, while the right to write the package doc.asn and the asl-know card is added by the conductor when a stage runs (conductor.asl docOwns), so two units of one package hold their leases at the same time; a row that an earlier import stored with the doc.asn appended differs from its ledger row and is rewritten by the refresh")

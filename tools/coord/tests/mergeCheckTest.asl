@@ -777,6 +777,10 @@ fn ! testAuditClosure base: String -> Bool
         (idNoRepo (mc/auditClosureId! (str base "/noSuchRepo") hSame1))]
     (do
       (assert (stringEmpty? idNoRepo) "MERGECHECK-INDEX-FAIL-OPEN: a git grep error (exit >= 2) yields no closure id, so nothing is cached under the data-only id")
+      (assert (= (mc/auditArgvIn "c" "consistency" "/t" "/v") (list "c" "audit" "consistency" "--cache-dir" "/v" "--root" "/t")) "MERGE-SPEED: a merge-time consistency audit reads the content-keyed scan cache in the given dir, not --no-cache (1372 s vs 50-91 s on node2)")
+      (assert (= (mc/auditArgvIn "c" "consistency" "/t" "") (list "c" "audit" "consistency" "--no-cache" "--root" "/t")) "MERGE-SPEED: no cache dir (no HOME) keeps --no-cache")
+      (assert (= (mc/auditArgvIn "c" "gates" "/t" "/v") (list "c" "audit" "gates" "--root" "/t")) "MERGE-SPEED: the gates audit takes no scan cache flag")
+      (assert (stringEndsWith? (mc/vcsCacheDir!) "/.asl/run/mergeCheck/vcsDirect") "MERGE-SPEED: the scan cache sits beside the mergeCheck entries under HOME")
       (assert (and (listContains? (mc/auditArgv "c" "consistency" "/t") "--root") (listContains? (mc/auditArgv "c" "gates" "/t") "/t")) "MERGECHECK-CLI-AUDITS-OWN-TREE: both audits pass the side tree as --root")
       (assert (and (= (pairFirst seed) 0) (= seedBase 1) (stringContains? (out seed) ":baseCached 0")) (str "the first check of the base audits it: " (out seed)))
       (assert (and (= (pairFirst otherCli) 0) (= otherCliBase 0) (stringContains? (out otherCli) ":baseCached 2")) (str "another cli build with other bytes reuses the base audit of the same closure: " (out otherCli)))

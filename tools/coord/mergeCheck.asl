@@ -1,5 +1,5 @@
 (module asl-tools/coord/mergeCheck
-  :x [gateWord cachePaths auditArgv failedRows quotedEnd unquote normEv evDelta rowKey classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
+  :x [gateWord cachePaths auditArgv auditArgvIn vcsCacheDir! auditEnvWith ownCliRoot! checkSideAll! failedRows quotedEnd unquote normEv evDelta rowKey classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
   :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/gateWiden :a gw) (asl-text/string :a ts)])
 
 ; (:m :ref MERGE-CHECK :do "asl run asl/tools/coord/mergeCheck.asl --base REF --head REF [--repo DIR] [--ledger FILE] [--cli PATH] [--deadline S] [--step S] [--max-suites N] [--only SUITE,..] [--reuse-head]: one merge-time audit that blocks only on what the change introduces; structure of base..head, asl audit consistency and gates (no suites) on both sides compared by check id and normalised :ev, then the suites of the touched packages at head against base; pre-existing reds never block, they print as plan rows and --ledger appends the missing ones; steps the deadline cut off are listed unverified, never passed; exit 0 pass, 1 block, 2 bad invocation")
@@ -228,17 +228,37 @@ fn leftS deadlineNs: Int64 stepS: Int64 -> Int64
 ; (:m :ref VCS-AUDIT-LOWS-F1 :do "merge-time audits run with the vcsDirect scan cache off: consistency gets --no-cache")
 ; (:m :ref MERGECHECK-CLI-AUDITS-OWN-TREE :do "the audited tree is passed as --root, so a CLI whose own tree is another checkout (the conductor's devRepo/bin/asl) still audits the side under test")
 fn auditArgv cli: String sub: String side: String -> (List String)
-  (if (= sub "consistency") (list cli "audit" sub "--no-cache" "--root" side) (list cli "audit" sub "--root" side))
+  (auditArgvIn cli sub side "")
+
+; (:m :ref MERGE-SPEED :do "consistency with a scan cache dir VDIR instead of --no-cache: the per-file vcsDirect rows are keyed by file content, helper set and verbs and sealed by the store key, and VDIR sits under the mergeCheck cache dir whose whole base audit rows mergeCheck already trusts, so it adds no trust surface; node2 2026-12-03 under load 18-37, the same tree audited --no-cache took 1372 s and with the scan cache 50-91 s, and a consistency step over 300 s is the consistencyHead/consistencyBase timeout that made 9 of 42 admissions and 7 merge-stage checks unverified; empty VDIR keeps --no-cache")
+fn auditArgvIn cli: String sub: String side: String vdir: String -> (List String)
+  (cond ((!= sub "consistency") (list cli "audit" sub "--root" side))
+        ((stringEmpty? vdir) (list cli "audit" sub "--no-cache" "--root" side))
+        (else (list cli "audit" sub "--cache-dir" vdir "--root" side)))
+
+; (:m :ref MERGE-SPEED :do "the scan cache dir of merge-time consistency runs: HOME/.asl/run/mergeCheck/vcsDirect, beside the mergeCheck entries; empty without a HOME, which keeps --no-cache (never a shared /tmp path)")
+fn ! vcsCacheDir! -> String
+  (let [(h (stringTrim (optionOr (envGet "HOME") "")))]
+    (if (stringEmpty? h) "" (str h "/.asl/run/mergeCheck/vcsDirect")))
 
 ; (:m :do "audit sub (consistency|gates) at side with the step bound: the failed rows and whether the audit ran (exit 0 or 1 with a receipt); gates run with suites off by default")
 fn ! checkSide! side: String cli: String sub: String deadlineNs: Int64 stepS: Int64 env: (List String) -> (Result (List (Pair String String)) String)
   (resultMap (checkSideAll! side cli sub deadlineNs stepS env) (fn [(p (Pair (List (Pair String String)) Bool))] -> (List (Pair String String)) (pairFirst p)))
 
 ; (:m :ref TRAIN-INVARIANT-DEDUP :do "checkSide! plus whether the audit itself passed (exit 0 and a :passed receipt): a not-computed check fails the audit yet is no failed row, so an empty row list alone is not a green audit")
+; (:m :ref MERGE-SPEED :do "the audit child gets ASL_CLI_ROOT of the CLI that runs this check: env stripped of every ASL_ variable, a bare native binary (the train's pinned cli) found its root by walking up from the side checkout, so audit exec'd SIDE/bin/asl, whose fresh tree has no asl/host/out and started build.sh --cold under the node-wide build lock (node2 2026-12-03); the caller's CLI audits the side, the side never audits itself; no own root (unset or without bin/asl) leaves env as it is")
+fn auditEnvWith own: String env: (List String) -> (List String)
+  (if (stringEmpty? own) env
+    (cons (str "ASL_CLI_ROOT=" own) (filter (fn [(r String)] -> Bool (not (stringStartsWith? r "ASL_CLI_ROOT="))) env)))
+
+fn ! ownCliRoot! -> String
+  (let [(r (stringTrim (optionOr (envGet "ASL_CLI_ROOT") "")))]
+    (if (and (not (stringEmpty? r)) (fileExists? (str r "/bin/asl"))) r ""))
+
 fn ! checkSideAll! side: String cli: String sub: String deadlineNs: Int64 stepS: Int64 env: (List String) -> (Result (Pair (List (Pair String String)) Bool) String)
   (let [(s (leftS deadlineNs stepS))]
     (if (<= s 0) (err "deadline")
-      (let [(d (fr/runOneLimited (fr/job (auditArgv (cliOf side cli) sub side) side env) (fr/limits s 64)))]
+      (let [(d (fr/runOneLimited (fr/job (auditArgvIn (cliOf side cli) sub side (vcsCacheDir!)) side (auditEnvWith (ownCliRoot!) env)) (fr/limits s 64)))]
         (cond
           ((or (= d.verdict "timeout") (= d.verdict "runaway")) (err (str "timeout " sub)))
           ((not (stringContains? d.out "(:audit ")) (err (str "no receipt " sub " exit " (n d.exit))))

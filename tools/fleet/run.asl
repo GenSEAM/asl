@@ -541,8 +541,9 @@ fn ! spawnIn idx: Int64 j: Job tmp: String env: (List String) -> (Result Running
     ((err po) (let [(_ (dropTmp tmp))] (err (Done :idx idx :exit po.exitCode :out po.stderr :ms 0 :verdict "spawnFailed"))))
     ((ok r) (ok (Running :idx idx :pid r.pid :outFd r.outFd :errFd r.errFd :text "" :outOpen r.outOpen :errOpen r.errOpen :startNs r.startNs :killed r.killed :groups r.groups :known r.known :tmp tmp))))
 
+; (:m :ref MERGE-SPEED :do "the descendant check runs a ps -A snapshot; every guarded run took one per 250 ms, about 35 ps per second on node2 2026-12-03 (10-20% of the 5-core quota); 2 s (adopted) keeps the tree bound with a first snapshot at start, a fork run past maxDesc is still killed within one period")
 fn checkEveryNs -> Int64
-  250000000
+  2000000000
 
 ; (:m :ref ORPHAN-EVAL-ESCAPE :do "asl/tools/nativeTest.asl's runOne/evalExpression! spawn test and eval binaries via bare runProcIn: no timeout, no process-group tracking, no killTree, so a driver that dies or is killed mid-run leaves the child (and any grandchild it forked) running with ppid 1; runGuarded is the same bounded machinery runPool already proves (Limits timeout + maxDesc, own process group, killTreeWith! on verdict), kept with separate stdout/stderr since that is the ProcOut shape nativeTest consumes, plus a detached watchdog subprocess that kills the job's whole tree the moment the calling process itself is gone, which no in-process polling loop can detect about itself")
 fn ! pumpOneSep r: RunningSep -> (Pair Bool RunningSep)

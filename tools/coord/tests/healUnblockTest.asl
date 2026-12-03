@@ -108,6 +108,18 @@ fn ! testUnblock bin: String -> Bool
         (log3 (readOr (hl/logPath dir)))
         (esc (readOr (cd/escalationsPath dir)))
         (readyAfter (stateOf dir "READY"))
+        (_ (park ctx dir "WRITING" "writing" "" ""))
+        (wKey "noMove-test")
+        (wCase (str "(:case :key " (st/q wKey) " :kind \"noMove\" :sig \"no move for WRITING\" :units \"WRITING\" :attempts 1 :st \"open\" :fix \"\" :tried \"\" :at 1)\n"))
+        (_ (fileAppend (hl/casesPath dir) wCase))
+        (_ (dirCreate (str (hl/casePath dir wKey) "/wt")))
+        (_ (fileWrite (hl/dxPath dir wKey) (str "(:dx :key " (st/q wKey) " :class state :fix requeue :units \"WRITING\" :why \"the unit is mid-stage\")\n")))
+        (units4 (resultOr (st/readUnits! dir) (list)))
+        (_ (cd/healSweep! ctx units4))
+        (writingAfter (stateOf dir "WRITING"))
+        (log4 (readOr (hl/logPath dir)))
+        (wk (optionOr (hl/caseOf (casesIn dir) wKey) (hl/Case :key "none" :kind "" :sig "" :units (list) :attempts 0 :st "" :fix "" :tried "" :at 0)))
+        (esc4 (readOr (cd/escalationsPath dir)))
         (_ (cleanup dir))]
     (do
       (assert (and (stringEmpty? p1) (and (stringEmpty? p2) (and (stringEmpty? p3) (and (stringEmpty? p4) (and (stringEmpty? p5) (and (stringEmpty? p6) (stringEmpty? p7))))))) (str "fixture: every unit parks in its class: " p1 p2 p3 p4 p5 p6 p7))
@@ -134,6 +146,11 @@ fn ! testUnblock bin: String -> Bool
       (assert (stringContains? esc (str ":heal " (st/q key))) "the escalated case is in the escalations")
       (assert (= readyAfter "ready") "the case units keep their state")
       (assert (= blocks3 blocks2) "the class sweep is quiet around the case")
+      (assert (= writingAfter "writing") "a unit in writing is not moved by a requeue")
+      (assert (and (stringContains? log4 ":requeued ()") (stringContains? log4 (str ":stuck \"no state change for WRITING"))) (str "a requeue that returned without moving a writing unit is reported stuck, not healed: log " log4 " esc " esc4))
+      (assert (= wk.st "escalated") "the case is escalated when the store does not show the move")
+      (assert (not (stringContains? log4 (str "(:healed :key " (st/q wKey)))) "no healed row is written for the writing unit")
+      (assert (stringContains? esc4 (str ":heal " (st/q wKey))) "the no-move case reaches the escalations")
       true))
 
 fn ! runTests -> Bool

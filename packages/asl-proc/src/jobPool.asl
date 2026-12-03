@@ -403,8 +403,9 @@ fn openFds rs: (List Running) -> (List (Pair Int64 Int64))
           (listAppend acc (listAppend (if r.outOpen (list (pair r.outFd 1)) (list)) (if r.errOpen (list (pair r.errFd 1)) (list)))))
         (list) rs)
 
+; (:m :ref MERGE-SPEED :do "the descendant check runs a ps -A snapshot; every guarded run took one per 250 ms, about 35 ps per second on node2 2026-12-03 (10-20% of the 5-core quota); 2 s (adopted) keeps the tree bound with a first snapshot at start, a fork run past maxDesc is still killed within one period")
 fn checkEveryNs -> Int64
-  250000000
+  2000000000
 
 fn ! poolLoop jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (List Running) done: (List Done) lastCheck: Int64 admit: (fn [Int64] -> Bool) onDone: (fn [S Done] -> S) state: S -> (Pair (List Done) S)
   (if (and (< (listLength running) slots) (< next (listLength jobs)))

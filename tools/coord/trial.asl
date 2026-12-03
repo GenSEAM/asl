@@ -1,7 +1,7 @@
 (module asl-tools/coord/trial
   :x [Spec clip Head Model TTask Cell emptySpec parseSpec specLines! taskChunks cellsOf cellId devBranchOf specProblems! headProblems! trialMainMoved! prodPathProblems! stageArgv recordText leonFacts runsPath trialDir
       check! run! collect! forgetAttempt! Setup Step setupOf setupSteps trialLanesText runSpecText setup! main]
-  :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-syntax/asl/asn :a asn) (aslGateway/subPace :a sp) (asl-tools/vcs/git :a gv) (asl-text/string :a ts)])
+  :i [(asl-tools/coord/journal :a cj) (asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-syntax/asl/asn :a asn) (aslGateway/subPace :a sp) (asl-tools/vcs/git :a gv) (asl-text/string :a ts)])
 
 ; (:m :ref LEON-TRIAL :do "TRIAL-DRIVER: N pinned writer models on the same tasks through the real stage CLI (conductor.asl stage write|gates|review|merge), one attempt per (task, model) cell, no ladder and no tick; each merge lands on its own scratch branch <devPrefix><cell> in a devRepo that is never main, and the production heads named in the spec are compared before and after so the trial never moves them")
 
@@ -636,7 +636,7 @@ fn ! run! s: Spec only: String -> Int64
                                                                       (filter (fn [(f String)] -> Bool (stringEndsWith? f ".journal")) (resultOr (dirList (str (trialDir s) "/" c.id)) (list)))) "\n"))))
                                   (receipt (readOr (cd/runPath s.store c.id "receipt" "asn")))
                                   (red (redBeforeOf receipt))
-                                  (row (recordText s c chain failed leon red (reviewersOf (readOr (cd/journalPath s.store)) c.id) (- now t0) now))]
+                                  (row (recordText s c chain failed leon red (reviewersOf (cj/tolerantText (readOr (cd/journalPath s.store))) c.id) (- now t0) now))]
                               (let [(_ (fileAppend (runsPath s) (str row "\n")))] row)))
                           cells))
             (after (listAppend (listAppend (headProblems! s) (trialMainMoved! s trialMain0)) (cond ((stringEmpty? devHome) (list (str "devRestoreSkipped:" s.devRepo "@detached"))) ((= restored.exit 0) (list)) (else (list (str "devRestore:" s.devRepo "@" devHome))))))
