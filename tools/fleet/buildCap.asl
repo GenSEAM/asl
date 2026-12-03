@@ -1,5 +1,5 @@
 (module asl-tools/fleet/buildCap
-  :x [Cap capLimit capPool takeBuild! releaseBuild! holderRows defaultLimit prepare! waitMs]
+  :x [Cap capLimit capPool takeBuild! releaseBuild! holderRows defaultLimit prepare! waitMs foreignHolders ancestorsOf]
   :i [(asl-tools/fleet/jobserver :a js)])
 
 ; (:m :ref BUILD-CONCURRENCY-CAP :do "a node-wide cap on whole native builds, apart from the per-clang build pool: node2 ran 21 CLI builds a day at 1.6 to 1.8 GB each and a conductor run peaked at 10.6 GB RAM plus 6.3 GB swap with several builds at once. One pool per kind under <jobserver root>/cap-<kind>: cold (the native CLI, default 1) and obj (test objects, default 2), limits from the row (:buildCap :cold N :obj N) of <jobserver root>/buildCap.asn, each claimed with the jobserver tokens (exclusive file create, fair ticket queue, dead owner reclaimed). A waiter prints one row naming the live holders; past waitMs the take answers ok false and prints an (:err :code buildCapTimeout ...) row naming them, never proceeds without the slot")
@@ -57,18 +57,49 @@ fn ! holderRows root: String kind: String -> (List String)
 fn ! holderPath root: String kind: String -> String
   (str (capPool root kind) "/holders/" (stringFromInt64 (procSelf)))
 
+; (:m :ref BUILD-CONCURRENCY-CAP :do "no ps and no spawn: the parent of a pid from /proc/PID/stat (the text after the last closing parenthesis of the command name, third word), 0 where there is no /proc; so a holder that is an ancestor of the waiter is found even when the jobserver cannot spawn ps")
+fn ! parentOf pid: Int64 -> Int64
+  (let [(text (resultOr (fileReadString (str "/proc/" (stringFromInt64 pid) "/stat")) ""))
+        (tail (match (listLast (stringSplit text ")")) ((some t) t) ((none) "")))]
+    (optionOr (stringToInt64 (optionOr (listGet (stringSplit (stringTrim tail) " ") 1) "")) 0))
+
+fn ! ancestorsOf pid: Int64 depth: Int64 -> (List Int64)
+  (let [(p (parentOf pid))]
+    (if (or (<= p 1) (<= depth 0)) (list) (cons p (ancestorsOf p (- depth 1)))))
+
+; (:m :ref BUILD-CONCURRENCY-CAP :do "the live holders other than this process and its ancestors: what an open grant (the jobserver could not run ps, which a node under a task limit or a saturated process table does) must still wait for")
+fn ! foreignHolders root: String kind: String -> (List Int64)
+  (let [(me (procSelf))
+        (up (ancestorsOf me 64))
+        (dir (str (capPool root kind) "/holders"))]
+    (filter (fn [(pid Int64)] -> Bool (and (> pid 0) (and (!= pid me) (and (not (listContains? up pid)) (resultOr (procAlive? pid) false)))))
+            (map (fn [(f String)] -> Int64 (optionOr (stringToInt64 f) 0)) (resultOr (dirList dir) (list)))))
+
+fn ! waitRow! root: String kind: String key: String -> Bool
+  (let [(_ (eprintln (str "(:buildCap :wait :kind \"" kind "\" :label \"" key "\" :holders (" (stringJoin (holderRows root kind) " ") ") :limit " (stringFromInt64 (capLimit (resultOr (fileReadString (str (js/rootDir root) "/buildCap.asn")) "") kind)) ")")))]
+    true)
+
+; (:m :ref BUILD-CONCURRENCY-CAP :do "the jobserver answers open when its ps snapshot failed, and then grants nothing: the e2e of two real cold builds on node2 (2026-12-03, in a systemd slice, a clang tree running) let the second build through while the first held the slot. An open answer waits for the live holders that are not ancestors (a process-liveness check, no spawn) and proceeds with a printed note only when there are none for 2 s, so the cap holds exactly when the machine is too loaded to run ps")
 fn ! waitLoop! root: String kind: String key: String waitMs: Int64 t0: Int64 said: Bool -> js/Grant
-  (let [(g (js/want (capPool root kind) "writer" key waitMs))]
+  (let [(g (js/want (capPool root kind) "writer" key waitMs))
+        (elapsed (/ (- (monotonicNs) t0) 1000000))
+        (late (and (> waitMs 0) (> elapsed waitMs)))
+        (foreign (if (= g.state "open") (foreignHolders root kind) (list)))]
     (cond
+      ((and (= g.state "open") (listEmpty? foreign) (> elapsed 2000)) g)
+      ((= g.state "open")
+       (if (and late (not (listEmpty? foreign)))
+         (js/Grant :state "expired" :idxs (list) :startNs t0)
+         (let [(_ (if (or said (listEmpty? foreign)) true (waitRow! root kind key)))
+               (_ (sleepMs (if (listEmpty? foreign) 500 1000)))]
+           (waitLoop! root kind key waitMs t0 (or said (not (listEmpty? foreign)))))))
       ((!= g.state "wait") g)
-      ((and (> waitMs 0) (> (/ (- (monotonicNs) t0) 1000000) waitMs))
+      (late
        (let [(_ (js/dropTicket (capPool root kind) "writer" key))] (js/Grant :state "expired" :idxs (list) :startNs t0)))
       (else
-       (let [(_ (if said () (eprintln (str "(:buildCap :wait :kind \"" kind "\" :label \"" key "\" :holders (" (stringJoin (holderRows root kind) " ") ") :limit " (stringFromInt64 (capLimit (resultOr (fileReadString (str (js/rootDir root) "/buildCap.asn")) "") kind)) ")"))))
+       (let [(_ (if said true (waitRow! root kind key)))
              (_ (sleepMs (js/backoffMs t0)))]
-         (waitLoop! root kind key waitMs t0 true)))))
-
-; (:m :ref BUILD-CONCURRENCY-CAP :do "ok true only with a slot (ready), under an ancestor that holds one (inherit: a nested build never queues behind its own parent) or after the jobserver itself said it cannot be used (open, printed by the jobserver); expired and an unwritable pool are ok false")
+         (waitLoop! root kind key waitMs t0 true))))); (:m :ref BUILD-CONCURRENCY-CAP :do "ok true only with a slot (ready), under an ancestor that holds one (inherit: a nested build never queues behind its own parent) or after the jobserver itself said it cannot be used (open, printed by the jobserver); expired and an unwritable pool are ok false")
 fn ! takeBuild! root: String kind: String label: String waitMs: Int64 -> Cap
   (if (not (prepare! root kind))
     (let [(_ (eprintln (str "(:buildCap :note poolUnwritable :kind \"" kind "\" :pool \"" (capPool root kind) "\" :proceeding true)")))]
@@ -80,7 +111,8 @@ fn ! takeBuild! root: String kind: String label: String waitMs: Int64 -> Cap
                (_ (eprintln (str "(:err :code buildCapTimeout :kind \"" kind "\" :label \"" label "\" :waitMs " (stringFromInt64 waitMs) " :holders (" holders "))")))]
            (Cap :ok false :state "expired" :idxs (list) :why (str "waited " (stringFromInt64 waitMs) " ms for a " kind " build slot held by " holders))))
         (else
-         (let [(_ (if (= g.state "ready")
+         (let [(_ (if (= g.state "open") (eprintln (str "(:buildCap :note jobserverOpen :kind \"" kind "\" :proceeding true)")) ()))
+               (_ (if (or (= g.state "ready") (= g.state "open"))
                     (fileWrite (holderPath root kind) (str "(:holder :pid " (stringFromInt64 (procSelf)) " :label \"" label "\" :ns " (stringFromInt64 (monotonicNs)) ")"))
                     (ok ())))]
            (Cap :ok true :state g.state :idxs g.idxs :why ""))))))
