@@ -3371,12 +3371,13 @@ fn dependentsOf units: (List st/Task) cus: (List CUnit) id: String -> Int64
 
 fn headFirst units: (List st/Task) cus: (List CUnit) -> (List st/Task)
   (let [(heldOf (fn [(u st/Task)] -> Int64 (dependentsOf units cus u.id)))
+        (pOf (fn [(u st/Task)] -> Int64 (match (cuOf cus u.id) ((some c) c.p) ((none) 0))))
         (rank (fn [(u st/Task)] -> Int64
                 (let [(h (heldOf u))]
                   (match (cuOf cus u.id)
                     ((some c) (if (triageSkips? c h) 1000000 (- 0 h)))
                     ((none) (- 0 h))))))
-        (keyed (map (fn [(p (Pair st/Task Int64))] -> (Pair st/Task Int64) (pair (pairFirst p) (+ (* 10000000 (+ 1000 (rank (pairFirst p)))) (pairSecond p))))
+        (keyed (map (fn [(p (Pair st/Task Int64))] -> (Pair st/Task Int64) (pair (pairFirst p) (+ (* 10000000 (+ 1000 (- (rank (pairFirst p)) (* 100000 (pOf (pairFirst p)))))) (pairSecond p))))
                     (zipPairs units (range 0 (listLength units)))))]
     (map (fn [(p (Pair st/Task Int64))] -> st/Task (pairFirst p)) (listSortBy (fn [(p (Pair st/Task Int64))] -> Int64 (pairSecond p)) keyed)))
 
