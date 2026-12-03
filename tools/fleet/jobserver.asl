@@ -1,5 +1,5 @@
 (module asl-tools/fleet/jobserver
-  :x [Grant Row rootDir snapshot startOf tokenCount classRank want wantWith wantCached acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs waitRow]
+  :x [Grant Row rootDir snapshot startOf tokenCount classRank want wantWith wantCached acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs]
   :i [])
 
 ; (:m :ref MACHINE-JOBSERVER :do "a machine-wide CPU token pool: N token files under <dir>/tokens claimed with fileCreateExclusive, a dead owner's token reclaimed by pid liveness, and one waiting ticket per waiter under <dir>/wait ordered by class rank then arrival, so a higher class gets the next free token first; the dir is a call argument or ~/.asl/run/jobserver, N is the :tokens row of <dir>/config.asn or half the cores (FABLE-GATE-ADMIT), never env")
@@ -252,93 +252,16 @@ fn ! liveTickets root: String -> (List (Pair Int64 String))
                      (else (cons (pair (+ (* rank 100000000000000000) start) f) acc))))))))
           (list) (resultOr (dirList (str root "/wait")) (list))))
 
-fn ownerOfName name: String -> Int64
-  (optionOr (stringToInt64 (optionOr (listGet (stringSplit name "-") 1) "")) 0)
-
-fn ! tokenOwners root: String names: (List String) -> (List Int64)
-  (fold (fn [(acc (List Int64)) (f String)] -> (List Int64)
-          (match (fieldInt (resultOr (fileReadString (str root "/tokens/" f)) "") ":ownerPid ")
-            ((some o) (cons o acc))
-            ((none) acc)))
-        (list) names)
-
-; (:m :ref JOBSERVER-FAIR :do "a holder is the outermost ancestor of a pid that itself holds a token or waits with a ticket, else the pid: one compare or train with many pool processes counts once, so a holder with 20 queued jobs cannot outweigh a second client")
-fn holderOf snap: (List Row) actives: (List Int64) pid: Int64 -> Int64
-  (optionOr (listLast (filter (fn [(a Int64)] -> Bool (listContains? actives a)) (ancestorsOf snap pid 64))) pid)
-
-fn ! heldBy root: String snap: (List Row) actives: (List Int64) names: (List String) holder: Int64 -> Int64
-  (listLength (filter (fn [(o Int64)] -> Bool (= (holderOf snap actives o) holder)) (tokenOwners root names)))
-
-; (:m :ref JOBSERVER-FAIR :do "one want resolves each distinct owner to its holder once (a ps snapshot walk per owner), then every ticket comparison is a lookup: 50 wants with 5 tokens and 40 tickets cost 10.7 ms each when the holder was resolved per comparison against 2.4 ms before fairness (mac 2026-11-29)")
-fn holderTable snap: (List Row) owners: (List Int64) -> (List (Pair Int64 Int64))
-  (let [(distinct (fold (fn [(acc (List Int64)) (o Int64)] -> (List Int64) (if (listContains? acc o) acc (cons o acc))) (list) owners))]
-    (map (fn [(o Int64)] -> (Pair Int64 Int64) (pair o (holderOf snap distinct o))) distinct))
-
-fn holderIn tab: (List (Pair Int64 Int64)) o: Int64 -> Int64
-  (match (listFind (fn [(p (Pair Int64 Int64))] -> Bool (= (pairFirst p) o)) tab)
-    ((some p) (pairSecond p))
-    ((none) o))
-
-fn heldIn holders: (List Int64) h: Int64 -> Int64
-  (listLength (filter (fn [(x Int64)] -> Bool (= x h)) holders))
-
-; (:m :ref JOBSERVER-FAIR :do "max-min grant: a ticket is ahead of mine when its holder holds fewer tokens, or equally many and its class rank, arrival and name sort first; so a freed token goes to the waiting holder with the fewest held tokens and no holder takes one while another waits with zero")
-fn ! aheadOf root: String snap: (List Row) mine: String start: Int64 rank: Int64 -> (List (Pair Int64 String))
-  (let [(names (tokenNames root))
-        (tickets (liveTickets root))
-        (actives (listAppend (tokenOwners root names) (map (fn [(p (Pair Int64 String))] -> Int64 (ownerOfName (pairSecond p))) tickets)))
-        (toks (tokenOwners root names))
-        (tab (holderTable snap (listAppend actives (list (ownerOfName mine)))))
-        (tokHolders (map (fn [(o Int64)] -> Int64 (holderIn tab o)) toks))
-        (myHeld (heldIn tokHolders (holderIn tab (ownerOfName mine))))
-        (myKey (+ (* rank 100000000000000000) start))]
-    (filter (fn [(p (Pair Int64 String))] -> Bool
-              (let [(h (heldIn tokHolders (holderIn tab (ownerOfName (pairSecond p)))))]
-                (or (< h myHeld)
-                    (and (= h myHeld)
+fn ! head? root: String mine: String start: Int64 rank: Int64 -> Bool
+  (let [(myKey (+ (* rank 100000000000000000) start))
+        (ahead (filter (fn [(p (Pair Int64 String))] -> Bool
                          (or (< (pairFirst p) myKey)
-                             (and (= (pairFirst p) myKey) (< (pairSecond p) mine)))))))
-            tickets))
-
-fn ! head? root: String snap: (List Row) mine: String start: Int64 rank: Int64 -> Bool
-  (listEmpty? (aheadOf root snap mine start rank))
-
-; (:m :ref JOBSERVER-FAIR :do "the wait row names the queue position and every holder with its class and held tokens; a waiter prints it when it first files a ticket and again every 120 s")
-fn ! waitRow root: String snap: (List Row) mine: String start: Int64 rank: Int64 -> String
-  (let [(names (tokenNames root))
-        (tickets (liveTickets root))
-        (actives (listAppend (tokenOwners root names) (map (fn [(p (Pair Int64 String))] -> Int64 (ownerOfName (pairSecond p))) tickets)))
-        (hs (fold (fn [(acc (List Int64)) (o Int64)] -> (List Int64)
-                    (let [(h (holderOf snap actives o))] (if (listContains? acc h) acc (cons h acc))))
-                  (list) (tokenOwners root names)))
-        (pos (+ 1 (listLength (aheadOf root snap mine start rank))))]
-    (str "(:jobWait :pos " pos " :holders ("
-         (stringJoin (map (fn [(h Int64)] -> String (str "(:pid " h " :cls " (stringFromInt64 (heldRankOf root names h snap actives)) " :n " (heldBy root snap actives names h) ")")) hs) " ")
-         "))"))
-
-fn ! heldRankOf root: String names: (List String) h: Int64 snap: (List Row) actives: (List Int64) -> Int64
-  (fold (fn [(r Int64) (f String)] -> Int64
-          (let [(t (resultOr (fileReadString (str root "/tokens/" f)) ""))]
-            (match (fieldInt t ":ownerPid ")
-              ((some o) (if (= (holderOf snap actives o) h)
-                          (let [(c (classRank (fieldStr t ":class \"")))] (if (or (< r 0) (< c r)) c r))
-                          r))
-              ((none) r))))
-        -1 names)
-
-; (:m :ref JOBSERVER-FAIR :do "the row goes to stderr once per 120 s per ticket, paced by a .note stamp beside the ticket that removeTicket deletes")
-fn ! noteWait root: String snap: (List Row) name: String start: Int64 rank: Int64 -> Unit
-  (let [(stamp (str root "/wait/" name ".note"))
-        (now (monotonicNs))
-        (last (optionOr (stringToInt64 (stringTrim (resultOr (fileReadString stamp) ""))) 0))]
-    (if (and (> last 0) (< (- now last) 120000000000)) ()
-      (let [(_ (fileWrite stamp (stringFromInt64 now)))
-            (_ (eprintln (waitRow root snap name start rank)))]
-        ())))
+                             (and (= (pairFirst p) myKey) (< (pairSecond p) mine))))
+                       (liveTickets root)))]
+    (listEmpty? ahead))
 
 fn ! removeTicket root: String name: String -> Unit
-  (let [(_ (pathRemove (str root "/wait/" name ".note")))]
-    (match (pathRemove (str root "/wait/" name)) ((ok _) ()) ((err _) ())))
+  (match (pathRemove (str root "/wait/" name)) ((ok _) ()) ((err _) ()))
 
 ; (:m :ref JOBSERVER-ABANDONED-TICKET :do "a caller that stops waiting for a key removes that key's ticket so it never heads the queue")
 fn ! dropTicket dir: String cls: String key: String -> Unit
@@ -399,12 +322,12 @@ fn ! wantAt snap0: (List Row) cached: Bool dir: String cls: String key: String t
             (cond
               ((and (> timeoutMs 0) (> (/ (- now start) 1000000) timeoutMs))
                (let [(_ (removeTicket root name))] (Grant :state "expired" :idxs (list) :startNs start)))
-              ((not (head? root snap name start rank)) (let [(_ (noteWait root snap name start rank))] (Grant :state "wait" :idxs (list) :startNs start)))
+              ((not (head? root name start rank)) (Grant :state "wait" :idxs (list) :startNs start))
               (else
                (let [(first (takeFor cls root n owner ost now))
                      (idxs (if (and (listEmpty? first) (reapNow? root cached) (> (reapStale root (if cached (snapshot) snap) names (maxHoldNs dir)) 0)) (takeFor cls root n owner ost now) first))]
                  (if (listEmpty? idxs)
-                   (let [(_ (noteWait root snap name start rank))] (Grant :state "wait" :idxs (list) :startNs start))
+                   (Grant :state "wait" :idxs (list) :startNs start)
                    (let [(_ (removeTicket root name))] (Grant :state "ready" :idxs idxs :startNs start)))))))))))))
 
 fn ! acquire dir: String cls: String key: String timeoutMs: Int64 -> Grant

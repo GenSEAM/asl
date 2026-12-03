@@ -1,5 +1,5 @@
 (module asl-cli/native
-  :x [main pruneStaleStaged! jobserverGate! jobserverTimeoutOf]
+  :x [main pruneStaleStaged!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/cacheGc :a cg) (asl/packages/asl-cli/src/cacheFallback :a cf) (asl/packages/asl-cli/src/command :a cmd) (asl/packages/asl-remote/src/target :a rt) (asl-tools/nativeTest :a nt) (asl-parser/indentParser :a ip) (asl-harness/launch :a launch) (asl/packages/asl-cli/src/sweep :a sw) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-gates/src/suiteRunner :a runner) (asl-forms/main :a forms) (asl-intel :a intel) (asl/packages/asl-cli/src/verify :a verify) (asl-checker/checkCached :a cc) (asl-checker/types :a ty) (asl-checker/resolve :a ckr) (asl-tools/agentSurfaceAudit :a tsa) (asl-pack/pkgCli :a pkg) (asl-tools/fleet/jobserver :a js) (asl-cli/mutate :a mu)])
 
 fn rest args: (List String) -> (List String)
@@ -1280,38 +1280,15 @@ fn withoutJobserverDir args: (List String) -> (List String)
     ((some i) (listAppend (listTake args i) (listDrop args (+ i 2))))
     ((none) args))
 
-; (:m :ref JOBSERVER-TIMEOUT-LOUD :do "the token wait bound in ms: --jobserverTimeoutMs N (a config argument, injectable for the gate), 1800000 when absent or not a positive whole number")
-fn jobserverTimeoutOf args: (List String) -> Int64
-  (match (listIndexOf args "--jobserverTimeoutMs")
-    ((some i) (match (stringToInt64 (optionOr (listGet args (+ i 1)) "")) ((some v) (if (> v 0) v 1800000)) ((none) 1800000)))
-    ((none) 1800000))
-
-fn withoutJobserverTimeout args: (List String) -> (List String)
-  (match (listIndexOf args "--jobserverTimeoutMs")
-    ((some i) (listAppend (listTake args i) (listDrop args (+ i 2))))
-    ((none) args))
-
-; (:m :ref JOBSERVER-TIMEOUT-LOUD :do "the owner pids of the tokens held in a pool, for the timeout error")
-fn ! jobserverHolders! dir: String -> (List String)
-  (map (fn [(f String)] -> String
-         (let [(t (resultOr (fileReadString (str (js/rootDir dir) "/tokens/" f)) ""))
-               (after (optionOr (listGet (stringSplit t ":ownerPid ") 1) ""))]
-           (stringReplace (optionOr (listHead (stringSplit after " ")) "?") ")" "")))
-       (filter (fn [(f String)] -> Bool (and (stringStartsWith? f "tok") (not (stringContains? f ".stale.")))) (resultOr (dirList (str (js/rootDir dir) "/tokens")) (list))))
-
-; (:m :ref JOBSERVER-TIMEOUT-LOUD :do "asl test and asl build wait up to timeoutMs for a machine CPU token; an expired wait is an error naming the pool, its token count and the owner pids that hold them, never a run without a token (the old tokenTimeout fallback oversubscribed node2)")
-fn ! jobserverGate! verb: String dir: String timeoutMs: Int64 -> (Result Unit String)
+fn ! jobserverToken! verb: String dir: String -> Bool
   (if (and (or (= verb "test") (= verb "build")) (!= dir "none"))
-    (let [(g (js/acquireProc dir "writer" "cli" timeoutMs))]
-      (if (= g.state "expired")
-        (err (str "(:jobserver :err ERR_JOBSERVER_TIMEOUT :verb " verb " :pool " (js/rootDir dir) " :tokens " (stringFromInt64 (js/tokenCount dir)) " :held " (stringFromInt64 (js/heldCount dir)) " :holders (" (stringJoin (jobserverHolders! dir) " ") ") :waitedMs " (stringFromInt64 timeoutMs) ")"))
-        (ok ())))
-    (ok ()))
+    (let [(g (js/acquireProc dir "writer" "cli" 1800000))]
+      (if (= g.state "expired") (sys/sayErr! "(:jobserver :note tokenTimeout :proceeding true)") true))
+    true)
 
 fn ! dispatch! ctx: sys/Context verb: String args: (List String) -> Int64
-  (match (jobserverGate! verb (jobserverDirOf args) (jobserverTimeoutOf args))
-    ((err e) (do (sys/sayErr! e) 75))
-    ((ok _) (dispatchRaw! ctx verb (withoutJobserverTimeout (withoutJobserverDir args)) (jobserverDirOf args))))
+  (let [(_ (jobserverToken! verb (jobserverDirOf args)))]
+    (dispatchRaw! ctx verb (withoutJobserverDir args) (jobserverDirOf args)))
 
 ; (:m :ref ALLOC-SITE-PROFILE :do "run FILE --alloc-profile and test ... --alloc-profile re-exec this CLI once without the flag and with ASL_ALLOC_PROFILE=1, which nativeTest reads as RC mode allocProfile; the stripped argv cannot loop")
 fn profileArgs verb: String args: (List String) -> (Option (Pair (List String) (List String)))

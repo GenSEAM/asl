@@ -7,7 +7,7 @@
       serverConnCount makeServerConfig
       mkRequestEvent mkClosedEvent mkErrorEvent mkProcDoneEvent mkProcTimeoutEvent mkProcErrorEvent
       reactorPollTimeoutMs responseHeaders writeAll!]
-  :i [(asl-http/http11 :a http) (asl-http/server :a hs)])
+  :i [(asl-http/http11 :a http)])
 
 fn EVENT_READ -> Int64
   1
@@ -142,26 +142,25 @@ fn makeServerConfig -> ServerConfig
   (:f exitCode Int64)
   (:f stdout String)
   (:f stderr String)
-  (:f reason String)
-  (:f version String))
+  (:f reason String))
 
 fn mkRequestEvent cid: Int64 m: String p: String hdrs: (List (Pair String String)) b: String -> HttpEvent
-  (HttpEvent :kind "request" :connId cid :method m :path p :headers hdrs :body b :statusCode 0 :handle 0 :exitCode 0 :stdout "" :stderr "" :reason "" :version "HTTP/1.1")
+  (HttpEvent :kind "request" :connId cid :method m :path p :headers hdrs :body b :statusCode 0 :handle 0 :exitCode 0 :stdout "" :stderr "" :reason "")
 
 fn mkClosedEvent cid: Int64 -> HttpEvent
-  (HttpEvent :kind "closed" :connId cid :method "" :path "" :headers (list) :body "" :statusCode 0 :handle 0 :exitCode 0 :stdout "" :stderr "" :reason "" :version "HTTP/1.1")
+  (HttpEvent :kind "closed" :connId cid :method "" :path "" :headers (list) :body "" :statusCode 0 :handle 0 :exitCode 0 :stdout "" :stderr "" :reason "")
 
 fn mkErrorEvent cid: Int64 code: Int64 r: String -> HttpEvent
-  (HttpEvent :kind "error" :connId cid :method "" :path "" :headers (list) :body "" :statusCode code :handle 0 :exitCode 0 :stdout "" :stderr "" :reason r :version "HTTP/1.1")
+  (HttpEvent :kind "error" :connId cid :method "" :path "" :headers (list) :body "" :statusCode code :handle 0 :exitCode 0 :stdout "" :stderr "" :reason r)
 
 fn mkProcDoneEvent h: Int64 ec: Int64 sout: String serr: String -> HttpEvent
-  (HttpEvent :kind "procDone" :connId 0 :method "" :path "" :headers (list) :body "" :statusCode 0 :handle h :exitCode ec :stdout sout :stderr serr :reason "" :version "HTTP/1.1")
+  (HttpEvent :kind "procDone" :connId 0 :method "" :path "" :headers (list) :body "" :statusCode 0 :handle h :exitCode ec :stdout sout :stderr serr :reason "")
 
 fn mkProcTimeoutEvent h: Int64 sout: String serr: String r: String -> HttpEvent
-  (HttpEvent :kind "procTimeout" :connId 0 :method "" :path "" :headers (list) :body "" :statusCode 0 :handle h :exitCode 0 :stdout sout :stderr serr :reason r :version "HTTP/1.1")
+  (HttpEvent :kind "procTimeout" :connId 0 :method "" :path "" :headers (list) :body "" :statusCode 0 :handle h :exitCode 0 :stdout sout :stderr serr :reason r)
 
 fn mkProcErrorEvent h: Int64 r: String -> HttpEvent
-  (HttpEvent :kind "procError" :connId 0 :method "" :path "" :headers (list) :body "" :statusCode 0 :handle h :exitCode 0 :stdout "" :stderr "" :reason r :version "HTTP/1.1")
+  (HttpEvent :kind "procError" :connId 0 :method "" :path "" :headers (list) :body "" :statusCode 0 :handle h :exitCode 0 :stdout "" :stderr "" :reason r)
 
 fn serverConnCount server: Server -> Int64
   (listLength server.connections)
@@ -272,7 +271,7 @@ fn tryParseRequests conn: Connection maxHeaderBytes: Int64 -> (Pair Connection (
                 (match (http/parseHttpRequest rawReq)
                   ((err e) (pair conn (list (mkErrorEvent conn.connId 400 e))))
                   ((ok parsed)
-                    (let [(evt (with (mkRequestEvent conn.connId parsed.method parsed.path parsed.headers.entries parsed.body) :version parsed.version))
+                    (let [(evt (mkRequestEvent conn.connId parsed.method parsed.path parsed.headers.entries parsed.body))
                           (updatedConn (with conn :buffer rest))]
                       (if (> (stringLength rest) 0)
                         (let [(moreRes (tryParseRequests updatedConn maxHeaderBytes))]
@@ -433,7 +432,7 @@ fn httpRespond! server: Server connId: Int64 statusCode: Int64 headers: (List (P
   (match (findConnById server.connections connId)
     ((none) (err "ERR_CONN_NOT_FOUND"))
     ((some conn)
-      (let [(response (http/formatHttpResponse (http/makeResponse statusCode (hs/reasonPhraseFor statusCode) (http/makeHeaders (responseHeaders headers body)) body)))]
+      (let [(response (http/formatHttpResponse (http/makeResponse statusCode (cond ((= statusCode 200) "OK") ((= statusCode 204) "No Content") ((= statusCode 400) "Bad Request") ((= statusCode 404) "Not Found") ((= statusCode 431) "Request Header Fields Too Large") ((= statusCode 408) "Request Timeout") ((= statusCode 500) "Internal Server Error") (else "Unknown")) (http/makeHeaders (responseHeaders headers body)) body)))]
         (match (writeAll! conn.fd response 0 (writeDeadline! server))
           ((err e) (err (str "ERR_RESPOND: " e)))
           ((ok _) (ok server))))))

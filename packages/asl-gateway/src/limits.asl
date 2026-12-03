@@ -1,5 +1,5 @@
 (module aslGateway/limits
-  :x [flat? costUsd rowUsd priced? seedTtlMs seedTtlFromText needsSeedWithin? needsSeed? longestStartMs keepRows withOwnRow Verdict windowStartMs windowEndMs sentRow? usedCalls usedTokens decide hasLimitFor?
+  :x [costUsd rowUsd priced? seedTtlMs seedTtlFromText needsSeedWithin? needsSeed? longestStartMs keepRows withOwnRow Verdict windowStartMs windowEndMs sentRow? usedCalls usedTokens decide hasLimitFor?
       decideIn decideWith windowStartFor windowEndFor spentRatioWith paceRatioWith coversIn covers? usedCallsIn usedTokensIn usedUsdIn spentRatioIn Lease concurrencyOf liveLeases full? admit release limitKey]
   :i [(aslGateway/config :a c)
       (aslGateway/usageLedger :a ul)
@@ -116,14 +116,10 @@ fn priceOf sc: c/LimitScope alias: String -> (Pair Float64 Float64)
 fn rowUsd sc: c/LimitScope r: ul/CallRow -> Float64
   (costUsd sc r.alias r.inTokens r.cachedTokens r.outTokens)
 
-fn flat? sc: c/LimitScope alias: String -> Bool
-  (listContains? sc.flatBilling alias)
-
 fn priced? sc: c/LimitScope alias: String -> Bool
-  (or (flat? sc alias)
-      (match (listFind (fn [(p (Pair String (Pair Float64 Float64)))] -> Bool (= (pairFirst p) alias)) sc.prices)
-        ((some p) (or (> (pairFirst (pairSecond p)) 0.0) (> (pairSecond (pairSecond p)) 0.0)))
-        ((none) false)))
+  (match (listFind (fn [(p (Pair String (Pair Float64 Float64)))] -> Bool (= (pairFirst p) alias)) sc.prices)
+    ((some p) (or (> (pairFirst (pairSecond p)) 0.0) (> (pairSecond (pairSecond p)) 0.0)))
+    ((none) false))
 
 fn cachedPriceOf sc: c/LimitScope alias: String -> Float64
   (match (listFind (fn [(p (Pair String Float64))] -> Bool (= (pairFirst p) alias)) sc.cachedPrices)
@@ -132,12 +128,11 @@ fn cachedPriceOf sc: c/LimitScope alias: String -> Float64
 
 ; (:m :ref COST-LEDGER-REAL :do "one call's usd from its three token counts at the model's declared prices: the uncached input (in minus cached; in is the provider's prompt_tokens, which includes the cached part) at :priceInPerM, the cached part at :priceCachedPerM (the input price when none is declared) and the output at :priceOutPerM, per million; a row, a day row and the receipts all price through this one function")
 fn costUsd sc: c/LimitScope alias: String inTok: Int64 cachedTok: Int64 outTok: Int64 -> Float64
-  (if (flat? sc alias) 0.0
   (let [(pr (priceOf sc alias))
         (cached (min cachedTok inTok))
         (fresh (- inTok cached))]
     (/ (+ (+ (* (int64ToFloat64 fresh) (pairFirst pr)) (* (int64ToFloat64 cached) (cachedPriceOf sc alias)))
-          (* (int64ToFloat64 outTok) (pairSecond pr))) 1000000.0)))
+          (* (int64ToFloat64 outTok) (pairSecond pr))) 1000000.0))
 
 fn inWindowIn sc: c/LimitScope lim: c/GatewayLimit rows: (List ul/CallRow) nowMs: Int64 -> (List ul/CallRow)
   (let [(from (windowStartFor lim nowMs))]

@@ -1,5 +1,5 @@
 (module aslGateway/config
-  :x [gatewayAlarmsPath AsnScalar
+  :x [AsnScalar
       scalarBool
       scalarInt
       scalarFloat
@@ -430,12 +430,10 @@ fn gatewayKeyFilesFromProps g: (Map String rd/SExpr) -> (List String)
   (:f bases (List (Pair String String)))
   (:f prices (List (Pair String (Pair Float64 Float64))))
   ; (:m :ref COST-LEDGER-REAL :do "each model's :priceCachedPerM when declared; a model without one bills its cached tokens at :priceInPerM")
-  (:f cachedPrices (List (Pair String Float64)))
-  ; (:m :ref COST-LEDGER-REAL :do "aliases whose model row says :billing flat (a subscription): costUsd 0 and never unpriced; the other price keys (:priceRef*, :priceOverage*, :priceSrc, :priceAt) are carried in the row for reports and read by nothing here")
-  (:f flatBilling (List String)))
+  (:f cachedPrices (List (Pair String Float64))))
 
 fn emptyLimitScope -> LimitScope
-  (LimitScope :groups (list) :bases (list) :prices (list) :cachedPrices (list) :flatBilling (list))
+  (LimitScope :groups (list) :bases (list) :prices (list) :cachedPrices (list))
 
 ; (:m :ref GW-LIMIT-SCOPES :do "(:gateway :concurrencyLeaseSec N): a call holding a concurrency slot longer than this is treated as lost and frees it, so a dropped connection never keeps a slot; 10..86400, default 600 adopted")
 fn defaultConcurrencyLeaseSec -> Int64
@@ -712,9 +710,7 @@ fn gatewayLimitScopeFromProps g: (Map String rd/SExpr) -> LimitScope
               :bases (map (fn [(p (Map String rd/SExpr))] -> (Pair String String) (pair (limitStr p "id") (limitStr p "base"))) (rowProps g "providers" ":provider"))
               :prices (map priceOfProps (rowProps g "models" ":model"))
               :cachedPrices (map (fn [(p (Map String rd/SExpr))] -> (Pair String Float64) (pair (limitStr p "id") (limitFloat p "priceCachedPerM")))
-                                 (filter (fn [(p (Map String rd/SExpr))] -> Bool (some? (mapGet p "priceCachedPerM"))) (rowProps g "models" ":model")))
-              :flatBilling (map (fn [(p (Map String rd/SExpr))] -> String (limitStr p "id"))
-                                (filter (fn [(p (Map String rd/SExpr))] -> Bool (= (limitStr p "billing") "flat")) (rowProps g "models" ":model"))))
+                                 (filter (fn [(p (Map String rd/SExpr))] -> Bool (some? (mapGet p "priceCachedPerM"))) (rowProps g "models" ":model"))))
 
 fn gatewayLimitScopeFromText text: String -> LimitScope
   (match (ast/readForms (lx/tokenize text))
@@ -3052,23 +3048,6 @@ fn cacheHit? cache: ProfilesCache key: ConfigKey -> Bool
     ((some k) (configKeyEqual? k key)))
 
 ; (:m :ref GW-CONFIG-LAST-GOOD :do "a changed file that fails to parse keeps serving the table loaded earlier in this process: the error is logged once per file key and held in :stale for hub status; a process that never loaded a good table still fails typed, and the next good file clears :stale")
-fn gatewayAlarmsPath home: String -> String
-  (str (rstripSlash home) "/.asl/run/gatewayAlarms.asn")
-
-fn alarmEscape s: String -> String
-  (stringReplace (stringReplace (stringReplace s "\\" "/") "\"" "'") "\n" " ")
-
-; (:m :ref GW-CONFIG-REJECT-LOUD :do "a rejected reload writes one (:alarm :kind configRejected ...) row to run/gatewayAlarms.asn per rejected file key, next to the stderr line and the :stale hold; a failed alarm write is printed, never dropped; the error text is the already value-free stale text")
-fn alarmRow path: String err: String atMs: Int64 -> String
-  (str "(:alarm :kind configRejected :atMs " (stringFromInt64 atMs) " :file \"" (alarmEscape path) "\" :serving lastGood :error \"" (alarmEscape err) "\")\n")
-
-fn ! configRejectAlarm! home: String path: String err: String -> Bool
-  (let [(made (dirCreate (str (rstripSlash home) "/.asl/run")))
-        (res (fileAppend (gatewayAlarmsPath home) (alarmRow path err (/ (nowNs) 1000000))))]
-    (match res
-      ((ok _) true)
-      ((err e) (do (eprintln (str "[Gateway Config] alarm row not written: " e)) false))))
-
 fn ! gatewayProfilesLoad! cache: ProfilesCache home: String registryPath: String -> (Pair ProfilesCache (Result GatewayTable String))
   (let [(path (gatewayProfilesPath home))
         (exists (fileExists? path))
@@ -3085,7 +3064,6 @@ fn ! gatewayProfilesLoad! cache: ProfilesCache home: String registryPath: String
           ((err e)
             (if (ok? cache.result)
               (do (eprintln (str "[Gateway Config] " e " (serving the last good config)"))
-                  (configRejectAlarm! home path e)
                   (pair (ProfilesCache :key (some key) :result cache.result :stale e) cache.result))
               (pair (ProfilesCache :key (some key) :result result :stale "") result)))))))
 
