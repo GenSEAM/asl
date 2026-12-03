@@ -5,7 +5,7 @@
       researchPrompt researchEntryLabel researchEntryProvider researchCall! breakerDownFor
       researchDebracket researchParse researchNorm researchWords researchQuoteFound researchVerify researchAuditPrompt researchAudit!
       auditVerdicts researchRelation researchExtract! executeResearchHub! researchRelationAsn formatResearchAsn
-      researchModeOf researchParts subQueries executeResearchPlan! stageSeconds stageEntry wallLeftMs researchQuestionList researchPipelineWith!
+      researchModeOf researchParts subQueries executeResearchPlan! stageSeconds stageEntry wallLeftMs researchQuestionList researchQuestionsOf researchPipelineWith!
       searchKeyNames withSearchKeys! researchEntryJson researchRoutesFor! researchGatewayRoutes! resolveResearchEntry! routeUpstream researchDepth researchModeAt! researchPipeline! researchCallRow researchLogCalls! researchSecretEnv! stageLeftFor]
   :i [(asl-json/json :a j)
       (pyText :a pt)
@@ -1560,7 +1560,7 @@ fn formatResearchAsn rep: j/Json triage: Bool -> (Result String pt/PyErr)
               (ok (pt/joinSep (fold (fn [(acc (List String)) (l (List String))] -> (List String) (listAppend acc l)) (list) lines) "\n"))))))))
 
 ; (:m :ref RESEARCH-DEPTH :do "depth as a declared mode: a (:mode ...) row of asl/packages/asl-gateway/researchModes.asn names every budget; pipeline plan = decompose the topic, research each sub-question as its own bounded unit, follow up only below the coverage floor, audit once, report coverage per sub-question; pipeline single is researchHubMain! unchanged")
-(schema PlanState (:f st srch/HubState) (:f searches Int64) (:f fetches Int64) (:f modelCalls Int64) (:f stopped String) (:f tried (List j/Json)) (:f errors (List j/Json)) (:f alias j/Json) (:f model j/Json) (:f dropped (List String)) (:f seen (List j/Json)) (:f writers (List j/Json)) (:f nodeCap Int64) (:f fetchMs Int64) (:f modelMs Int64) (:f expanded Bool))
+(schema PlanState (:f st srch/HubState) (:f searches Int64) (:f fetches Int64) (:f modelCalls Int64) (:f stopped String) (:f firstStop String :default "") (:f tried (List j/Json)) (:f errors (List j/Json)) (:f alias j/Json) (:f model j/Json) (:f dropped (List String)) (:f seen (List j/Json)) (:f writers (List j/Json)) (:f nodeCap Int64) (:f fetchMs Int64) (:f modelMs Int64) (:f expanded Bool))
 
 fn modeInt mode: j/Json k: String -> Int64
   (match (optionOr (pt/jget mode k) (j/jnull)) ((j/jint v) v) (_ 0))
@@ -2090,6 +2090,10 @@ fn coverageRow mode: j/Json sub: j/Json kept: (List j/Json) -> j/Json
                   (pair "sourcesTaken" (j/jint (listLength (subList sub "evidence")))) (pair "searches" (j/jint (listLength (subList sub "queries"))))
                   (pair "error" (optionOr (listHead (subList sub "errors")) (j/jstr ""))) (pair "parent" (j/jstr (subStr sub "parent"))) (pair "depth" (j/jint (subInt sub "depth"))) (pair "question" (j/jstr (subStr sub "question"))))))
 
+; (:m :do "the stop the first pass named when the escalated pass set a different one, so the report keeps both reasons; empty when there was no first stop or it is the same")
+fn expandStoppedBy ps: PlanState -> String
+  (if (and (not (stringEmpty? ps.firstStop)) (!= ps.firstStop ps.stopped)) ps.firstStop "")
+
 fn unspentNote mode: j/Json ps: PlanState -> String
   (if (= ps.stopped "wall")
     (let [(cap (modeInt mode "maxFetches"))
@@ -2129,11 +2133,12 @@ fn mergeSubs subs: (List j/Json) grown: (List j/Json) -> (List j/Json)
 fn resetGap sub: j/Json -> j/Json
   (pt/jset (pt/jset sub "state" (j/jstr "")) "stop" (j/jstr ""))
 
-; (:m :ref RESEARCH-AUTOEXPAND :do "one extra pass over the roots still contested or below the coverage floor, with the exhaustive-class ceilings and the wall still left; the first pass stays in the report when the second fails, and node-cap counts carry over")
+; (:m :ref RESEARCH-AUTOEXPAND :do "one extra pass over the roots still contested or below the coverage floor, with the exhaustive-class ceilings and the wall still left; the first pass stays in the report when the second fails, the first stop reason moves to :firstStop before the second pass may set its own, and node-cap counts carry over")
 fn ! autoExpand! ps: PlanState mode: j/Json topic: String subs: (List j/Json) entries: (List j/Json) triage: Bool reserve: Int64 up: (fn [String] -> j/Json) dispatch: (fn [String j/Json j/Json String] -> (Result j/Json pt/PyErr)) startMs: Int64 clock: (fn [Int64] -> Int64) -> (Pair (List j/Json) PlanState)
   (let [(gaps (filter (fn [(s j/Json)] -> Bool (rootGap? mode s)) subs))
         (open (map resetGap gaps))
-        (ps0 (with ps :stopped ""))]
+        (firstStop (if (stringEmpty? ps.stopped) ps.firstStop ps.stopped))
+        (ps0 (with ps :firstStop firstStop :stopped ""))]
     (if (listEmpty? open)
       (pair subs ps)
       (let [(rp (planSubs! ps0 (escalatedMode mode) "" topic open (list) entries triage reserve up dispatch startMs clock))]
@@ -2156,7 +2161,7 @@ fn planReport rep: j/Json mode: j/Json origin: String subs: (List j/Json) ps: Pl
                             (pair "budget" (j/jobj (list (pair "searches" (j/jint (modeInt mode "maxSearches"))) (pair "fetches" (j/jint (modeInt mode "maxFetches")))
                                                          (pair "modelCalls" (j/jint (modeInt mode "maxModelCalls"))) (pair "wallSeconds" (j/jint (modeInt mode "wallSeconds"))))))
                             (pair "spent" (j/jobj (list (pair "searches" (j/jint ps.searches)) (pair "fetches" (j/jint ps.fetches)) (pair "modelCalls" (j/jint ps.modelCalls)))))
-                            (pair "stoppedBy" (j/jstr (if (stringEmpty? ps.stopped) "none" ps.stopped))) (pair "nodeCapReached" (j/jint ps.nodeCap)) (pair "expanded" (j/jbool ps.expanded)) (pair "autoExpand" (j/jbool (pt/pyTruthy (optionOr (pt/jget mode "autoExpand") (j/jnull))))) (pair "wall" (j/jobj (list (pair "fetchSeconds" (j/jint (/ ps.fetchMs 1000))) (pair "modelSeconds" (j/jint (/ ps.modelMs 1000))))))
+                            (pair "stoppedBy" (j/jstr (if (stringEmpty? ps.stopped) "none" ps.stopped))) (pair "expandStoppedBy" (j/jstr (let [(s (expandStoppedBy ps))] (if (stringEmpty? s) "none" s)))) (pair "nodeCapReached" (j/jint ps.nodeCap)) (pair "expanded" (j/jbool ps.expanded)) (pair "autoExpand" (j/jbool (pt/pyTruthy (optionOr (pt/jget mode "autoExpand") (j/jnull))))) (pair "wall" (j/jobj (list (pair "fetchSeconds" (j/jint (/ ps.fetchMs 1000))) (pair "modelSeconds" (j/jint (/ ps.modelMs 1000))))))
                             (pair "domains" (j/jint (listLength (distinctJ (map urlDomain urls))))))))
         (r1 (pt/jset (pt/jset (pt/jset rep "plan" plan) "coverage" (j/jarr rows)) "uncovered" (j/jarr (map (fn [(r j/Json)] -> j/Json (optionOr (pt/jget r "question") (j/jnull))) gaps))))
         (r2 (pt/jset (pt/jset (pt/jset r1 "facts" (j/jarr (pairFirst refs))) "sources" (j/jarr (pairSecond refs))) "rejected" (j/jarr rejected)))
@@ -2241,7 +2246,7 @@ fn planLines rep: j/Json -> (List String)
         (list (str "  :plan (:mode :" (g p "mode") " :decomposition :" (g p "decomposition") " :subQuestions " (g p "subQuestions")
                    " :floor (:minFacts " (g f "minFacts") " :minSources " (g f "minSources") ") :batchSources " (g p "batchSources") " :sourceCeiling " (g p "sourceCeiling") " :followUpRounds " (g p "followUpRounds")
                    " :budget (:searches " (g b "searches") " :fetches " (g b "fetches") " :modelCalls " (g b "modelCalls") " :wallSeconds " (g b "wallSeconds")
-                   ") :spent (:searches " (g s "searches") " :fetches " (g s "fetches") " :modelCalls " (g s "modelCalls") ") :stoppedBy :" (g p "stoppedBy") " :nodeCapReached " (g p "nodeCapReached") " :expanded " (g p "expanded") " :autoExpand " (g p "autoExpand") " :wall (:fetchSeconds " (pt/pyStr (repGet (repGet p "wall") "fetchSeconds")) " :modelSeconds " (pt/pyStr (repGet (repGet p "wall") "modelSeconds")) ") :domains " (g p "domains")
+                   ") :spent (:searches " (g s "searches") " :fetches " (g s "fetches") " :modelCalls " (g s "modelCalls") ") :stoppedBy :" (g p "stoppedBy") " :expandStoppedBy :" (g p "expandStoppedBy") " :nodeCapReached " (g p "nodeCapReached") " :expanded " (g p "expanded") " :autoExpand " (g p "autoExpand") " :wall (:fetchSeconds " (pt/pyStr (repGet (repGet p "wall") "fetchSeconds")) " :modelSeconds " (pt/pyStr (repGet (repGet p "wall") "modelSeconds")) ") :domains " (g p "domains")
                    " :tree (:nodes " (g t "nodes") " :depthCeiling " (g t "depthCeiling") " :childrenCeiling " (g t "childrenCeiling") " :nodeCeiling " (g t "nodeCeiling")
                    " :notSpawned (:duplicate " (g t "duplicate") " :irrelevant " (g t "irrelevant") " :depth " (g t "depth") " :children " (g t "children") " :nodes " (g t "nodes!") " :budget " (g t "budget") ")))")
               (str "  :coverage ("
@@ -2372,6 +2377,12 @@ fn ! researchModeAt! wsTable: String pkgTable: String depth: String -> (Result j
                  (ok (j/jobj (list (pair "pipeline" (j/jstr "single")) (pair "depth" (j/jstr "flash")))))
                  (err (pt/pyErr "ValueError" (str "research mode table is unreadable: " tablePath)))))
       ((ok text) (researchModeOf text depth))))
+
+; (:m :do "a caller-supplied :subquestions text is accepted only when researchQuestionList reads at least one question: non-empty text that yields none is named malformed, so a hybrid call never silently falls back to planner decomposition, while absent text keeps today's behaviour")
+fn researchQuestionsOf qsText: String -> (Result (List String) String)
+  (if (stringEmpty? qsText) (ok (list))
+    (let [(qs (researchQuestionList qsText))]
+      (if (listEmpty? qs) (err "malformed :subquestions: expected an ASN list of non-empty question strings") (ok qs))))
 
 ; (:m :ref RESEARCH-HYBRID :do "a caller-held decomposition read from its ASN text: the token of a :subquestions keyword, or a file holding that list; malformed or absent text is an empty list so today's behaviour is preserved")
 fn researchQuestionList text: String -> (List String)

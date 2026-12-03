@@ -2442,7 +2442,7 @@ fn ! liveAsk! ra: RunArgs repoRoot: String rootDir: String path: String system: 
         shapes (map pairSecond (ex/opShapes))
         att (effectiveAttractor ra)
         firstTurn (= state.turn (+ state.startTurn 1))
-        packs (if firstTurn (kw/packsFor! rootDir ra.task ra.owns) (kw/Packs :text "" :ids (list) :bytes 0 :dropped (list)))
+        packs (if firstTurn (kw/packsFor! repoRoot ra.task ra.owns) (kw/Packs :text "" :ids (list) :bytes 0 :dropped (list)))
         got (gr/lastGot wrapped.history)
         sysA (at/attractorSystem att shapes system)
         ; (:m :ref ABSORB-AGENT-K1-K2-K4 :do "no (:step prefill when the turn offers the step tool, unless the prior reply had no step, which is how a route whose gateway row strips tools (:nativeTools false) shows up, so the model is never left without both tool and prefill; the model took the open (:step for the tool and wrote its parameters as markup after it (node2 2026-11-17, synDs41Flash: (:step<arg_key>form</arg_key><arg_value>(:step ...)</arg_value>), about 490 turns a day); the prefill stays for a session with nativeTools off")

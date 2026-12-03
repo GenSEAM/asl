@@ -2223,13 +2223,25 @@ fn ! healReseed! ctx: Ctx path: String -> String
               (_ (trn/copyArtefacts! (with o :scratch path)))]
           (if (fileExists? (str path "/asl/host/out/libaslrt.a")) "" (str "reseedHostOut: libaslrt.a still missing under " path))))))
 
-; (:m :ref LEON-SELF-HEAL :do "a state fix is healed only when the store shows the move: after a requeue or a resume, a case unit still blocked, failed, ready or queued was not moved by the verb, so the effect returns the reason, healRun! escalates the case, and no (:healed) row is written for work that did not happen")
-fn ! healMoveWhy ctx: Ctx done: (List String) ids: (List String) -> String
-  (let [(stuck (filter (fn [(id String)] -> Bool
-                         (and (not (listContains? done id))
-                              (listContains? (list "blocked" "failed" "ready" "queued") (stateOf ctx id))))
-                       ids))]
-    (if (listEmpty? stuck) "" (str "no state change for " (stringJoin stuck ",") ": the verb moves only a blocked or failed unit")))
+; (:m :ref LEON-SELF-HEAL :do "a state fix is healed only when the store shows the move: snapshot each unit state before the verb and count it moved only when the post state differs from that snapshot and equals the verb's target (queued for requeue, merging or queued for resume), never by the verb Bool; an empty unit list or a unit still absent, running or writing is stuck, so healRun! escalates the case and no (:healed) row is written for work that did not happen")
+fn expectedAfter op: String -> (List String)
+  (if (= op "requeue") (list "queued") (list "merging" "queued"))
+
+fn ! stateBefore! ctx: Ctx ids: (List String) -> (List (Pair String String))
+  (map (fn [(id String)] -> (Pair String String) (pair id (stateOf ctx id))) ids)
+
+fn healMoved ctx: Ctx op: String before: (List (Pair String String)) id: String -> Bool
+  (let [(pre (match (listFind (fn [(p (Pair String String))] -> Bool (= (pairFirst p) id)) before)
+               ((some p) (pairSecond p))
+               ((none) "absent")))
+        (post (stateOf ctx id))]
+    (and (!= post pre) (listContains? (expectedAfter op) post)))
+
+fn ! healMoveWhy ctx: Ctx op: String before: (List (Pair String String)) ids: (List String) -> String
+  (if (listEmpty? ids)
+    "no units named: the verb moves nothing"
+    (let [(stuck (filter (fn [(id String)] -> Bool (not (healMoved ctx op before id))) ids))]
+      (if (listEmpty? stuck) "" (str "no state change for " (stringJoin stuck ",") ": the store does not show " op " moving the unit"))))
 
 ; (:m :ref LEON-SELF-HEAL :do "the thin effect runner: each effect returns empty when it ran, else the reason, and a reason stops the rest of the case's effects")
 fn ! healEffect! ctx: Ctx cfg: hl/Cfg units: (List st/Task) k: hl/Case e: hl/Effect -> String
@@ -2237,13 +2249,17 @@ fn ! healEffect! ctx: Ctx cfg: hl/Cfg units: (List st/Task) k: hl/Case e: hl/Eff
     ((= e.op "doctor") (healDoctor! ctx cfg k))
     ((= e.op "dedupe") (let [(_ (healLog! ctx.dir (str "(:dedupe :key " (st/q k.key) " :unit " (st/q e.arg) " :at " (n (nowMs)) ")")))] ""))
     ((= e.op "requeue")
-      (let [(done (filter (fn [(id String)] -> Bool (requeueOne! ctx units id)) e.units))
-            (why (healMoveWhy ctx done e.units))
+      (let [(before (stateBefore! ctx e.units))
+            (_ (map (fn [(id String)] -> Bool (requeueOne! ctx units id)) e.units))
+            (done (filter (fn [(id String)] -> Bool (healMoved ctx "requeue" before id)) e.units))
+            (why (healMoveWhy ctx "requeue" before e.units))
             (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op requeue :units " (st/qList e.units) " :requeued " (st/qList done) " :stuck " (st/q why) " :at " (n (nowMs)) ")")))]
         why))
     ((= e.op "resume")
-      (let [(done (filter (fn [(id String)] -> Bool (healResume! ctx units id)) e.units))
-            (why (healMoveWhy ctx done e.units))
+      (let [(before (stateBefore! ctx e.units))
+            (_ (map (fn [(id String)] -> Bool (healResume! ctx units id)) e.units))
+            (done (filter (fn [(id String)] -> Bool (healMoved ctx "resume" before id)) e.units))
+            (why (healMoveWhy ctx "resume" before e.units))
             (_ (healLog! ctx.dir (str "(:healRun :key " (st/q k.key) " :op resume :units " (st/qList e.units) " :resumed " (st/qList done) " :stuck " (st/q why) " :at " (n (nowMs)) ")")))]
         why))
     ((= e.op "reseedHostOut")

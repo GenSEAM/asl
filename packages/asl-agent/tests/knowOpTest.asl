@@ -1,6 +1,7 @@
 (module aslAgent/tests/knowOpTest
   :x [runTests]
-  :i [(aslAgent/aslOps :a o) (aslAgent/core :a c) (aslAgent/txn :a t) (aslAgent/knowWiring :a kw)])
+  :i [(aslAgent/aslOps :a o) (aslAgent/core :a c) (aslAgent/txn :a t) (aslAgent/knowWiring :a kw)
+      (aslHarness/tests/agentLoopRecorderKit :a rk)])
 
 ; (:m :ref LEON-INTEL-KNOW-OP :do "a live-session op: (:know :q http) answers from the written asl-know index, an exact id is an exact match, a term no card holds is an empty match, (:query :in know) routes to the same cards, and a termless call is a named rejection; a mutant whose knowText! never reads the index returns empty and the first assertion fails")
 fn op kv: (List (Pair String String)) -> (List (Pair String c/KvVal))
@@ -13,6 +14,20 @@ fn fld rec: (List (Pair String o/RVal)) k: String -> String
   (match (listHead (filter (fn [p] (= (pairFirst p) k)) rec))
     ((some p) (match (pairSecond p) ((o/rStr s) s) (_ "")))
     ((none) ""))
+
+; (:m :do "a live unit runs with its own :root (a worktree or state dir), while the L0 cards live under the repo root: turn 1 must still resolve the agent card from there, so a run whose rootDir is a bare temp dir journals a non-empty (:packs) row")
+fn ! packsAtRunRoot -> Bool
+  (let [runRoot (rk/freshRecorderRoot! "knowPacks")
+        run (rk/runRecordedAgentLoopWithReplies! runRoot "knowPacks"
+               (list "(:step :op \"read\" :file \"subject.txt\")" "(:done)")
+               (list "asl/packages/asl-agent/src/reply.asl")
+               "Fix reply parsing in asl/packages/asl-agent/src/reply.asl" 5 8000)
+        packsLine (optionOr (listHead (filter (fn [(l String)] -> Bool (stringStartsWith? l "(:packs ")) (stringLines run.journal))) "")
+        cleaned (ok? (pathRemove runRoot))]
+    (do
+      (assert (stringContains? packsLine "\"asl-agent\"") (str "a unit root without the cards dir still resolves the card index from the repo root, journal: " packsLine))
+      (assert cleaned "the recorder root is removed")
+      true))
 
 fn ! runTests -> Bool
   (let [root (resultOr (realPath ".") ".")
@@ -35,4 +50,5 @@ fn ! runTests -> Bool
       (assert (and (stringContains? (kw/packsRow sel) "asl-agent") (<= sel.bytes 6000)) "a write unit owning reply.asl journals the agent card under 6000 bytes")
       (assert (stringContains? (kw/packsRow httpSel) "asl-http") "a task naming http journals the http card")
       (assert (= (kw/packsRow noneSel) "(:packs :ids () :bytes 0 :dropped ())\n") "a session with no match journals an empty packs row")
+      (assert (packsAtRunRoot) "a unit whose rootDir is not the repo root still journals the cards on turn 1")
       true))

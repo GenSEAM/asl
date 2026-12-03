@@ -12,6 +12,15 @@ fn fakeGateway failures: Int64 message: String -> (fn [pv/Provider Int64] -> pv/
       (pv/Turn :provider p :reply (err (pv/providerError "ERR_VENDOR" message)) :meta (pv/emptyMeta))
       (pv/Turn :provider p :reply (ok (some "(:done)")) :meta (pv/emptyMeta))))
 
+; (:m :do "the gateway parks the alias after the credit 429, so the quick retries that follow see a 503 circuit-breaker cooldown without the credit wording; the turn must stay on the credit budget from the first message")
+fn mixedGateway -> (fn [pv/Provider Int64] -> pv/Turn)
+  (let [cooldown "providers synthetic are in circuit-breaker cooldown after quota or timeout failures; retry in 300s"]
+    (fn [p attempt]
+      (cond
+        ((= attempt 0) (pv/Turn :provider p :reply (err (pv/providerError "ERR_VENDOR" (creditMessage))) :meta (pv/emptyMeta)))
+        ((< attempt 4) (pv/Turn :provider p :reply (err (pv/providerError "ERR_VENDOR" cooldown)) :meta (pv/emptyMeta)))
+        (else (pv/Turn :provider p :reply (ok (some "(:done)")) :meta (pv/emptyMeta))))))
+
 fn provider -> pv/Provider
   (pv/scriptProvider "fake" (list) 0)
 
@@ -36,6 +45,7 @@ fn ! runTests -> Bool
         noCredit (r/retryTurnCredit! (provider) (fakeGateway rounds (creditMessage)) 3 (list 1 2 4) (some 7200) creditSleep clock 600 60 0)
         shortWall (r/retryTurnCredit! (provider) (fakeGateway rounds (creditMessage)) 3 (list 1 2 4) (some 30) creditSleep clock 600 60 3600)
         notCredit (r/retryTurnCredit! (provider) (fakeGateway rounds "svc HTTP error 401: Unauthorized") 3 (list 1 2 4) (some 7200) creditSleep clock 600 60 3600)
+        mixed (r/retryTurnCredit! (provider) (mixedGateway) 3 (list 1 2 4) (some 7200) creditSleep clock 0 60 3600)
         cfg "(:aslConfig :agentLoop (:creditWaitSec 7200))"]
     (do
       (assert (r/creditRegen? (creditMessage)) "the captured Synthetic weekly-credit body is creditRegen")
@@ -49,6 +59,8 @@ fn ! runTests -> Bool
       (assert (= (pairSecond noCredit) 3) "without a credit budget only the quick retries run")
       (assert (not (okOf shortWall)) "no credit wait starts when 600 s does not fit the wall budget left")
       (assert (not (okOf notCredit)) "an error outside the credit class never takes the credit wait")
+      (assert (okOf mixed) "a cooldown reply after a credit 429 stays on the credit budget and the turn resumes")
+      (assert (>= (pairSecond mixed) 4) "the sticky credit wait outlives the quick retries and their cooldown replies")
       (assert (= (ctx/creditWaitSecIn cfg) (some 7200)) "creditWaitSecIn reads the :agentLoop row")
       (assert (= (ctx/creditWaitSecFor! "/nonexistent-root-creditWait") 10800) "no config file keeps the default 10800 s")
       true))
