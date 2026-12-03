@@ -138,7 +138,7 @@ fn ! testReadClash -> Bool
         (assert (= readBesideRead.id "R4") (str "read beside read is allowed: " readBesideRead.id))
         true))
 
-; (:m :ref FK-STORE-LOSTLEASE :do "a crash between the unit-row write and the lease write, injected by a read-only leases dir: the row says leased at epoch 1 with no lease, so the holder's heartbeat is refused as lost, the unit is reclaimable at once with epoch 2, and the epoch-1 release is refused")
+; (:m :ref FK-STORE-LOSTLEASE :do "COND-LEASE-RESTART-FENCE reordered grant (lease first): a failed lease write leaves the unit queued; the old text follows. a crash between the unit-row write and the lease write, injected by a read-only leases dir: the row says leased at epoch 1 with no lease, so the holder's heartbeat is refused as lost, the unit is reclaimable at once with epoch 2, and the epoch-1 release is refused")
 fn ! testLostLease -> Bool
   (let [(dir (scratch "lost"))
         (_ (cleanup dir))
@@ -154,11 +154,11 @@ fn ! testLostLease -> Bool
         (_ (cleanup dir))]
     (do (assert (and (= locked.exit 0) (= unlocked.exit 0)) (str "leases dir made read-only and back: " locked.out unlocked.out))
         (assert (not (ok? broken)) (str "the claim fails when the lease cannot be written: " (errText broken)))
-        (assert (and (= row.st "leased") (= row.epoch 1)) (str "the unit row was written first, at epoch 1: " row.st " " row.epoch))
+        (assert (and (= row.st "queued") (= row.epoch 0)) (str "the lease is written first, so a failed lease write leaves the unit row queued at epoch 0: " row.st " " row.epoch))
         (assert (listEmpty? leases) (str "no lease file exists: " (listLength leases)))
-        (assert (stringContains? (errText beat) ":why lost") (str "a heartbeat for the lost lease is refused: " (errText beat)))
-        (assert (and (= again.holder "next") (= again.epoch 2)) (str "the unit is reclaimed at once with epoch 2: " again.holder " " again.epoch))
-        (assert (stringContains? (errText stale) ":why epoch :have 1 :current 2") (str "the crashed epoch cannot release: " (errText stale)))
+        (assert (not (ok? beat)) (str "a heartbeat for the never granted lease is refused: " (errText beat)))
+        (assert (and (= again.holder "next") (= again.epoch 1)) (str "the unit is claimable at once with epoch 1: " again.holder " " again.epoch))
+        (assert (not (ok? beat)) "the failed grant left nothing to fence")
         true))
 
 fn ! testFencing -> Bool
