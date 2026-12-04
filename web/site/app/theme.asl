@@ -208,13 +208,16 @@ fn prose -> (List c/Rule)
    (r ".toc a" [(d "display" "inline-block") (d "padding" "6px 11px") (d "border" (str "1px solid " (v "line-strong"))) (d "font" (str "600 .72rem/1.2 " (mono))) (d "text-transform" "uppercase") (d "letter-spacing" ".06em") (d "text-decoration" "none") (d "color" (v "ink-2")) (d "background" (v "surface"))])
    (r ".toc a:hover" [(d "color" "#0b080d") (d "border-color" (v "signal")) (d "background" (v "signal"))])]
 
+fn curlBase depth: Int64 -> Int64
+  (if (>= depth 2) -5 0)
+
 fn curlPeak depth: Int64 -> Int64
-  (optionOr (listGet [0 -38 -44 -50 -56 -63 -70 -78 -86] (- depth 1)) 0)
+  (optionOr (listGet [0 -18 -22 -26 -30 -34 -38 -42 -46 -50 -54 -58] (- depth 1)) 0)
 
 fn curlKeyframes depth: Int64 -> c/Rule
   (c/keyframes (str "leon-curl-" (stringFromInt64 depth))
-    [(pair "0%,100%" [(d "transform" "rotate(0deg)")])
-     (pair "42%,58%" [(d "transform" (str "rotate(" (stringFromInt64 (curlPeak depth)) "deg)"))])])
+    [(pair "0%,100%" [(d "transform" (str "rotate(" (stringFromInt64 (curlBase depth)) "deg)"))])
+     (pair "42%,58%" [(d "transform" (str "rotate(" (stringFromInt64 (+ (curlBase depth) (curlPeak depth))) "deg)"))])])
 
 fn curlRule depth: Int64 -> c/Rule
   (r (str ".tail-seg-" (stringFromInt64 depth))
@@ -258,7 +261,7 @@ fn mascot -> (List c/Rule)
    (r ".cham .pupil" [(d "fill" (v "signal")) (d "stroke" "none")])
    (r ".cham.small" [(d "width" "28px") (d "height" "28px")])
    (r ".cham.large" [(d "width" "100%") (d "max-width" "320px") (d "height" "auto") (d "object-fit" "contain") (d "margin" "0 auto") (d "filter" (str "drop-shadow(0 14px 32px " (v "signal-glow") ")"))])]
-    (listAppend (map curlKeyframes (range 2 10)) (map curlRule (range 2 10))))
+    (listAppend (map curlKeyframes (range 2 13)) (map curlRule (range 2 13))))
 
 fn sheet -> (List c/Rule)
   (listAppend (tokenRules) (listAppend (base) (listAppend (layout) (listAppend (chrome) (listAppend (type) (listAppend (hero) (listAppend (panels) (listAppend (prose) (mascot)))))))))

@@ -30,24 +30,22 @@ fn fmt x: Float64 -> String
     (if (stringEndsWith? s ".0") (optionOr (stringSlice s 0 (- (stringLength s) 2)) s) s))
 
 fn segLength depth: Int64 -> Float64
-  (optionOr (listGet [78.0 72.0 66.0 60.0 54.0 48.0 42.0 36.0 30.0] (- depth 1)) 0.0)
+  (optionOr (listGet [66.0 60.0 54.0 49.0 44.0 39.0 35.0 31.0 27.0 23.0 19.0 15.0] (- depth 1)) 0.0)
 
 fn segW1 depth: Int64 -> Float64
-  (optionOr (listGet [37.0 34.0 31.0 27.0 23.0 19.0 15.0 11.0 7.0] (- depth 1)) 0.0)
+  (optionOr (listGet [37.0 34.5 32.0 29.0 26.0 23.0 20.0 17.0 14.0 11.0 8.0 5.0] (- depth 1)) 0.0)
 
 fn segW2 depth: Int64 -> Float64
-  (optionOr (listGet [34.0 31.0 27.0 23.0 19.0 15.0 11.0 7.0 4.0] (- depth 1)) 0.0)
+  (optionOr (listGet [34.5 32.0 29.0 26.0 23.0 20.0 17.0 14.0 11.0 8.0 5.0 3.0] (- depth 1)) 0.0)
 
 fn tailFillShape length: Float64 w1: Float64 w2: Float64 -> String
   (str "M -3 " (fmt (- 0.0 w1))
-       " C " (fmt (* length 0.4)) " " (fmt (* (- 0.0 (+ w1 w2)) 0.5))
-       ", " (fmt (* length 0.7)) " " (fmt (* (- 0.0 w2) 1.05))
+       " Q " (fmt (* length 0.5)) " " (fmt (- (- 0.0 (* length 0.09)) (* (+ w1 w2) 0.5)))
        ", " (fmt length) " " (fmt (- 0.0 w2))
        " C " (fmt (+ length (* w2 0.6))) " " (fmt (* (- 0.0 w2) 0.5))
        ", " (fmt (+ length (* w2 0.6))) " " (fmt (* w2 0.5))
        ", " (fmt length) " " (fmt w2)
-       " C " (fmt (* length 0.7)) " " (fmt (* w2 1.05))
-       ", " (fmt (* length 0.4)) " " (fmt (* (+ w1 w2) 0.5))
+       " Q " (fmt (* length 0.5)) " " (fmt (- (* (+ w1 w2) 0.5) (* length 0.09)))
        ", -3 " (fmt w1)
        " C " (fmt (+ -3.0 (* w1 0.55))) " " (fmt (* w1 0.55))
        ", " (fmt (+ -3.0 (* w1 0.55))) " " (fmt (* (- 0.0 w1) 0.55))
@@ -56,32 +54,30 @@ fn tailFillShape length: Float64 w1: Float64 w2: Float64 -> String
 
 fn tailLineShape length: Float64 w1: Float64 w2: Float64 -> String
   (str "M 0 " (fmt (- 0.0 w1))
-       " C " (fmt (* length 0.4)) " " (fmt (* (- 0.0 (+ w1 w2)) 0.5))
-       ", " (fmt (* length 0.7)) " " (fmt (* (- 0.0 w2) 1.05))
+       " Q " (fmt (* length 0.5)) " " (fmt (- (- 0.0 (* length 0.09)) (* (+ w1 w2) 0.5)))
        ", " (fmt length) " " (fmt (- 0.0 w2))
        " C " (fmt (+ length (* w2 0.6))) " " (fmt (* (- 0.0 w2) 0.5))
        ", " (fmt (+ length (* w2 0.6))) " " (fmt (* w2 0.5))
        ", " (fmt length) " " (fmt w2)
-       " C " (fmt (* length 0.7)) " " (fmt (* w2 1.05))
-       ", " (fmt (* length 0.4)) " " (fmt (* (+ w1 w2) 0.5))
+       " Q " (fmt (* length 0.5)) " " (fmt (- (* (+ w1 w2) 0.5) (* length 0.09)))
        ", 0 " (fmt w1))
 
 fn tailMarkArc length: Float64 w1: Float64 w2: Float64 -> String
-  (str "M " (fmt (* length 0.25)) " " (fmt (* (- 0.0 w1) 0.35))
-       " Q " (fmt (* length 0.5)) " " (fmt (* (- 0.0 w1) 0.55))
-       " " (fmt (* length 0.75)) " " (fmt (* (- 0.0 w2) 0.35)))
+  (str "M " (fmt (* length 0.25)) " " (fmt (- (* (- 0.0 w1) 0.35) (* length 0.03375)))
+       " Q " (fmt (* length 0.5)) " " (fmt (- (* (- 0.0 w1) 0.55) (* length 0.045)))
+       " " (fmt (* length 0.75)) " " (fmt (- (* (- 0.0 w2) 0.35) (* length 0.03375))))
 
 fn tailSegment depth: Int64 -> h/Node
   (let [(length (segLength depth)) (w1 (segW1 depth)) (w2 (segW2 depth))]
     (h/g [(h/cls (str "tail-seg tail-seg-" (stringFromInt64 depth)))]
       (listAppend
         [(h/path [(h/cls "tail-fill") (h/attr "d" (tailFillShape (+ length 4.0) w1 w2)) (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
-         (h/path [(h/cls "tail-line") (h/attr "d" (tailLineShape (+ length 4.0) w1 w2)) (h/attr "fill" "none") (h/attr "stroke" "#682044") (h/attr "stroke-width" (if (>= depth 6) "4" "5")) (h/attr "stroke-linecap" "round") (h/attr "stroke-linejoin" "round")])]
+         (h/path [(h/cls "tail-line") (h/attr "d" (tailLineShape (+ length 4.0) w1 w2)) (h/attr "fill" "none") (h/attr "stroke" "#682044") (h/attr "stroke-width" (if (>= depth 7) "4" "5")) (h/attr "stroke-linecap" "round") (h/attr "stroke-linejoin" "round")])]
         (listAppend
-          (if (and (>= depth 2) (<= depth 6))
+          (if (and (>= depth 2) (<= depth 7))
             [(h/path [(h/cls "tail-mark") (h/attr "d" (tailMarkArc length w1 w2)) (h/attr "stroke" "#F49ABB") (h/attr "stroke-width" "3") (h/attr "fill" "none")])]
             [])
-          (if (< depth 9)
+          (if (< depth 12)
             [(h/g [(h/attr "transform" (str "translate(" (fmt length) ",0)"))]
                [(tailSegment (+ depth 1))])]
             [])))))
