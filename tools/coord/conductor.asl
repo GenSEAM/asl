@@ -7,7 +7,7 @@
       attemptsRowOf attemptsErrors attemptsMax writeCounted! fixCredit fixRoundsMax fixCounted! fixBoundSig writeBoundSig lastStopOf tokenCapSig tokensMax writeBound! stageInfraSig? infraCause? infraStreak infraOwnAfter cdFlag! retryWaitMs ownsGone! needsPlanWhy! needsPlanSweep! planWait newStamped reloadArchive! archiveName! archiveFailed! unbranched mergeRedFix! requeueOne! reloadPath requestReload! reloadOne! reloadDrain! unitDigest! countersReset! depWaitSig? depWaiting? depRootsOf waitsOn rootCounts rootsText rootsAll rootsFor rootCountsIn rootsTextIn rootRelease! flowStages flowRowOf flowErrors flowOn? flowOrderOf flowIdle? fixRound? flowClass flowClassOf flowHeldBy ownsHeldIds! fixOwed? flowNarrow? cleaned written flowHeldIn flowHeldPath flowHeldText fixOwed flowNote! flowStep! dwellStates ageS whyOf oldestOf stateRows dwellRowOf dwellErrors dwellBound dwellMarkPath dwellNote! claimWaitWhy! claimWaitIoSig? claimWaitMark! laneWake! readyDwellWhy! laneParkedSig? tierLiveIn? laneLive! laneAlwaysLive writerProfilesOf
       healEventOf healResume! healReseed! noMergeEvents healEvents! healSweep! healCheck! healEffect! staleCheck! dxRowIn doctorStage! unblockSweep! unblockOne! stateOf ledgersOfRow! rebriefLedger! ledgerDups! graderRetriesPath graderClear! graderUnavailableSig? graderRetries graderWaiting? graderRetry! limitCycleN failSigOf limitCycleRun limitCycleSweep! backlogCount backlogCap backlogHeld? backlogNote! stageTokensFree stageNoToken?
       main]
-  :i [(asl-tools/coord/journal :a cj) (asl-tools/coord/greens :a gnz) (asl-tools/coord/deployWindow :a dwn) (asl-tools/coord/leadStream :a ls) (asl-tools/coord/store :a st) (asl-gates/auditLanded :a al) (asl-gates/docLedger :a dl) (asl-tools/coord/grade :a gr) (asl-tools/coord/planImport :a pi) (asl-tools/coord/brief :a bf) (asl-tools/coord/worktree :a w) (asl-tools/coord/sched :a sc) (asl-tools/coord/stall :a stl) (asl-tools/coord/heal :a hl) (asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js) (tools/fleet/freePool :a fp) (tools/fleet/train :a trn) (tools/fleet/leonClient :a lc) (asl-tools/hub/preflight :a hp) (asl-tools/vcs/vcs :a vcs) (asl-tools/vcs/git :a vg)
+  :i [(asl-tools/coord/journal :a cj) (asl-tools/coord/journalView :a jv) (asl-tools/coord/greens :a gnz) (asl-tools/coord/deployWindow :a dwn) (asl-tools/coord/leadStream :a ls) (asl-tools/coord/store :a st) (asl-gates/auditLanded :a al) (asl-gates/docLedger :a dl) (asl-tools/coord/grade :a gr) (asl-tools/coord/planImport :a pi) (asl-tools/coord/brief :a bf) (asl-tools/coord/worktree :a w) (asl-tools/coord/sched :a sc) (asl-tools/coord/stall :a stl) (asl-tools/coord/heal :a hl) (asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js) (tools/fleet/freePool :a fp) (tools/fleet/train :a trn) (tools/fleet/leonClient :a lc) (asl-tools/hub/preflight :a hp) (asl-tools/vcs/vcs :a vcs) (asl-tools/vcs/git :a vg)
       (asl-parser/lexer :a lx) (asl-parser/ast :a ast) (asl-tools/coord/reviewStage :a rs) (asl-tools/coord/ladder :a l) (asl-coord/claims :a cl) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/docRows :a dr) (asl-syntax/asl/asn :a asn) (asl-tools/coord/mergeCheck :a mc) (aslGateway/subPace :a sp) (aslGateway/localTime :a lt) (aslGateway/usageLedger :a ul) (aslGateway/subsRefresh :a sr)])
 
 ; (:m :ref CONDUCTOR :do "deterministic scheduler, no model in the loop: units are store rows (:after = deps, :owns, :gate, :channel = lane), the conductor keeps one state row per unit under <dir>/cond and appends one journal row per transition; the store lease is held from writing to merging so owns stay disjoint, and the store row turns done only when the unit is merged")
@@ -315,7 +315,7 @@ fn ! leadRow! dir: String c: CUnit seen: String tried: String -> Bool
 
 fn ! rungOpen? dir: String rung: String now: Int64 -> Bool
   (let [(cap (rungCap (readOr (ladderPath dir)) rung))]
-    (if (= rung "lead") (leadFresh? (readOr (str dir "/leadOnline.asn")) now) (or (< cap 0) (< (hopsSince (cj/tolerant (readOr (journalPath dir))) rung (- now (mod now 86400000))) cap))))
+    (if (= rung "lead") (leadFresh? (readOr (str dir "/leadOnline.asn")) now) (or (< cap 0) (< (hopsSince (jv/allLines! dir) rung (- now (mod now 86400000))) cap))))
 
 ; (:m :ref ESC-LEAD-HOOK :do "the newest :at over the rows that name the unit and carry the marker, -1 when none")
 fn rowsAt rows: (List String) id: String marker: String -> Int64
@@ -333,7 +333,7 @@ fn ! offerBacklog! dir: String now: Int64 -> Int64
   (if (not (leadFresh? (readOr (str dir "/leadOnline.asn")) now)) 0
     (let [(cands (filter (fn [(c CUnit)] -> Bool (and (= c.st "blocked") (and (stringEmpty? c.await) (= c.esc 1)))) (readCUnits! dir)))]
       (if (listEmpty? cands) 0
-        (let [(jr (cj/tolerant (readOr (journalPath dir))))
+        (let [(jr (jv/allLines! dir))
               (er (stringLines (readOr (escalationsPath dir))))
               (pend (filter (fn [(p (Pair CUnit Int64))] -> Bool (< (rowsAt er (pairFirst p).id "(:lead ") (pairSecond p)))
                             (map (fn [(c CUnit)] -> (Pair CUnit Int64) (pair c (rowsAt jr c.id " :to blocked "))) cands)))
@@ -458,7 +458,7 @@ fn gateInfraRun lines: (List String) id: String -> Int64
           0 lines))
 
 fn ! gateInfraRetry! ctx: Ctx c: CUnit model: String sig: String ms: Int64 tk: Int64 co: Int64 -> CUnit
-  (let [(k (+ (gateInfraRun (journalLinesOf ctx.dir) c.id) 1))
+  (let [(k (+ (gateInfraRun (unitJournal ctx.dir c.id) c.id) 1))
         (_ (dropLease! ctx c))
         (c1 (with c :sig sig :epoch 0))]
     (if (>= k 3)
@@ -912,7 +912,7 @@ fn ! mergeRedHistory dir: String id: String -> (Pair Int64 String)
               ((stringStartsWith? l row) (pair (+ (pairFirst acc) 1) (quotedAfter l " :key \"")))
               ((and (stringStartsWith? l req) (or (stringContains? l " :to queued :stage requeue ") (stringContains? l " :stage reload "))) (pair 0 ""))
               (else acc)))
-          (pair 0 "") (journalLinesOf dir)))
+          (pair 0 "") (unitJournal dir id)))
 
 ; (:m :ref MERGE-RED-TO-WRITER :do "the newest kept train attempt of the unit when its :trainAttempt row carries this very signature, else empty: a merge that failed before any train (a refusal, a fetch) never reads an older attempt's reds")
 fn ! newestTrainOut! dir: String id: String sig: String -> String
@@ -1178,7 +1178,7 @@ fn redWakeMax -> Int64
 
 ; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "redWake!'s return to merging, bounded: after redWakeMax of them since the last requeue or reload the next one parks the unit blocked await redWakeBound with one escalation instead, and only a requeue or reload brings it back")
 fn ! redWakeMerging! ctx: Ctx c: CUnit verdict: String -> Bool
-  (if (>= (mergeCountIn (journalLinesOf ctx.dir) c.id "redWake") (redWakeMax))
+  (if (>= (mergeCountIn (unitJournal ctx.dir c.id) c.id "redWake") (redWakeMax))
     (let [(why (str "redWakeBound: " (n (redWakeMax)) " trains after a red came back red; " verdict " not taken"))
           (c1 (escalate! ctx (with c :await "redWakeBound" :esc 0) why
                          (str "redWake sent the unit back to merging " (n (redWakeMax)) " times since its last requeue or reload and each train was red again (" (verdictSig c.sig) "); it waits for a requeue or reload")))
@@ -1195,10 +1195,10 @@ fn ! redWakeMerging! ctx: Ctx c: CUnit verdict: String -> Bool
 fn ! mergeYield! ctx: Ctx c: CUnit -> Bool
   (let [(others (filter (fn [(x CUnit)] -> Bool (and (!= x.id c.id) (and (= x.st "merging") (and (= x.launched 0) (not (baseAwait? x)))))) (readCUnits! ctx.dir)))]
     (if (listEmpty? others) false
-      (let [(jr (journalLinesOf ctx.dir))
-            (mine (mergeCountIn jr c.id "merge"))
+      (let [(_ ())
+            (mine (mergeCountIn (unitJournal ctx.dir c.id) c.id "merge"))
             (ids (map (fn [(u st/Task)] -> String u.id) (resultOr (st/readUnits! ctx.dir) (list))))]
-        (and (> mine 0) (listAny? (fn [(x CUnit)] -> Bool (and (listContains? ids x.id) (< (mergeCountIn jr x.id "merge") mine))) others)))))
+        (and (> mine 0) (listAny? (fn [(x CUnit)] -> Bool (and (listContains? ids x.id) (< (mergeCountIn (unitJournal ctx.dir x.id) x.id "merge") mine))) others)))))
 
 ; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "the merging units that wait for the train stage take their places in the step order by merge outcomes so far, fewest first and store order among equals, so a unit that came back red several times does not start its next train ahead of units that never had one; every other unit keeps its place")
 fn ! mergeFair! ctx: Ctx units: (List st/Task) -> (List st/Task)
@@ -1206,8 +1206,8 @@ fn ! mergeFair! ctx: Ctx units: (List st/Task) -> (List st/Task)
         (waits (fn [(u st/Task)] -> Bool (match (cuOf cus u.id) ((some c) (and (= c.st "merging") (= c.launched 0))) ((none) false))))
         (wait (filter waits units))]
     (if (< (listLength wait) 2) units
-      (let [(jr (journalLinesOf ctx.dir))
-            (keyed (map (fn [(p (Pair st/Task Int64))] -> (Pair st/Task Int64) (pair (pairFirst p) (+ (* 100000 (mergeCountIn jr (pairFirst p).id "merge")) (pairSecond p))))
+      (let [(_ ())
+            (keyed (map (fn [(p (Pair st/Task Int64))] -> (Pair st/Task Int64) (pair (pairFirst p) (+ (* 100000 (mergeCountIn (unitJournal ctx.dir (pairFirst p).id) (pairFirst p).id "merge")) (pairSecond p))))
                         (zipPairs wait (range 0 (listLength wait)))))
             (sorted (map (fn [(p (Pair st/Task Int64))] -> st/Task (pairFirst p)) (listSortBy (fn [(p (Pair st/Task Int64))] -> Int64 (pairSecond p)) keyed)))]
         (pairFirst (fold (fn [(acc (Pair (List st/Task) (List st/Task))) (u st/Task)] -> (Pair (List st/Task) (List st/Task))
@@ -1520,11 +1520,11 @@ fn starvedRows dir: String id: String -> (List String)
             ((stringStartsWith? l (str "(:reload :unit " (st/q id) " :old ")) (list))
             ((and (stringContains? l ":why \"quorumStarved:") (or (stringStartsWith? l (str "(:await :unit " id " ")) (stringStartsWith? l (str "(:await :unit " (st/q id) " ")))) (listAppend acc (list l)))
             (else acc)))
-        (list) (journalLinesOf dir))
+        (list) (unitJournal dir id))
 
 fn starvedOut? dir: String id: String -> Bool
   (let [(rows (starvedRows dir id))
-        (newest (optionOr (listLast (filter (fn [(l String)] -> Bool (or (stringStartsWith? l (str "(:await :unit " id " ")) (stringStartsWith? l (str "(:await :unit " (st/q id) " ")))) (journalLinesOf dir))) ""))]
+        (newest (optionOr (listLast (filter (fn [(l String)] -> Bool (or (stringStartsWith? l (str "(:await :unit " id " ")) (stringStartsWith? l (str "(:await :unit " (st/q id) " ")))) (unitJournal dir id))) ""))]
     (and (stringContains? newest ":why \"quorumStarved:") (> (listLength rows) (starvedCap))))
 
 fn ! starvedPark! ctx: Ctx c: CUnit res: Res -> Unit
@@ -1563,7 +1563,7 @@ fn ! finish! ctx: Ctx u0: st/Task c: CUnit res0: Res -> Unit
                   (_ (cj/appendRow! (journalPath ctx.dir) (str "(:stale :unit " (st/q c.id) " :leon " (st/q leon) " :main " (st/q main) " :result blocked :needs rebase)\n")))
                   ; (:m :ref STALE-WAKE :do "still stale after a wake: the lead class gets one (:lead ...) row per unit")
                   (leadRow (staleLeadRow c.id))
-                  (wokenN (listLength (filter (fn [(l String)] -> Bool (stringStartsWith? l (str "(:stale :unit " (st/q c.id) " :result woken"))) (cj/tolerant (readOr (journalPath ctx.dir))))))
+                  (wokenN (listLength (filter (fn [(l String)] -> Bool (stringStartsWith? l (str "(:stale :unit " (st/q c.id) " :result woken"))) (unitJournal ctx.dir c.id))))
                   (_ (if (and woken (and (>= wokenN (staleWakeMax ctx.dir)) (not (stringContains? (readOr (escalationsPath ctx.dir)) leadRow))))
                        (ok? (fileAppend (escalationsPath ctx.dir) (str leadRow " :leon " (st/q leon) " :main " (st/q main) ")\n")))
                        false))
@@ -2217,7 +2217,7 @@ fn ! healFile! ctx: Ctx units: (List st/Task) k: hl/Case e: hl/Effect -> String
 
 ; (:m :ref LEON-SELF-HEAL :do "the stage of the unit's newest move to blocked in the journal, empty when none")
 fn ! blockStage! dir: String id: String -> String
-  (let [(rows (filter (fn [(l String)] -> Bool (and (stringStartsWith? l (str "(:t :unit " (st/q id) " ")) (stringContains? l " :to blocked "))) (journalLinesOf dir)))]
+  (let [(rows (filter (fn [(l String)] -> Bool (and (stringStartsWith? l (str "(:t :unit " (st/q id) " ")) (stringContains? l " :to blocked "))) (unitJournal dir id)))]
     (optionOr (listHead (stringSplit (stringTrim (segment (str (optionOr (listLast rows) "") " ") " :stage " " ")) " ")) ""))
 
 ; (:m :ref LEON-SELF-HEAL :do "resume after a state fix: a unit blocked in its merge stage with a written branch gets its lease again and goes back to merging with a clean count, so the fix does not cost a second write (requeue would send it back to write); every other blocked unit is requeued")
@@ -2705,7 +2705,7 @@ fn ! repeatReset! ctx: Ctx id: String kind: String -> Bool
 fn ! repeatCap! ctx: Ctx c: CUnit kind: String key0: String -> Bool
   (let [(key (utf8Clip (stringReplace (stringReplace key0 "\"" "'") "\n" " ") 120))
         (_ (cj/appendRow! (journalPath ctx.dir) (str "(:repeatSig :unit " (st/q c.id) " :stage " (st/q kind) " :key " (st/q key) ")\n")))
-        (run (repeatRun (journalLinesOf ctx.dir) c.id kind key))
+        (run (repeatRun (unitJournal ctx.dir c.id) c.id kind key))
         (capped (>= run (repeatCapN)))
         (_ (if capped (cj/appendRow! (journalPath ctx.dir) (str "(:witness :unit " (st/q c.id) " :kind repeatCap :stage " (st/q kind) " :n " (n run) " :key " (st/q key) " :head " (st/q (repoHead! ctx)) " :at " (n (nowMs)) ")\n")) (ok ())))]
     capped)
@@ -5139,7 +5139,7 @@ fn ! admitRounds! dir: String id: String -> Int64
               ((stringStartsWith? l row) (+ k 1))
               ((and (stringStartsWith? l req) (or (stringContains? l " :to queued :stage requeue ") (stringContains? l " :stage reload "))) 0)
               (else k)))
-          0 (journalLinesOf dir)))
+          0 (unitJournal dir id)))
 
 ; (:m :ref MERGE-ADMISSION :do "a refused or conflicting admission goes back to the writer as a fix round: the lease dropped, the brief written from the admission log, one (:admission :action fixRound) row, a debt on the branch head (only a new writer commit pays it) and the unit to ready at stage admit with a fix owed, counted as a fix round; after maxSame rounds it escalates to blocked instead")
 fn ! admitRedFix! ctx: Ctx c: CUnit res: Res -> CUnit
@@ -5176,7 +5176,7 @@ fn ! admitDeaths! dir: String id: String -> Int64
               ((stringStartsWith? l row) (+ k 1))
               ((and (stringStartsWith? l req) (or (stringContains? l " :to queued :stage requeue ") (stringContains? l " :stage reload "))) 0)
               (else k)))
-          0 (journalLinesOf dir)))
+          0 (unitJournal dir id)))
 
 ; (:m :ref ADMIT-KILLED-NOT-PROMOTED :do "an admit stage that ends without a result is no verdict: the unit goes back to admitting with launched 0 and one admitRetry journal row, and the next tick runs the admission again; after admitDiedMax such ends the next one blocks it as admitDied with one escalation; it never reaches merging without an admission verdict")
 fn ! admitDied! ctx: Ctx c: CUnit res: Res -> Unit
@@ -5773,7 +5773,7 @@ fn gateTimeoutSig? sig: String -> Bool
 
 ; (:m :ref GATE-CHECK-TIMEOUT :do "a gate that timed out is the node's load, not the writer's work: the unit stays in gating and its gate stage runs again, journaled as (:stop :unit :kind gateTimeout :n N), without a fail count; the :maxInRow+1th consecutive timeout (3, adopted) is an ordinary gate failure")
 fn ! gateTimeoutRequeue! ctx: Ctx u: st/Task c: CUnit res: Res -> Unit
-  (let [(prior (listLength (filter (fn [(l String)] -> Bool (stringStartsWith? l (str "(:stop :unit " (st/q c.id) " :kind gateTimeout"))) (cj/tolerant (readOr (journalPath ctx.dir))))))]
+  (let [(prior (listLength (filter (fn [(l String)] -> Bool (stringStartsWith? l (str "(:stop :unit " (st/q c.id) " :kind gateTimeout"))) (unitJournal ctx.dir c.id))))]
     (if (>= prior 3)
       (let [(_ (fail! ctx c "gates" "" res.sig res.ms))] ())
       (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:stop :unit " (st/q c.id) " :kind gateTimeout :n " (n (+ prior 1)) " :why " (st/q res.sig) ")\n")))
@@ -6051,8 +6051,12 @@ fn pickWriteProfileX lanes: String id: String lane: String base: String health: 
 fn stalledProfilePath dir: String -> String
   (str dir "/stalledProfiles.asn")
 
+; (:m :ref COND-JOURNAL-READONCE :do "the journal rows about one unit through the incremental per-unit view (journalView), so a per-unit site reads the bytes appended since its last call, not the whole journal")
+fn ! unitJournal dir: String id: String -> (List String)
+  (jv/unitLines! dir id)
+
 fn ! journalLinesOf dir: String -> (List String)
-  (cj/tolerant (readOr (journalPath dir)))
+  (jv/allLines! dir)
 
 fn ! stalledProfilesOf dir: String id: String -> (List String)
   (filter (fn [(p String)] -> Bool (not (stringEmpty? p)))
@@ -6333,7 +6337,7 @@ fn ! aheadOutside! dir: String u: st/Task p: String mb: String -> Bool
 
 ; (:m :ref UNIT-AHEAD-GATING :do "the newest (:ahead ...) journal row of the unit, empty when none")
 fn ! aheadRow! dir: String id: String -> String
-  (optionOr (listLast (filter (fn [(l String)] -> Bool (stringStartsWith? l (str "(:ahead :unit " (st/q id) " "))) (cj/tolerant (readOr (journalPath dir))))) "")
+  (optionOr (listLast (filter (fn [(l String)] -> Bool (stringStartsWith? l (str "(:ahead :unit " (st/q id) " "))) (unitJournal dir id))) "")
 
 ; (:m :ref WRITE-STAGE-YIELD :do "the writer that held the branch last is the run of the unit's newest (:profile ...) row: the model of a writing transition after it when that run returned, else the newest (:served ... :alias A) row of a Leon journal in the worktree written since that profile row (a run that hung and whose edits the stall kill wip-committed); returns (model . profile row :at)")
 fn aheadWriterOf lines: (List String) id: String -> (Pair String Int64)
@@ -6372,7 +6376,7 @@ fn ! reviewFailedSinceWriter? dir: String id: String -> Bool
               ((and (stringStartsWith? l tHead) (and (stringContains? l " :from reviewing ") (and (stringContains? l " :stage review ") (or (stringContains? l " :to ready ") (stringContains? l " :to blocked "))))) true)
               ((and (stringStartsWith? l tHead) (and (stringContains? l " :from merging ") (and (stringContains? l " :to ready ") (stringContains? l " :stage mergeRed ")))) true)
               (else failed)))
-          false (journalLinesOf dir)))
+          false (unitJournal dir id)))
 
 ; (:m :ref COND-WORK-PRESENT-FIX :do "a fix is owed while the branch head is the one a gates or review failure was recorded at; the gates failure text, empty for a review debt, is what a fix-round writer is sent")
 fn ! workFixOwed? dir: String id: String wt: String -> Bool
@@ -7772,7 +7776,7 @@ fn ! offeredRung! dir: String id: String -> String
 fn ! writerOf! dir: String c: CUnit -> String
   (let [(head (str "(:t :unit " (st/q c.id) " "))
         (pick (fn [(l String)] -> String (let [(a (quotedAfter l ":alias \""))] (if (stringEmpty? a) (quotedAfter l ":model \"") a))))
-        (rows (filter (fn [(l String)] -> Bool (and (stringStartsWith? l head) (and (stringContains? l " :from writing ") (and (stringContains? l " :stage write ") (and (not (stringEmpty? (pick l))) (or (stringContains? l " :to gating ") (!= (pick l) "unknown"))))))) (journalLinesOf dir)))]
+        (rows (filter (fn [(l String)] -> Bool (and (stringStartsWith? l head) (and (stringContains? l " :from writing ") (and (stringContains? l " :stage write ") (and (not (stringEmpty? (pick l))) (or (stringContains? l " :to gating ") (!= (pick l) "unknown"))))))) (unitJournal dir c.id)))]
     (match (listLast rows) ((some l) (pick l)) ((none) c.model)))
 
 ; (:m :ref REVIEW-NO-DIFF :do "a review never passes a change no reviewer was shown: a gone worktree, a failed git diff (missing base ref) or an empty diff ends the review before any model call: an empty diff as block, an unreadable one (gone worktree, failed git diff) as verdict requeue, which finish! turns into a transient move to ready (no fail count, capped through retries.asn)")
