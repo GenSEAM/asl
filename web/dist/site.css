@@ -164,7 +164,11 @@ h1,h2,h3,h4,p,ul,ol,figure,pre,blockquote{margin:0}
 @keyframes leon-lash{0%,92%,99%,100%{opacity:0}94%,97%{opacity:1}}
 .corner-branch-svg{position:absolute;left:0;bottom:0;width:100%;height:auto;overflow:visible}
 .corner-branch{fill:#2e2130;stroke:var(--line-strong);stroke-width:1}
-.branch-leaf{stroke:var(--signal-soft);stroke-width:1.2;fill:var(--signal-wash);opacity:.72}
+.branch-leaf{fill:rgba(255,90,168,.15);stroke:#ff8ec4;stroke-width:.9}
+.branch-shade-dark{stroke:#241a28;fill:none;stroke-linecap:round}
+.branch-shade-light{stroke:#3a2b36;fill:none;stroke-linecap:round}
+.branch-tick{stroke:#7d4b71;fill:none;stroke-linecap:round}
+.leaf-vein{stroke:#ff8ec4;fill:none;stroke-linecap:round}
 .cosmic-bg{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
 .chameleon-perch{position:fixed;top:56px;left:0;width:190px;height:120px;pointer-events:auto;z-index:46}
 @media (max-width: 639px){.chameleon-perch{width:96px;height:62px}}

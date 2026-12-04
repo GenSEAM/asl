@@ -99,17 +99,25 @@ fn leon -> h/Node
           (h/path [(h/cls "leon-lash") (h/attr "d" "M 512 338 Q 574 392 636 338")])
           (h/path [(h/cls "leon-lash") (h/attr "d" "M 786 330 Q 811 372 836 330")])])])])
 
-fn cyberLeaf tx: String ty: String rot: String -> h/Node
-  (h/g [(h/cls "branch-leaf") (h/attr "transform" (str "translate(" tx "," ty ") rotate(" rot ")" ))]
-    [(h/path [(h/attr "d" "M 0 0 Q 13 -8 26 0 Q 13 8 0 0")])
-     (h/line [(h/attr "x1" "0") (h/attr "y1" "0") (h/attr "x2" "26") (h/attr "y2" "0")])])
+fn branchLeaf scale: String rot: String -> h/Node
+  (h/g [(h/attr "transform" (str "rotate(" rot ") scale(" scale ")"))]
+    [(h/path [(h/cls "branch-leaf") (h/attr "d" "M0 0 C5 -9 16 -13 28 -7 C24 2 12 8 0 0 Z")])
+     (h/path [(h/cls "leaf-vein") (h/attr "d" "M1 0 C10 -1 19 -4 27 -7") (h/attr "stroke-width" ".8")])
+     (h/path [(h/cls "leaf-vein") (h/attr "d" "M8 -1 C7 -4 8 -7 10 -9 M14 -3 C14 0 15 2 17 3 M20 -5 C20 -8 21 -9 23 -10") (h/attr "stroke-width" ".65")])])
 
 fn cornerBranch -> h/Node
   (h/svg [(h/cls "corner-branch-svg") (h/attr "viewBox" "0 0 200 120") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
-    [(h/path [(h/cls "corner-branch") (h/attr "d" "M 0 14 C 25 24 45 42 65 56 C 90 66 120 70 145 78 C 147 80 148 83 148 86 C 147 83 146 80 145 81 C 120 74 90 69 65 61 C 45 48 25 30 0 22 Z")])
-     (cyberLeaf "50" "53" "-28")
-     (cyberLeaf "100" "68" "15")
-     (cyberLeaf "128" "75" "-20")])
+    [(h/path [(h/cls "corner-branch") (h/attr "d" "M0 14 C18 18 40 37 61 54 C63 55.5 65 56 69 56.4 C88 59.5 108 67.5 127 74.5 C140 77.8 151 82 159 86 C149 84.2 139 82.1 127 79.7 C107 74 87 68 66 64 C43 52 23 31 0 22 Z")])
+     (h/path [(h/cls "branch-shade-dark") (h/attr "d" "M5 20 C27 31 45 50 66 60 C89 67 109 73 132 79") (h/attr "stroke-width" "1.4")])
+     (h/path [(h/cls "branch-shade-light") (h/attr "d" "M7 16 C26 23 43 40 58 50") (h/attr "stroke-width" ".8")])
+     (h/path [(h/cls "branch-tick") (h/attr "d" "M42 45 C40 50 37 54 34 58") (h/attr "stroke-width" "1.15")])
+     (h/path [(h/cls "branch-tick") (h/attr "d" "M71 64 C69 69 69 73 68 77") (h/attr "stroke-width" "1.15")])
+     (h/path [(h/cls "branch-tick") (h/attr "d" "M103 72 C103 77 107 81 110 84") (h/attr "stroke-width" "1.15")])
+     (h/path [(h/cls "branch-tick") (h/attr "d" "M132 80 C133 84 136 86 139 88") (h/attr "stroke-width" "1.15")])
+     (h/g [(h/attr "transform" "translate(34 58)")] [(branchLeaf ".85" "150")])
+     (h/g [(h/attr "transform" "translate(68 77)")] [(branchLeaf "1.05" "128")])
+     (h/g [(h/attr "transform" "translate(110 84)")] [(branchLeaf "1" "24")])
+     (h/g [(h/attr "transform" "translate(139 88)")] [(branchLeaf ".62" "-62")])])
 
 fn eggGroup side: String y: String x: String rot: String shapes: (List h/Node) -> h/Node
   (h/g [(h/cls "egg-item") (h/attr "data-egg" side) (h/attr "data-y" y) (h/attr "data-x" x) (h/attr "data-r" rot) (h/attr "transform" (str "translate(" x "," y ") rotate(" rot ")" ))]
