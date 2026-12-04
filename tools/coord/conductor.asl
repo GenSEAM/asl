@@ -5235,9 +5235,13 @@ fn ! admitStage rc: RealCfg store: String u: st/Task c: CUnit -> Res
             (_ (if (listContains? (list "admit" "unverified") res.verdict) (let [(_ (vcs/worktreeRemove! rc.devRepo scratch))] true) false))]
         res)))
 
+; (:m :ref MERGE-BATCH-BASERED :do "a last train held only by base reds (sig train baseRed: with no red of the unit own) leaves no verdict about the unit, so the unit rides as a passenger instead of running alone (node2 2026-12-04: every train since 12-02 carried 1 branch because nearly all units had fails >= 1 from base reds)")
+fn baseOnlySig? sig: String -> Bool
+  (and (baseRedSig? sig) (not (stringContains? sig "train red:")))
+
 ; (:m :ref TRAIN-BATCH-BRANCHES :do "a merging unit may ride in another unit's train when it waits unlaunched with no await, and its last merge failure, if any, was a killed train (a :running tail): a unit whose last train was red runs alone, so its own verdict is never mixed with others'")
 fn batchable? c: CUnit -> Bool
-  (and (= c.st "merging") (and (= c.launched 0) (and (or (stringEmpty? c.await) (bisectAwait? c.await)) (and (not (stringEmpty? c.branch)) (or (= c.fails 0) (>= (runningCount c.sig) 0))))))
+  (and (= c.st "merging") (and (= c.launched 0) (and (or (stringEmpty? c.await) (bisectAwait? c.await)) (and (not (stringEmpty? c.branch)) (or (= c.fails 0) (or (>= (runningCount c.sig) 0) (baseOnlySig? c.sig)))))))
 
 ; (:m :ref MERGE-SPEED-COND :do "a merge outcome that may be the unit's own hang: a killed train or a stage timeout; such a unit rides solo until a train of its current head finishes, so its suite cannot kill a batch")
 fn hangSig? sig: String -> Bool
