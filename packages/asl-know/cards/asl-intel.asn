@@ -308,7 +308,7 @@
 (:sym "preNewline" :mod "asl-intel/rx" :sig "preNewline -> Int64")
 (:sym "preByte" :mod "asl-intel/rx" :sig "preByte -> Int64")
 (:sym "analyzeImpact!" :mod "asl-intel/search" :sig "analyzeImpact! ctx: h/Ctx sym: String -> (Result String String)" :pit (result effect))
-(:sym "extractOutline!" :mod "asl-intel/search" :sig "extractOutline! ctx: h/Ctx fpath: String -> (Result String String)" :pit (result effect))
+(:sym "extractOutline!" :mod "asl-intel/search" :sig "extractOutline! ctx: h/Ctx fpath: String withSig: Bool -> (Result String String)" :pit (result effect))
 (:sym "querySymbols!" :mod "asl-intel/search" :sig "querySymbols! ctx: h/Ctx q: String -> (Result String String)" :pit (result effect))
 (:sym "OverlaySymbolGraph" :mod "aslIntel/stmBridge" :kind type :sig "(schema OverlaySymbolGraph (:f baseGraph g/SymbolGraph) (:f shadowedFiles (Map Str Bool)) (:f localNodes (Map Str g/GraphNode)) (:f localEdgesDst (Map Str (List g/GraphEdge))))" :pit (record))
 (:sym "buildStmOverlay" :mod "aslIntel/stmBridge" :sig "buildStmOverlay dirtyFiles: (Map Str Bool) base: g/SymbolGraph -> OverlaySymbolGraph")
