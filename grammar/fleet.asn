@@ -27,7 +27,7 @@
            :ops (greenToRed assertLoss newCheckErrors touchedSuites absentSuites errorTextsRemoved newForeign)
            :emits Comparison)
           (:tool cache :file "asl/tools/fleet/verdict.asl" :status works
-           :ops (closureDigest cacheKey readVerdict writeVerdict)
+           :ops (closureDigest cacheKey readVerdictIn writeVerdictIn)
            :emits Verdict)
           (:tool redBefore :file "tools/fleet/redBefore.asl" :status works
            :ops (proveRedBefore mutantKilled)

@@ -56,7 +56,7 @@ fn ! cSetsid -> Int64
   (foreign "c" "setsid" "-> i32")
 
 fn ! cExit code: Int64 -> Int64
-  (foreign "c" "_exit" "i32 -> i64")
+  (foreign "c" "exit" "i32 -> i64")
 
 fn ! cOpen path: String mode: String -> (Result Handle String)
   (foreign "c" "fopen" "cstr cstr -> handle:fclose !null")
