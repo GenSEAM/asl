@@ -159,6 +159,24 @@ fn ! testGc root: String -> Bool
       (assert (= (exitOf (w/main (args "audit" (list "--older" "-1")))) 0) "audit exits 0 once only unmerged and protected remain")
       true))
 
+; (:m :ref WT-SWEEP-LINK-GUARD :do "core claim through names main already exports: gc apply with a fake home whose bin/asl and releases entry link into l1 and l3 keeps both and removes only l2")
+fn ! testLinkCore root: String -> Bool
+  (let [(cfg (cfgOf root))
+        (home (str root "/home"))
+        (wt (fn [(u String)] -> String (str root "/wts/asex-" u)))]
+    (do
+      (assert (and (mkUnit cfg "l1") (and (mkUnit cfg "l2") (mkUnit cfg "l3"))) "link units added")
+      (assert (= (sh "." (list "mkdir" "-p" (str home "/.asl/bin") (str home "/.asl/releases") (str (wt "l1") "/asl/host/out") (str (wt "l3") "/asl/host/out"))).exit 0) "fake home dirs")
+      (assert (and (put (str (wt "l1") "/asl/host/out/asl") "x") (put (str (wt "l3") "/asl/host/out/asl") "x")) "link target files")
+      (assert (= (sh "." (list "ln" "-s" (str (wt "l1") "/asl/host/out/asl") (str home "/.asl/bin/asl"))).exit 0) "bin link")
+      (assert (= (sh "." (list "ln" "-s" (str (wt "l3") "/asl/host/out/asl") (str home "/.asl/releases/v3"))).exit 0) "release link")
+      (let [(code (exitOf (w/main (list "gc" "--repo" (str root "/repo") "--base" (str root "/wts") "--archive" (str root "/archive") "--home" home "--apply"))))]
+        (do (assert (= code 0) "gc apply exits 0")
+            (assert (not (fileExists? (wt "l2"))) "unlinked l2 removed")
+            (assert (fileExists? (str (wt "l1") "/asl/host/out/asl")) "bin-linked l1 kept")
+            (assert (fileExists? (str (wt "l3") "/asl/host/out/asl")) "release-linked l3 kept")
+            true))))
+
 ; (:m :ref COORD-WIP-RESCUE :do "wipCommit! turns a dirty unit tree into one wip commit with an ASN message naming unit and reason, leaves a clean tree untouched, and gives a detached head a rescue branch")
 fn ! testWip root: String -> Bool
   (let [(cfg (cfgOf root))
@@ -240,5 +258,7 @@ fn ! runTests -> Bool
         (assert (testWip root) "wip commit")
         (assert (fixture (str root "/gc")) "gc fixture repository built")
         (assert (testGc (str root "/gc")) "gc and audit")
+        (assert (fixture (str root "/lg")) "link fixture built")
+        (assert (testLinkCore (str root "/lg")) "link guard core")
         (assert (= (sh "." (list "rm" "-rf" root)).exit 0) "fixture removed")
         true))

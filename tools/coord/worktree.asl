@@ -1,5 +1,5 @@
 (module asl-tools/coord/worktree
-  :x [Cfg Wt Entry Act safeUnit? wtPath parseWorktrees listWt! addWt! rescueBranch! isWorktreeOf! secretUntracked! outsideUntracked! wipCommitOwned! wipCommitAt! wipCommit! pinFile removeWt! protectedUnit? ageSec! gcWt! auditWt! main]
+  :x [Cfg Wt Entry Act safeUnit? wtPath parseWorktrees listWt! addWt! rescueBranch! isWorktreeOf! secretUntracked! outsideUntracked! wipCommitOwned! wipCommitAt! wipCommit! pinFile removeWt! linkHit! pathBlock! protectedUnit? ageSec! gcWt! auditWt! main]
   :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/egress :a eg)])
 
 (schema Cfg
@@ -7,7 +7,8 @@
   (:f base String)
   (:f prefix String)
   (:f archive String)
-  (:f mainRef String))
+  (:f mainRef String)
+  (:f home String :default ""))
 
 (schema Entry
   (:f path String)
@@ -225,8 +226,45 @@ fn ! archiveDirty! cfg: Cfg w: Wt -> Result String String
 fn kept unit: String reason: String -> String
   (str "(:wtKept :unit " unit " :reason " reason ")")
 
+fn underDir? root: String p: String -> Bool
+  (and (not (stringEmpty? root)) (or (= p root) (stringStartsWith? p (str root "/"))))
+
+; (:m :ref WT-SWEEP-LINK-GUARD :do "incident 2026-12-03: a sweep removed the worktree the system asl symlinked to while another session used it; the link entries are home/.asl/bin/asl, home/.local/bin/asl and every home/.asl/releases entry, resolved to real paths, and a tree holding any target is never removed")
+fn ! linkEntries! home: String -> (List String)
+  (listAppend (list (str home "/.asl/bin/asl") (str home "/.local/bin/asl"))
+    (map (fn [(n String)] -> String (str home "/.asl/releases/" n)) (resultOr (dirList (str home "/.asl/releases")) (list))))
+
+fn ! linkHit! home: String wtReal: String -> String
+  (optionOr (listHead (filter (fn [(l String)] -> Bool (not (stringEmpty? l)))
+    (map (fn [(e String)] -> String
+           (let [(t (resultOr (realPath e) ""))]
+             (if (underDir? wtReal t) (str "link " e " target " t) "")))
+         (linkEntries! home)))) "")
+
+; (:m :ref WT-SWEEP-LINK-GUARD :do "right before each removal: no home known or an unresolvable tree is a refusal, a link target inside the tree is a refusal, and a process holding the tree (lsof -t +D, own pid excluded) is a refusal; lsof absent or failing refuses too, never guesses")
+fn ! pathBlock! home: String path: String -> String
+  (let [(wtReal (realPath! path))]
+    (cond
+      ((stringEmpty? home) "noHome")
+      ((stringEmpty? wtReal) "unresolvedPath")
+      (else
+        (let [(hit (linkHit! home wtReal))]
+          (if (not (stringEmpty? hit)) (str "linkTarget " hit)
+            (let [(r (run! (list "lsof" "-t" "+D" wtReal)))
+                  (me (stringFromInt64 (procSelf)))
+                  (pids (filter (fn [(l String)] -> Bool (and (not (stringEmpty? l)) (!= l me))) (map stringTrim (stringLines r.out))))]
+              (cond
+                ((not (listEmpty? pids)) (str "heldByProcess " (stringJoin pids ",")))
+                ((or (= r.exit 0) (= r.exit 1)) "")
+                (else (str "lsofFailed exit " r.exit)))))))))
+
+fn ! removeBlock! cfg: Cfg w: Wt -> String
+  (pathBlock! (if (stringEmpty? cfg.home) (optionOr (envGet "HOME") "") cfg.home) w.path)
+
 fn ! dropWt! cfg: Cfg w: Wt force: Bool archived: String rescued: String -> Result String String
-  (let [(r (git! cfg.repo (if force (list "worktree" "remove" "--force" w.path) (list "worktree" "remove" w.path))))]
+  (let [(block (removeBlock! cfg w))
+        (r (if (stringEmpty? block) (git! cfg.repo (if force (list "worktree" "remove" "--force" w.path) (list "worktree" "remove" w.path))) (fr/Done :idx 0 :exit 99 :out (str "blocked " block) :ms 0 :verdict "blocked")))
+        (_ (if (stringEmpty? block) () (eprintln (str "(:wtSkip :unit " w.unit " :path \"" w.path "\" :reason " block ")"))))]
     (if (= r.exit 0)
       (ok (str "(:wtRemoved :unit " w.unit " :dirty " w.dirty " :forced " (if force "true" "false")
                (if (stringEmpty? archived) "" (str " :archive \"" archived "\""))
@@ -353,7 +391,8 @@ fn ! cfgFromArgs! args: (List String) -> (Result Cfg String)
       (err (str "no worktree base " base))
       (ok (Cfg :repo repo :base base :prefix (optionOr (flagArg args "--prefix") "asex-")
                :archive (optionOr (flagArg args "--archive") (str base "/.archive"))
-               :mainRef (optionOr (flagArg args "--main") "main")))))
+               :mainRef (optionOr (flagArg args "--main") "main")
+               :home (optionOr (flagArg args "--home") (optionOr (envGet "HOME") ""))))))
 
 ; (:m :ref WTGC :do "asl run asl/tools/coord/worktree.asl gc|audit [--repo DIR] [--base DIR] [--prefix P] [--archive DIR] [--main REF] [--keep UNIT,..] [--only BRANCH,..] [--apply] [--older SEC]; the VPS passes --repo ~/asex --base ~/wt --prefix ''")
 fn ! main args: (List String) -> (Result Int64 String)

@@ -305,7 +305,7 @@ fn ! gitIn! dir: String args: (List String) secs: Int64 -> fr/Done
   (run! (cons "git" (cons "-C" (cons dir (cons "-c" (cons "core.fsmonitor=" args))))) secs)
 
 fn ! wcfg! cfg: Cfg -> w/Cfg
-  (w/Cfg :repo cfg.repo :base cfg.wtBase :prefix "asex-" :archive (str cfg.runDir "/janitorArchive") :mainRef "main")
+  (w/Cfg :repo cfg.repo :base cfg.wtBase :prefix "asex-" :archive (str cfg.runDir "/janitorArchive") :mainRef "main" :home (optionOr (envGet "HOME") ""))
 
 fn ! foreignOf! cfg: Cfg path: String -> Int64
   (let [(r (gitIn! path (list "status" "--porcelain" "--ignored=matching") cfg.walkTimeoutS))]
@@ -349,7 +349,8 @@ fn ! wtStillOk! cfg: Cfg r: Row -> Bool
     (listAll? (fn [(b Bool)] -> Bool b)
       (list (w/safeUnit? r.unit) (not (w/protectedUnit? r.unit)) (= (resultOr (realPath r.path) "") (str (resultOr (realPath cfg.wtBase) "") "/asex-" r.unit))
             (= (cuState! cfg r.unit) "merged") (not (fileExists? (st/leasePath cfg.storeDir r.unit)))
-            (= st1.exit 0) (stringEmpty? (stringTrim st1.out)) (= sym.exit 0) (= anc.exit 0) (= (foreignOf! cfg r.path) 0))))
+            (= st1.exit 0) (stringEmpty? (stringTrim st1.out)) (= sym.exit 0) (= anc.exit 0) (= (foreignOf! cfg r.path) 0)
+            (stringEmpty? (w/linkHit! (home!) (resultOr (realPath r.path) ""))) (not (heldPath! cfg r.path)))))
 
 fn ! removeOne! cfg: Cfg r: Row -> Bool
   (if (= r.class "a")
