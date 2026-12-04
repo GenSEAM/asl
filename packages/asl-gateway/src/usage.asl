@@ -425,10 +425,11 @@ fn validUtf8? s: String -> Bool
   (let [(bs (stringToBytes s))]
     (validUtf8Loop bs 0 (bytesLength bs)))
 
+; (:m :ref BASE-REDS :do "a saved usage file is read as Python json.loads reads it, a repeated key last-wins via jsonDedup, so it parses lenient: strict jsonParse refuses it with ERR_JSON_DUPLICATE_KEY since JSON-STRICT-NUM 90090978b")
 fn usageRestoreParse raw: String -> (Option j/Json)
   (if (not (validUtf8? raw))
     none
-    (match (j/jsonParse raw)
+    (match (j/jsonParseLenient raw)
       ((ok v) (some (jsonDedup v)))
       ((err _) none)))
 
