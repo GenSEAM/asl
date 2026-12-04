@@ -111,10 +111,14 @@ fn hspace? c: Int64 -> Bool
 fn skipHs b: Bytes n: Int64 i: Int64 -> Int64
   (if (and (< i n) (hspace? (bytesGet b i))) (skipHs b n (+ i 1)) i)
 
+; (:m :ref TP-OUTLINE-IMPACT :do "a no-break space (U+00A0, bytes C2 A0) ends a name like an ASCII space, so a header whose name is followed by one still names its symbol alone")
+fn nbspAt? b: Bytes n: Int64 i: Int64 -> Bool
+  (and (< (+ i 1) n) (and (= (bytesGet b i) 194) (= (bytesGet b (+ i 1)) 160)))
+
 fn tokEnd b: Bytes n: Int64 i: Int64 -> Int64
   (if (>= i n) n
     (let [(c (bytesGet b i))]
-      (if (or (hspace? c) (or (= c 10) (or (= c 13) (or (= c 40) (or (= c 41) (or (= c 91) (or (= c 93) (= c 34))))))))
+      (if (or (hspace? c) (or (= c 10) (or (= c 13) (or (= c 40) (or (= c 41) (or (= c 91) (or (= c 93) (or (= c 34) (nbspAt? b n i)))))))))
         i
         (tokEnd b n (+ i 1)))))
 
