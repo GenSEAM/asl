@@ -4,7 +4,7 @@
       (aslGateway/upstream :a u) (aslGateway/dispatch :a dp) (aslGateway/chat :a ch) (aslGateway/omniApi :a om) (aslGateway/balancer :a bl)
       (aslGateway/cliDispatch :a cd) (aslGateway/usage :a g)])
 
-; (:m :ref GW-LEDGER-READ-COST :do "eight old generations hold text no reader can parse, so a reader that opens one fails; a reader that keeps to its window reads the live file alone, whose first row is 40 days old and so reaches back past every window here")
+; (:m :ref GW-LEDGER-READ-COST :do "eight old generations are directories, so a reader that opens one fails with is a directory (a torn text row no longer fails: rotated generations skip and count it since 350712617); a reader that keeps to its window reads the live file alone, whose first row is 40 days old and so reaches back past every window here")
 fn dir -> String
   "/tmp/ledgerReadCostTest"
 
@@ -16,13 +16,10 @@ fn rowAt atMs: Int64 provider: String alias: String profile: String tokens: Int6
     :reasoningTokens 0 :ttftMs none :ms none :outcome "ok" :charge 0 :tag none :temperature none :topP none :maxTokens none :effort none
     :api "chat" :stream false :toolCount 0 :promptBytes 0 :sysHash "" :session none :turn none :consumer none :cacheWriteTokens none :status 0 :reason none)
 
-fn garbage -> String
-  (stringJoin (map (fn [(i Int64)] -> String "this generation is not a ledger row and must stay closed\n") (range 0 1200)) "")
-
 fn ! seed! nowMs: Int64 -> Bool
   (let [(_ (pathRemove (dir)))
         (made (dirCreate (dir)))
-        (gens (listAll? (fn [(k Int64)] -> Bool (ok? (fileWrite (str (ledger) "." (stringFromInt64 k)) (garbage)))) (range 1 9)))
+        (gens (listAll? (fn [(k Int64)] -> Bool (ok? (dirCreate (str (ledger) "." (stringFromInt64 k))))) (range 1 9)))
         (old (ul/callRowLine (rowAt (- nowMs (* 40 86400000)) "elsewhere" "zz" "other" 1)))
         (live (stringJoin (map (fn [(r ul/CallRow)] -> String (ul/callRowLine r))
                                (list (rowAt nowMs "fp" "m1" "freeBulk" 60) (rowAt nowMs "fp" "mH" "freeBulk" 60) (rowAt nowMs "fixa" "mH" "freeBulk" 60))) ""))]
