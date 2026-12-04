@@ -4853,16 +4853,16 @@ fn trainRowOf dir: String -> String
 ; (:m :ref TRAIN-BATCH-BRANCHES :do "the row carries :jobs, :batch or both; a key it names must hold a whole number in range (:jobs 1..64, :batch 1..16), a row naming neither is a problem")
 fn trainErrors row: String -> (List String)
   (let [(keys (filter (fn [(t String)] -> Bool (stringStartsWith? t ":")) (stringSplit row " ")))
-        (bad (filter (fn [(k String)] -> Bool (not (listContains? (list ":train" ":jobs" ":batch" ":limitS" ":limitFactorPct" ":limitFloorS" ":writerNice" ":lanes" ":batchAdditive" ":mergeWip") k))) keys))
+        (bad (filter (fn [(k String)] -> Bool (not (listContains? (list ":train" ":jobs" ":batch" ":limitS" ":limitFactorPct" ":limitFloorS" ":writerNice" ":lanes" ":batchAdditive" ":mergeWip" ":mergeLimitS") k))) keys))
         (range (fn [(k String) (lo Int64) (hi Int64)] -> (List String)
                  (if (not (listContains? keys k)) (list)
                    (match (stringToInt64 (sp/tokAfter row k))
                      ((none) (list (str k " missing or not a whole number")))
                      ((some v) (if (or (< v lo) (> v hi)) (list (str k " " (n v) " outside " (n lo) ".." (n hi))) (list)))))))]
     (listAppend (map (fn [(k String)] -> String (str "unknown key " k)) bad)
-                (if (listAny? (fn [(k String)] -> Bool (listContains? keys k)) (list ":jobs" ":batch" ":limitS" ":limitFactorPct" ":limitFloorS" ":writerNice" ":lanes" ":batchAdditive" ":mergeWip"))
+                (if (listAny? (fn [(k String)] -> Bool (listContains? keys k)) (list ":jobs" ":batch" ":limitS" ":limitFactorPct" ":limitFloorS" ":writerNice" ":lanes" ":batchAdditive" ":mergeWip" ":mergeLimitS"))
                   (listAppend (listAppend (range ":batchAdditive" 1 64) (range ":mergeWip" 0 10000)) (listAppend (listAppend (range ":jobs" 1 64) (listAppend (range ":lanes" 1 4) (range ":batch" 1 16)))
-                              (listAppend (range ":limitS" 60 21600) (listAppend (range ":limitFactorPct" 100 1000) (listAppend (range ":limitFloorS" 60 21600) (range ":writerNice" 1 19))))))
+                              (listAppend (range ":limitS" 60 21600) (listAppend (range ":limitFactorPct" 100 1000) (listAppend (range ":limitFloorS" 60 21600) (listAppend (range ":writerNice" 1 19) (range ":mergeLimitS" 60 21600)))))))
                   (list ":jobs missing or not a whole number"))))
 
 ; (:m :ref TRAIN-PRIORITY-CPU :do "(:train :writerNice K) starts every write stage child under nice -n K: the writer's tree, its gates included (the fleet pool adds its own +15 on top, capped at 19), then yields the CPU to the merge train, whose stage child keeps the conductor's niceness (node2 2026-11-16: a 100-250 s train took 888 s beside 4 writers); no key, a row trainErrors rejects or any other stage leaves the argv as it is")
@@ -4917,8 +4917,14 @@ fn trainBatchOf row: String -> Int64
 fn trainArgv devRepo: String branch: String row: String -> (List String)
   (trainArgvAll devRepo (list branch) row)
 
+; (:m :ref MERGE-TRAIN-LIMIT :do "(:train :mergeLimitS N) is the time limit a merge train is given as --limit-s, default 2700 (adopted; a merge train ran 80 min on node2 2026-12-04 with none): the train plans its phase deadlines inside it and ends itself with its timeout verdict, which the merge stage turns into the trainTimeout park, never a silent loss")
+fn mergeLimitOf row: String -> Int64
+  (if (and (not (stringEmpty? row)) (and (listEmpty? (trainErrors row)) (stringContains? row ":mergeLimitS ")))
+    (optionOr (stringToInt64 (stringReplace (sp/tokAfter row ":mergeLimitS") ")" "")) 2700)
+    2700)
+
 fn trainArgvAll devRepo: String branches: (List String) row: String -> (List String)
-  (listAppend (listAppend (list (str devRepo "/bin/asl") "train") (listAppend branches (list "--onto" "HEAD" "--repo" devRepo "--commit"))) (trainJobsArgs row))
+  (listAppend (listAppend (listAppend (list (str devRepo "/bin/asl") "train") (listAppend branches (list "--onto" "HEAD" "--repo" devRepo "--commit"))) (trainJobsArgs row)) (list "--limit-s" (n (mergeLimitOf row))))
 
 ; (:m :ref ADMIT-IS-MERGE :do "the merge train gets the admission logs of its units as --admitted: it skips what an admission proved green when the drift since the admitted tree reaches none of it and no toolchain file moved (train admitReuse!); no log, no flag")
 fn admittedArgs logs: (List String) -> (List String)
