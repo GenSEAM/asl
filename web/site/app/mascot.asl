@@ -1,5 +1,5 @@
 (module aslSite/app/mascot
-  :x [tailMark leon iconSvg easterBackdrop]
+  :x [tailMark leon iconSvg easterBackdrop leonTail]
   :i [(asl-html/html :a h)])
 
 fn tailPath -> String
@@ -23,13 +23,101 @@ fn tailMark size: String -> h/Node
 fn lid cx: String cy: String rx: String ry: String -> h/Node
   (h/ellipse [(h/cls "leon-lid") (h/attr "cx" cx) (h/attr "cy" cy) (h/attr "rx" rx) (h/attr "ry" ry)])
 
+fn fmt x: Float64 -> String
+  (let [(scaled (if (>= x 0.0) (+ (* x 100.0) 0.5) (- (* x 100.0) 0.5)))
+        (r (optionOr (float64ToInt64 scaled) 0))
+        (s (stringFromFloat64 (/ (int64ToFloat64 r) 100.0)))]
+    (if (stringEndsWith? s ".0") (optionOr (stringSlice s 0 (- (stringLength s) 2)) s) s))
+
+fn segLength depth: Int64 -> Float64
+  (optionOr (listGet [70.0 60.0 55.0 50.0 45.0 40.0 35.0] (- depth 1)) 0.0)
+
+fn segW1 depth: Int64 -> Float64
+  (optionOr (listGet [37.0 32.0 26.0 20.0 14.0 9.0 5.0] (- depth 1)) 0.0)
+
+fn segW2 depth: Int64 -> Float64
+  (optionOr (listGet [32.0 26.0 20.0 14.0 9.0 5.0 3.0] (- depth 1)) 0.0)
+
+fn tailShape length: Float64 w1: Float64 w2: Float64 -> String
+  (str "M 0 " (fmt (- 0.0 w1))
+       " C " (fmt (* length 0.4)) " " (fmt (* (- 0.0 (+ w1 w2)) 0.5))
+       ", " (fmt (* length 0.7)) " " (fmt (* (- 0.0 w2) 1.05))
+       ", " (fmt length) " " (fmt (- 0.0 w2))
+       " C " (fmt (+ length (* w2 0.6))) " " (fmt (* (- 0.0 w2) 0.5))
+       ", " (fmt (+ length (* w2 0.6))) " " (fmt (* w2 0.5))
+       ", " (fmt length) " " (fmt w2)
+       " C " (fmt (* length 0.7)) " " (fmt (* w2 1.05))
+       ", " (fmt (* length 0.4)) " " (fmt (* (+ w1 w2) 0.5))
+       ", 0 " (fmt w1)
+       " C " (fmt (* w1 0.55)) " " (fmt (* w1 0.55))
+       ", " (fmt (* w1 0.55)) " " (fmt (* (- 0.0 w1) 0.55))
+       ", 0 " (fmt (- 0.0 w1))
+       " Z")
+
+fn tailFillShape length: Float64 w1: Float64 w2: Float64 -> String
+  (str "M -3 " (fmt (- 0.0 w1))
+       " C " (fmt (* length 0.4)) " " (fmt (* (- 0.0 (+ w1 w2)) 0.5))
+       ", " (fmt (* length 0.7)) " " (fmt (* (- 0.0 w2) 1.05))
+       ", " (fmt length) " " (fmt (- 0.0 w2))
+       " C " (fmt (+ length (* w2 0.6))) " " (fmt (* (- 0.0 w2) 0.5))
+       ", " (fmt (+ length (* w2 0.6))) " " (fmt (* w2 0.5))
+       ", " (fmt length) " " (fmt w2)
+       " C " (fmt (* length 0.7)) " " (fmt (* w2 1.05))
+       ", " (fmt (* length 0.4)) " " (fmt (* (+ w1 w2) 0.5))
+       ", -3 " (fmt w1)
+       " C " (fmt (+ -3.0 (* w1 0.55))) " " (fmt (* w1 0.55))
+       ", " (fmt (+ -3.0 (* w1 0.55))) " " (fmt (* (- 0.0 w1) 0.55))
+       ", -3 " (fmt (- 0.0 w1))
+       " Z")
+
+fn tailLineShape length: Float64 w1: Float64 w2: Float64 -> String
+  (str "M 0 " (fmt (- 0.0 w1))
+       " C " (fmt (* length 0.4)) " " (fmt (* (- 0.0 (+ w1 w2)) 0.5))
+       ", " (fmt (* length 0.7)) " " (fmt (* (- 0.0 w2) 1.05))
+       ", " (fmt length) " " (fmt (- 0.0 w2))
+       " C " (fmt (+ length (* w2 0.6))) " " (fmt (* (- 0.0 w2) 0.5))
+       ", " (fmt (+ length (* w2 0.6))) " " (fmt (* w2 0.5))
+       ", " (fmt length) " " (fmt w2)
+       " C " (fmt (* length 0.7)) " " (fmt (* w2 1.05))
+       ", " (fmt (* length 0.4)) " " (fmt (* (+ w1 w2) 0.5))
+       ", 0 " (fmt w1))
+
+fn tailMarkArc length: Float64 w1: Float64 w2: Float64 -> String
+  (str "M " (fmt (* length 0.25)) " " (fmt (* (- 0.0 w1) 0.35))
+       " Q " (fmt (* length 0.5)) " " (fmt (* (- 0.0 w1) 0.55))
+       " " (fmt (* length 0.75)) " " (fmt (* (- 0.0 w2) 0.35)))
+
+fn tailSegment depth: Int64 -> h/Node
+  (let [(length (segLength depth)) (w1 (segW1 depth)) (w2 (segW2 depth))]
+    (h/g [(h/cls (str "tail-seg tail-seg-" (stringFromInt64 depth)))]
+      (listAppend
+        (if (= depth 1)
+          [(h/path [(h/cls "tail-shape") (h/attr "d" (tailShape (+ length 4.0) w1 w2)) (h/attr "fill" "#FFD8DF") (h/attr "stroke" "#682044") (h/attr "stroke-width" "5") (h/attr "stroke-linejoin" "round")])]
+          [(h/path [(h/cls "tail-fill") (h/attr "d" (tailFillShape (+ length 4.0) w1 w2)) (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
+           (h/path [(h/cls "tail-line") (h/attr "d" (tailLineShape (+ length 4.0) w1 w2)) (h/attr "fill" "none") (h/attr "stroke" "#682044") (h/attr "stroke-width" (if (>= depth 6) "4" "5")) (h/attr "stroke-linecap" "round") (h/attr "stroke-linejoin" "round")])])
+        (listAppend
+          (if (and (>= depth 2) (<= depth 5))
+            [(h/path [(h/cls "tail-mark") (h/attr "d" (tailMarkArc length w1 w2)) (h/attr "stroke" "#F49ABB") (h/attr "stroke-width" "3") (h/attr "fill" "none")])]
+            [])
+          (if (< depth 7)
+            [(h/g [(h/attr "transform" (str "translate(" (fmt length) ",0)"))]
+               [(tailSegment (+ depth 1))])]
+            [])))))
+
+fn leonTail -> h/Node
+  (h/svg [(h/cls "leon-tail") (h/attr "viewBox" "0 0 640 640") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
+    [(h/g [(h/attr "transform" "translate(90,424) rotate(100)")]
+       [(h/ellipse [(h/cls "tail-root") (h/attr "cx" "-14") (h/attr "cy" "14") (h/attr "rx" "46") (h/attr "ry" "32") (h/attr "transform" "rotate(-8 -14 14)") (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
+        (tailSegment 1)])])
+
 fn leon -> h/Node
   (h/div [(h/cls "leon")]
     [(h/div [(h/cls "leon-swing")]
-      [(h/img [(h/cls "leon-art") (h/src "/leon.webp") (h/alt "Leon the chameleon, the AgentSlang mascot") (h/attr "width" "640") (h/attr "height" "640")])
+      [(h/img [(h/cls "leon-art") (h/src "/leon-body.webp") (h/alt "Leon the chameleon, the AgentSlang mascot") (h/attr "width" "640") (h/attr "height" "640")])
+       (leonTail)
        (h/svg [(h/cls "leon-lids") (h/attr "viewBox" "0 0 1024 1024") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
          [(lid "574" "305" "80" "84")
-          (lid "811" "300" "33" "78")
+          (lid "814" "296" "33" "78")
           (h/path [(h/cls "leon-lash") (h/attr "d" "M 512 338 Q 574 392 636 338")])
           (h/path [(h/cls "leon-lash") (h/attr "d" "M 786 330 Q 811 372 836 330")])])])])
 

@@ -208,18 +208,34 @@ fn prose -> (List c/Rule)
    (r ".toc a" [(d "display" "inline-block") (d "padding" "6px 11px") (d "border" (str "1px solid " (v "line-strong"))) (d "font" (str "600 .72rem/1.2 " (mono))) (d "text-transform" "uppercase") (d "letter-spacing" ".06em") (d "text-decoration" "none") (d "color" (v "ink-2")) (d "background" (v "surface"))])
    (r ".toc a:hover" [(d "color" "#0b080d") (d "border-color" (v "signal")) (d "background" (v "signal"))])]
 
+fn curlPeak depth: Int64 -> Int64
+  (optionOr (listGet [0 -20 -35 -50 -65 -75 -80] (- depth 1)) 0)
+
+fn curlKeyframes depth: Int64 -> c/Rule
+  (c/keyframes (str "leon-curl-" (stringFromInt64 depth))
+    [(pair "0%,100%" [(d "transform" "rotate(0deg)")])
+     (pair "42%,58%" [(d "transform" (str "rotate(" (stringFromInt64 (curlPeak depth)) "deg)"))])])
+
+fn curlRule depth: Int64 -> c/Rule
+  (r (str ".tail-seg-" (stringFromInt64 depth))
+    [(d "animation" (str "leon-curl-" (stringFromInt64 depth) " 14s ease-in-out infinite"))
+     (d "animation-delay" (str "-" (stringFromInt64 (* depth 350)) "ms"))])
+
 fn mascot -> (List c/Rule)
-  [(r ".cham" [(d "display" "block") (d "fill" "none") (d "stroke" (v "signal")) (d "stroke-linecap" "round") (d "stroke-linejoin" "round") (d "overflow" "visible")])
+  (listAppend
+    [(r ".cham" [(d "display" "block") (d "fill" "none") (d "stroke" (v "signal")) (d "stroke-linecap" "round") (d "stroke-linejoin" "round") (d "overflow" "visible")])
    (r ".cham .branch" [(d "stroke" (v "signal-soft")) (d "stroke-opacity" ".68")])
    (r ".cham .branch-dash" [(d "stroke" (v "signal-soft")) (d "stroke-opacity" ".42") (d "stroke-dasharray" "5 5") (d "stroke-width" "2.4")])
    (r ".cham .leaf" [(d "stroke" (v "signal-soft")) (d "stroke-opacity" ".65") (d "fill" (v "signal-wash"))])
    (r ".leon" [(d "position" "absolute") (d "left" "27.5%") (d "bottom" "14%") (d "width" "40%") (d "aspect-ratio" "1/1") (d "transform" "rotate(-7deg)")])
-   (r ".leon-swing" [(d "position" "absolute") (d "inset" "0") (d "transform-origin" "50% 78%") (d "animation" "leon-breathe 9s ease-in-out infinite")])
+   (r ".leon-swing" [(d "position" "absolute") (d "inset" "0")])
    (r ".leon-art" [(d "display" "block") (d "width" "100%") (d "height" "100%")])
    (r ".leon-lids" [(d "position" "absolute") (d "inset" "0") (d "width" "100%") (d "height" "100%") (d "pointer-events" "none")])
    (r ".leon-lid" [(d "fill" (v "leon-skin")) (d "transform-box" "fill-box") (d "transform-origin" "50% 0") (d "transform" "scaleY(0)") (d "animation" "leon-blink 5.6s ease-in-out infinite")])
    (r ".leon-lash" [(d "fill" "none") (d "stroke" (v "leon-line")) (d "stroke-width" "9") (d "stroke-linecap" "round") (d "opacity" "0") (d "animation" "leon-lash 5.6s ease-in-out infinite")])
-   (c/keyframes "leon-breathe" [(pair "0%,100%" [(d "transform" "rotate(1.2deg)")]) (pair "50%" [(d "transform" "rotate(-1.2deg)")])])
+   (r ".leon-tail" [(d "position" "absolute") (d "inset" "0") (d "width" "100%") (d "height" "100%") (d "pointer-events" "none") (d "overflow" "visible")])
+   (r ".tail-seg" [(d "transform-box" "view-box") (d "transform-origin" "0 0") (d "will-change" "transform")])
+   (r ".tail-root" [(d "fill" "#FFD8DF")])
    (c/keyframes "leon-blink" [(pair "0%,91%,100%" [(d "transform" "scaleY(0)")]) (pair "94%,97%" [(d "transform" "scaleY(1)")])])
    (c/keyframes "leon-lash" [(pair "0%,92%,99%,100%" [(d "opacity" "0")]) (pair "94%,97%" [(d "opacity" "1")])])
    (r ".corner-branch-svg" [(d "position" "absolute") (d "left" "0") (d "bottom" "0") (d "width" "100%") (d "height" "auto") (d "overflow" "visible")])
@@ -242,6 +258,7 @@ fn mascot -> (List c/Rule)
    (r ".cham .pupil" [(d "fill" (v "signal")) (d "stroke" "none")])
    (r ".cham.small" [(d "width" "28px") (d "height" "28px")])
    (r ".cham.large" [(d "width" "100%") (d "max-width" "320px") (d "height" "auto") (d "object-fit" "contain") (d "margin" "0 auto") (d "filter" (str "drop-shadow(0 14px 32px " (v "signal-glow") ")"))])]
+    (listAppend (map curlKeyframes (range 2 8)) (map curlRule (range 2 8))))
 
 fn sheet -> (List c/Rule)
   (listAppend (tokenRules) (listAppend (base) (listAppend (layout) (listAppend (chrome) (listAppend (type) (listAppend (hero) (listAppend (panels) (listAppend (prose) (mascot)))))))))
