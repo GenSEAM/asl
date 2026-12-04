@@ -186,17 +186,17 @@ h1,h2,h3,h4,p,ul,ol,figure,pre,blockquote{margin:0}
 .cham .pupil{fill:var(--signal);stroke:none}
 .cham.small{width:28px;height:28px}
 .cham.large{width:100%;max-width:320px;height:auto;object-fit:contain;margin:0 auto;filter:drop-shadow(0 14px 32px var(--signal-glow))}
-@keyframes leon-curl-2{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-23deg)}}
-@keyframes leon-curl-3{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-27deg)}}
-@keyframes leon-curl-4{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-31deg)}}
-@keyframes leon-curl-5{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-35deg)}}
-@keyframes leon-curl-6{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-39deg)}}
-@keyframes leon-curl-7{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-43deg)}}
-@keyframes leon-curl-8{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-47deg)}}
-@keyframes leon-curl-9{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-51deg)}}
-@keyframes leon-curl-10{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-55deg)}}
-@keyframes leon-curl-11{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-59deg)}}
-@keyframes leon-curl-12{0%,100%{transform:rotate(-5deg)}42%,58%{transform:rotate(-63deg)}}
+@keyframes leon-curl-2{0%,100%{transform:rotate(-23deg)}42%,58%{transform:rotate(-14deg)}}
+@keyframes leon-curl-3{0%,100%{transform:rotate(-27deg)}42%,58%{transform:rotate(-16deg)}}
+@keyframes leon-curl-4{0%,100%{transform:rotate(-31deg)}42%,58%{transform:rotate(-18deg)}}
+@keyframes leon-curl-5{0%,100%{transform:rotate(-35deg)}42%,58%{transform:rotate(-20deg)}}
+@keyframes leon-curl-6{0%,100%{transform:rotate(-39deg)}42%,58%{transform:rotate(-22deg)}}
+@keyframes leon-curl-7{0%,100%{transform:rotate(-43deg)}42%,58%{transform:rotate(-24deg)}}
+@keyframes leon-curl-8{0%,100%{transform:rotate(-47deg)}42%,58%{transform:rotate(-26deg)}}
+@keyframes leon-curl-9{0%,100%{transform:rotate(-51deg)}42%,58%{transform:rotate(-28deg)}}
+@keyframes leon-curl-10{0%,100%{transform:rotate(-55deg)}42%,58%{transform:rotate(-30deg)}}
+@keyframes leon-curl-11{0%,100%{transform:rotate(-59deg)}42%,58%{transform:rotate(-32deg)}}
+@keyframes leon-curl-12{0%,100%{transform:rotate(-63deg)}42%,58%{transform:rotate(-34deg)}}
 .tail-seg-2{animation:leon-curl-2 14s ease-in-out infinite;animation-delay:-350ms}
 .tail-seg-3{animation:leon-curl-3 14s ease-in-out infinite;animation-delay:-700ms}
 .tail-seg-4{animation:leon-curl-4 14s ease-in-out infinite;animation-delay:-1050ms}

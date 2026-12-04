@@ -214,10 +214,13 @@ fn curlBase depth: Int64 -> Int64
 fn curlPeak depth: Int64 -> Int64
   (optionOr (listGet [0 -18 -22 -26 -30 -34 -38 -42 -46 -50 -54 -58] (- depth 1)) 0)
 
+fn curlHalf depth: Int64 -> Int64
+  (optionOr (listGet [0 -9 -11 -13 -15 -17 -19 -21 -23 -25 -27 -29] (- depth 1)) 0)
+
 fn curlKeyframes depth: Int64 -> c/Rule
   (c/keyframes (str "leon-curl-" (stringFromInt64 depth))
-    [(pair "0%,100%" [(d "transform" (str "rotate(" (stringFromInt64 (curlBase depth)) "deg)"))])
-     (pair "42%,58%" [(d "transform" (str "rotate(" (stringFromInt64 (+ (curlBase depth) (curlPeak depth))) "deg)"))])])
+    [(pair "0%,100%" [(d "transform" (str "rotate(" (stringFromInt64 (+ (curlBase depth) (curlPeak depth))) "deg)"))])
+     (pair "42%,58%" [(d "transform" (str "rotate(" (stringFromInt64 (+ (curlBase depth) (curlHalf depth))) "deg)"))])])
 
 fn curlRule depth: Int64 -> c/Rule
   (r (str ".tail-seg-" (stringFromInt64 depth))
