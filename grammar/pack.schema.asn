@@ -1,0 +1,19 @@
+(:schema :id pack :v 1 :level L3 :date "2026-11-29" :status draft :ev (KP-MODEL KNOWLEDGE-PACKS)
+  :validates "packs/*.asn rows (:pack ...) of any package that names them"
+  :validator (:module "asl-know/pack" :fn "packsOf" :exit "err names the row and key; duplicate id names both sources")
+  :row (:pack :required (id kind layer body) :optional (on tokens src))
+  :kindEnum (rule card practice template guide)
+  :kindOrder (rule practice template card guide)
+  :kindMeaning ((rule "must or never; built-in only") (card "what exists") (practice "how we do it here") (template "a design approach or skeleton") (guide "prefer, fast, limit rows of a package"))
+  :layerEnum (L0 L1 L2 L3)
+  :layerBudgetTokens (:L1 1500 :L2 300 :L3 3000 :tokensBy bytes36 :status proposed :adoptGate KP-AB)
+  :id "ns/name; ns is the providing package; an id appears once across all sources"
+  :tokens "integer; absent means bytes of the rendered body * 5 + 17, divided by 18 (bytes/3.6, as asl-know render)"
+  :on (:default always
+       :grammar ((all P...) (any P...) (not P) (words w...) (paths g...) (pkgs p...) (phase x...) (role x...) (client x...) (err code...) (fact f...) always)
+       :facts (:words "task words, lower case" :paths "files named or owned" :pkgs "packages those paths fall in" :phase "plan implement grade" :role "writer grader planner" :client "leon claude codex agy" :err "codes in the last receipt" :flags "boolean facts of harness5; (fact f) is also true when f equals phase, role or client")
+       :glob "* spans one path segment, ** spans segments"
+       :harness5 "a (:layer :when (a b) :unless (c)) row reads as (all (fact a b) (not (any (fact c))))")
+  :score (:note "0 means no match; a match scores 1 per boolean leaf, 100 per err code, 10000 per path glob or package, 1 per task word; all sums its children and is 0 when any child is 0, any sums, not scores 1")
+  :rank "layer filter, then kind order, then score descending, then id"
+  :fill "packs in rank order are taken while their tokens fit the layer budget; the first pack that does not fit and every later one are dropped and named in :dropped")
