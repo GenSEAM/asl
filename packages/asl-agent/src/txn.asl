@@ -2,7 +2,7 @@
   :x [RVal AslRun TxnStep TxnPrep AbortAid WidenItem Effect FileText
       execTxn! execEditUnit! txnPrepare txnFinish! serReceipt serValue balanceAid balanceFix balanceRepair txnRefusal abortAid! abortAidOn applySteps stepsOf
       intelSubop widenWanted widenPick widenForm widenToSymbol! insideRoot normPath parseEffects loadEffects! checkEffect readText! splitLines outlineItems stripRightAt
-      langForPath tryRepairText! orderSubs moduleHints moduleOf importsOf expectedModule txnSubs retryTemplate largeFileHint replyUnits! outlineRows]
+      langForPath tryRepairText! orderSubs moduleHints moduleOf importsOf expectedModule txnSubs retryTemplate largeFileHint replyUnits!]
   :i [(aslAgent/core :a c)
       (aslAgent/diff :a diff)
       (aslAgent/pathResolve :a pres)
@@ -576,28 +576,6 @@ fn outlineItems s: String n: Int64 p: Int64 acc: (List WidenItem) -> (List Widen
           (outlineItems s n (+ p 1) acc))))
     (else (outlineItems s n (+ p 1) acc)))
 
-; (:m :ref TP-OUTLINE-IMPACT :do "an ASL outline answers in compact rows \"name start-end kind\" inside :items [...] while other languages still answer (:item ...) forms, so both shapes are read")
-fn compactRow row: String -> (Option WidenItem)
-  (let [ws (stringSplit row " ")
-        rg (stringSplit (optionOr (listGet ws 1) "") "-")
-        a (optionOr (listGet rg 0) "")
-        b (optionOr (listGet rg 1) "")]
-    (if (and (= (listLength rg) 2) (and (allDigits a) (and (allDigits b) (>= (listLength ws) 3))))
-      (some (widenItem (intAt a 0 (stringLength a)) (intAt b 0 (stringLength b)) (optionOr (listGet ws 0) "") (optionOr (listGet ws 2) "")))
-      none))
-
-fn compactItems s: String -> (List WidenItem)
-  (match (stringIndexOf s ":items [\"")
-    (none (list))
-    ((some i) (let [rest (c/sliceOf s (+ i 9) (stringLength s))
-                    e (optionOr (stringIndexOf rest "\"]") 0)]
-                (fold (fn [acc r] (match (compactRow r) ((some w) (listAppend acc (list w))) (none acc)))
-                      (list) (stringSplit (c/sliceOf rest 0 e) "\" \"")))))
-
-fn outlineRows s: String -> (List WidenItem)
-  (let [full (outlineItems s (stringLength s) 0 (list))]
-    (if (listEmpty? full) (compactItems s) full))
-
 fn widenKinds -> (List String)
   (list "def" "class" "function" "method" "fn" "struct" "impl" "module")
 
@@ -618,7 +596,7 @@ fn linesKeep text: String -> (List String)
 fn widenPick start: Int64 end: Int64 exit: Int64 stdout: String file: FileText readCap: Int64 -> (Option WidenItem)
   (let [around (filter (fn [w] (match w ((widenItem a b _ k)
                                        (and (listContains? (widenKinds) k) (and (<= a start) (and (>= b end) (not (and (= a start) (= b end)))))))))
-                 (outlineRows stdout))]
+                 (outlineItems stdout (stringLength stdout) 0 (list)))]
     (if (or (!= exit 0) (listEmpty? around))
       none
       (let [inner (fold (fn [best w] (if (< (span w) (span best)) w best)) (c/firstOf around) (c/restOf around))]

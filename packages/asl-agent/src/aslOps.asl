@@ -587,7 +587,7 @@ fn formatReadBody content: String cap: Int64 totalLines: (Option Int64) mStart: 
       (else (pair content content))))
 
 fn parseOutlineItems stdout: String -> String
-  (let [items (t/outlineRows stdout)]
+  (let [items (t/outlineItems stdout (stringLength stdout) 0 (list))]
     (stringJoin
       (map (fn [w] (match w ((t/widenItem a b nm kd) (str (stringFromInt64 a) "-" (stringFromInt64 b) " " kd " " nm))))
         items)
