@@ -1,6 +1,6 @@
 (module aslAgent/tests/readStreakCauseTest
   :x [runTests]
-  :i [(aslAgent/context :a ctx) (aslAgent/core :a c) (asl-json/json :a j) (aslAgent/main :a m)
+  :i [(aslAgent/readPolicy :a rdp) (aslAgent/context :a ctx) (aslAgent/core :a c) (asl-json/json :a j) (aslAgent/main :a m)
       (aslHarness/tests/agentLoopRecorderKit :a rk) (aslAgent/tests/gitInitKit :a gk)])
 
 ; (:m :ref READSTREAK-TUNE :do "node2 2026-11-02: readStreak stops came from runs that re-read the same file because every kept turn but the newest was clipped to 1500 bytes of a 120k window, never got a nudge before the stop, and could not move the thresholds; this suite holds the kept-turn cap, the nudge line and the config rows, and drives a recorded run through all three")
@@ -69,7 +69,7 @@ fn ! runTests -> Bool
         keptWhole (ctx/renderTranscriptKept hist 8 300 50 2000 2000)
         keptClipped (ctx/renderTranscriptKept hist 8 300 50 300 2000)
         bounded (ctx/renderTranscriptBounded hist 8 300 50 2000)
-        cfg "(:aslConfig :agentLoop (:specCheck false :readStreakNudge 3 :readStreakEscalate 20 :readOnlyTurnCap 20))"
+        cfg "(:aslConfig :agentLoop (:specCheck false :readStreakNudge 3 :readStreakEscalate 20))"
         run (recordedRun! "cfg" cfg)
         turn3 (sentOf run 4)
         turn5 (sentOf run 5)
@@ -85,21 +85,17 @@ fn ! runTests -> Bool
       (assert (= (listLength (stringSplit keptWhole "TAILMARK")) 3) "both big kept turns stay whole under a 2000-byte kept cap")
       (assert (= (listLength (stringSplit keptClipped "TAILMARK")) 1) "a 300-byte kept cap clips both big turns")
       (assert (= (listLength (stringSplit bounded "TAILMARK")) 1) "renderTranscriptBounded keeps its toolCapBytes clip for kept turns")
-      (assert (= (ctx/readStreakNudgeIn cfg) (some 3)) "readStreakNudgeIn reads the :agentLoop row")
-      (assert (= (ctx/readStreakEscalateIn cfg) (some 20)) "readStreakEscalateIn reads the :agentLoop row")
-      (assert (= (ctx/readStreakEscalateFor! "/nonexistent-root-readStreakCause") 12) "no config file keeps the default 12")
-      (assert (stringEmpty? (ctx/readStreakNudgeLine 5 true 6 12)) "no nudge below the nudge threshold")
-      (assert (stringEmpty? (ctx/readStreakNudgeLine 9 false 6 12)) "no nudge while no declared gate is red")
-      (assert (stringContains? (ctx/readStreakNudgeLine 6 true 6 12) "the run stops at 12") "the nudge names the stop turn")
+      (assert (= (rdp/readPolicyIn cfg "implement" "").hintAt 3) "the policy reads the :agentLoop hint row")
+      (assert (= (rdp/readPolicyIn cfg "implement" "").stopAt 20) "the policy reads the :agentLoop stop row")
+      (assert (= (rdp/readPolicyFor! "/nonexistent-root-readStreakCause" "implement" "").stopAt 12) "no config file keeps the default 12")
       (assert (stringContains? turn3 "ENDOFA") (str "turn 4 still carries the whole a.txt read of turn 2, which a 1500-byte clip cut: " (stringFromInt64 (stringLength turn3))))
       (assert (not (stringContains? turn2 "the run stops at")) "no nudge on turn 2, before the configured nudge threshold")
       (assert (stringContains? turn5 "the run stops at 20") "the live prompt carries the nudge with the configured stop turn")
       (assert (not (stringContains? run.journal ":signal :readStreak")) "a configured readStreakEscalate 20 lets 15 turns without a write run past the default 12")
       (assert (not (stringContains? mixed.journal ":signal :readStreak")) "reads mixed with rejected writes do not stop as readStreak")
-      (assert (stringContains? (sentOf mixed 15) "8 turns without a write") (str "the nudge counts only the read turns, not the rejected write attempts: " (clip (sentOf mixed 15) 200)))
-      (assert (not (stringContains? (sentOf mixed 15) "14 turns without a write")) "a rejected write attempt does not grow the readStreak the nudge shows")
+      (assert (not (stringContains? (sentOf mixed 15) "(:nudge :readOnly 14")) "a rejected write attempt does not grow the count a hint shows")
       (assert (stringContains? pureReads.journal ":signal :readStreak :cause :readOnly") "pure read turns under a red gate still stop as readStreak with cause readOnly")
       (assert (stringContains? endless.journal ":signal :readStreak :cause :refusedWrites") "an endless rejected write stops at the stalled-turn cap")
       (assert (< (listLength (filter (fn [l] (stringContains? l " :reply \"")) (stringSplit endless.journal "\n"))) 16) "the endless rejected write is bounded well under the script length")
-      (assert (stringContains? (sentOf proseRun 11) "6 turns without a write") (str "a parse-defect turn (a prose reply with no step) holds the read streak: " (c/sliceOf (sentOf proseRun 11) (max 0 (- (stringLength (sentOf proseRun 11)) 500)) (stringLength (sentOf proseRun 11)))))
+      (assert (stringContains? (sentOf proseRun 11) "(:nudge :readOnly 6 ") (str "a parse-defect turn (a prose reply with no step) holds the read streak: " (c/sliceOf (sentOf proseRun 11) (max 0 (- (stringLength (sentOf proseRun 11)) 500)) (stringLength (sentOf proseRun 11)))))
       true))

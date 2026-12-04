@@ -1,6 +1,6 @@
 (module asl-tools/coord/planImport
   :x [PlanRow Report rowsOf rowsOfIn importable? needOf resolve refreshable? ownsLive? staleOwns autofillPick plan! planIn! report main]
-  :i [(asl-tools/coord/journal :a cj) (asl-tools/coord/store :a st) (asl-tools/fleet/model :a fm) (asl-parser/reader :a rd)])
+  :i [(asl-tools/coord/journal :a cj) (asl-tools/coord/store :a st) (asl-tools/fleet/model :a fm) (asl-parser/reader :a rd) (asl-tools/coord/briefCheck :a bc)])
 
 ; (:m :ref COND4 :do "plan import: the ledger's (:u :id X ...) rows that are marked :auto true, or :queue conductor, and carry a :do become store tasks (:owns, :reads, :gate, :channel, :after) with the :do text as tasks/ID.txt; idempotent by row id (a unit already in the store is skipped, never rewritten); a row whose :owns or :gate is missing, or whose :after names something that will not be in the store, is parked in <store>/parked.asn with its :need and nothing is guessed; the ledger is only read")
 
@@ -220,9 +220,13 @@ fn ! planIn! text: String store: String base: String dry: Bool lane: String -> (
       (let [(inStore (map (fn [(u st/Task)] -> String u.id) units))
             (rows (rowsOfIn text lane))
             (fresh (filter (fn [(r PlanRow)] -> Bool (not (listContains? inStore r.id))) rows))
-            (keep (resolve fresh inStore))
+            (keep0 (resolve fresh inStore))
+            (checks (bc/checkAll! store (map (fn [(r PlanRow)] -> (Pair String (Pair String (Pair (List String) String))) (pair r.id (pair r.doc (pair r.owns r.gate)))) (filter (fn [(r PlanRow)] -> Bool (listContains? keep0 r.id)) fresh)) dry))
+            (refusals (map (fn [(c bc/Check)] -> (Pair String String) (pair c.unit (if (= c.verdict "pending") "briefPending" (str "needsPlan :why " (st/q c.why))))) (filter (fn [(c bc/Check)] -> Bool (!= c.verdict "ok")) checks)))
+            (keep (if (listEmpty? refusals) keep0 (resolve (filter (fn [(r PlanRow)] -> Bool (not (listAny? (fn [(x (Pair String String))] -> Bool (= (pairFirst x) r.id)) refusals))) fresh) inStore)))
+
             (parked (filter (fn [(r PlanRow)] -> Bool (not (listContains? keep r.id))) fresh))
-            (needs (map (fn [(r PlanRow)] -> (Pair PlanRow String) (pair r (let [(n (needOf r (listAppend inStore keep)))] (if (stringEmpty? n) "after" n)))) parked))
+            (needs (map (fn [(r PlanRow)] -> (Pair PlanRow String) (pair r (match (listFind (fn [(x (Pair String String))] -> Bool (= (pairFirst x) r.id)) refusals) ((some x) (pairSecond x)) ((none) (let [(m (needOf r (listAppend inStore keep)))] (if (stringEmpty? m) "after" m)))))) parked))
             (_ (if dry () (let [(_ (dirCreate (str store "/tasks")))] ())))
             (results (map (fn [(r PlanRow)] -> (Pair String (Result String String))
                             (pair r.id

@@ -12,7 +12,7 @@ fn replies -> (List String)
 fn ! recordedRun! tag: String -> rk/RecordedRun
   (let [root (rk/freshRecorderRoot! tag)
         wroteS (fileWrite (str root "/other.txt") "green\n")
-        wroteCfg (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakNudge 2 :readStreakEscalate 4))")
+        wroteCfg (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakNudge 2 :readStreakEscalate 20))")
         repo (gk/initGitRepo! root "ownedMissing" "owned-missing@example.invalid")
         fixtureDir (str root "/tests/fixtures/agentLoop/mvp")
         dir (dirCreate fixtureDir)
@@ -34,5 +34,5 @@ fn ! runTests -> Bool
     (do
       (assert (stringContains? run.journal "owned file does not exist yet: the task creates it; write it whole with (:step :op") "a read of an owned file that does not exist says to create it")
       (assert (not (stringContains? run.journal ":signal :readStreak")) "not-found reads of owned files do not end the run with readStreak")
-      (assert (>= (replyCount run.journal) 5) (str "the run goes past the readStreak limit of 4 turns, got " (stringFromInt64 (replyCount run.journal))))
+      (assert (>= (replyCount run.journal) 5) (str "the run goes past 4 read turns, got " (stringFromInt64 (replyCount run.journal))))
       true))

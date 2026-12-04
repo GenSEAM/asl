@@ -157,7 +157,7 @@ fn ! scriptAsserts -> Bool
       (assert (stringContains? vacuous.journal "(:turn 1 :signal :greenDoneHeld") "it is the first turn")
       (assert (sentCarries vacuous.journal 2 "(:gateVacuous ") "the writer gets the (:gateVacuous) form on the next turn")
       (assert (stringContains? (receiptLine vacuous.receipt) "(:agentReceipt :status :ok") (str "the run that then adds the check ends ok: " (receiptLine vacuous.receipt)))
-      (assert (stringContains? streak.journal ":signal :readStreak :reason \"3 turns without a write while a gate is red\"") (str "with :readStreakEscalate 3 the run stops on its read streak: " (receiptLine streak.receipt)))
+      (assert (stringContains? streak.journal ":signal :readStreak :cause :readOnly :reason \"3 turns without a write while a gate is red\"") (str "with :readStreakEscalate 3 the run stops on its read streak: " (receiptLine streak.receipt)))
       (assert (= (replyTurns streak.journal) 5) (str "the two (:step@@) turns hold the streak, so it reaches 3 only on turn 5 (gate, read, read), got " (stringFromInt64 (replyTurns streak.journal)) " turns"))
       (assert (= (listLength (heldTurns capped.journal)) 2) (str "a writer that never fixes the gate is held gateVacuousRounds (2) times: " (stringJoin (heldTurns capped.journal) " | ")))
       (assert (stringContains? (receiptLine capped.receipt) ":stop gateIntegrity") (str "and then fails gateIntegrity as before: " (receiptLine capped.receipt)))

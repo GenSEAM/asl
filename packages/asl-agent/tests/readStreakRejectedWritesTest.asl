@@ -8,7 +8,7 @@
 fn ! recordedRun! tag: String replies: (List String) -> rk/RecordedRun
   (let [root (rk/freshRecorderRoot! tag)
         wroteS (fileWrite (str root "/subject.txt") "green\n")
-        wroteCfg (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 4 :readStreakNudge 3 :stalledTurnCap 50 :readOnlyTurnCap 50))")
+        wroteCfg (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 4 :readStreakNudge 3 :stalledTurnCap 50))")
         repo (gk/initGitRepo! root "readStreakRej" "read-streak-rej@example.invalid")
         fixtureDir (str root "/tests/fixtures/agentLoop/mvp")
         dir (dirCreate fixtureDir)

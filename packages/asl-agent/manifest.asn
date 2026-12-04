@@ -45,6 +45,7 @@
    "aslAgent/poolServe"
    "aslAgent/providers"
    "aslAgent/remoteOps"
+   "aslAgent/readPolicy"
    "aslAgent/reply"
    "aslAgent/retry"
    "aslAgent/runLoop"

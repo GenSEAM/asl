@@ -1,4 +1,4 @@
-(module asl-ir/link :x [LinkUnit LinkAcc elaborateUnits loadClosure! loadClosureWith! loadClosureOver! linkEntryOver! linkEntryWith! linkUnits linkWith! linkEntry! linkWithBare! linkEntryBare! lowerSourceWith lowerSourceLinked! preludePath lowerPrelude importForms firstByName firstRecordByName allFunctions emptyUnit nativeOverlayDir overlayUnit! overlayUnitAt! linkUnitsWith linkUnitsWithBareEntry rewriteModuleBuiltins rewriteModuleBuiltinsAgainst definedNames functionBuiltinRefs] :i [(asl-ir/types :a ty) (asl-ir/lower :a low) (asl-ir/verify :a vfy) (asl-parser/ast :a ast) (asl-checker/resolve :a r) (asl-checker/check :a chk)])
+(module asl-ir/link :x [LinkUnit LinkAcc dedupeIdentical duplicateModules elaborateUnits loadClosure! loadClosureWith! loadClosureOver! linkEntryOver! linkEntryWith! linkUnits linkWith! linkEntry! linkWithBare! linkEntryBare! lowerSourceWith lowerSourceLinked! preludePath lowerPrelude importForms firstByName firstRecordByName allFunctions emptyUnit nativeOverlayDir overlayUnit! overlayUnitAt! linkUnitsWith linkUnitsWithBareEntry rewriteModuleBuiltins rewriteModuleBuiltinsAgainst definedNames functionBuiltinRefs] :i [(asl-ir/types :a ty) (asl-ir/lower :a low) (asl-ir/verify :a vfy) (asl-parser/ast :a ast) (asl-checker/resolve :a r) (asl-checker/check :a chk)])
 
 (schema LinkUnit
   (:f path String)
@@ -163,9 +163,32 @@ fn ! loadClosureOver! entryPath: String overrides: (Map String String) -> (Resul
 fn ! linkEntryOver! entryPath: String overrides: (Map String String) -> (Result ty/SsaModule (List ty/IrDiag))
   (linkEntryWith! entryPath (overrideIndex overrides))
 
+; (:m :ref LINK-DUP-MODULE-PARALLEL :do "one module identity is its name and the digest of its text: two paths declaring one module with the same parsed text (the release copy and a staged mirror copy a concurrent run made visible to one closure) are one unit, the first path, and every import of the other path is pointed at it; texts that differ stay ERR_LINK_DUPLICATE_MODULE, so a real clash still fails loud")
+fn sameText? a: LinkUnit b: LinkUnit -> Bool
+  (match (mapGet a.positions "@sha256")
+    ((some x) (= (mapGet b.positions "@sha256") (some x)))
+    ((none) false))
+
+fn dedupeIdentical units: (List LinkUnit) -> (List LinkUnit)
+  (let [(st (fold (fn [(acc (Pair (List LinkUnit) (Pair (Map String LinkUnit) (Map String String)))) (u LinkUnit)] -> (Pair (List LinkUnit) (Pair (Map String LinkUnit) (Map String String)))
+                    (let [(byName (pairFirst (pairSecond acc)))
+                          (remap (pairSecond (pairSecond acc)))]
+                      (match (mapGet byName u.name)
+                        ((some v) (if (and (!= v.path u.path) (sameText? v u))
+                                    (pair (pairFirst acc) (pair byName (mapSet remap u.path v.path)))
+                                    (pair (cons u (pairFirst acc)) (pair byName remap))))
+                        ((none) (pair (cons u (pairFirst acc)) (pair (mapSet byName u.name u) remap))))))
+                  (pair (list) (pair (mapEmpty) (mapEmpty))) units))
+        (remap (pairSecond (pairSecond st)))]
+    (if (listEmpty? (mapKeys remap))
+      units
+      (map (fn [(u LinkUnit)] -> LinkUnit
+             (with u :imports (map (fn [(imp (Pair String String))] -> (Pair String String) (pair (pairFirst imp) (optionOr (mapGet remap (pairSecond imp)) (pairSecond imp)))) u.imports)))
+           (listReverse (pairFirst st)))))
+
 fn ! loadClosureWith! entryPath: String ix: r/ModIndex -> (Result (List LinkUnit) (List ty/IrDiag))
   (let [(st (visit! (LoadState :units (list) :seen (mapEmpty) :diags (list) :index ix) entryPath))
-        (units (elaborateUnits (listReverse st.units)))
+        (units (elaborateUnits (dedupeIdentical (listReverse st.units))))
         (diags (listAppend (listAppend (listAppend (listReverse st.diags) (duplicateModules units)) (reservedPreludeNameDiags units)) (entryDiags units)))]
     (if (listEmpty? diags) (ok units) (err diags)))
 

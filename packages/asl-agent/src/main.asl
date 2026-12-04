@@ -3,7 +3,7 @@
       ResumeTurn ResumeState RunArgs resumeReport journalResume journalModeHint
       NeedsConfirm OwnsRejection Usage Batching LoopResult formatReceipt stopCause lastStepIn readsIn unnamedOnly? shapeRow repairedIn streakIn readAtOf opRowAt readsTop readsKeyChars receiptFieldsIn receiptFieldNames
       formatDryRun MainResult supportedBackends defaultModel liveAdvisor liveReviewer liveHooks! liveOwnsItems liveUsage livePlan
-      providerUsageLine liveJournalUsage! liveProviderRetry! liveProviderWait! providerWaitSleep! liveBody! attractorProvider validPrefix? prefixDrop focusTail parentWatch! parentUnwatch! loopResultOf toolRootOr resumed runArgsOf toolRootUsable? nextReadStreakOf opKey stalledTurnCapIn readOnlyTurnCapIn readOnlyOps worktreeDigest! reuseGateDigest? readOnlyEntry? refusedWriteEntry? readOnlyTail redBefore? baselineRan? baselineVerdicts? baselineRanWith? heldRounds rereadEntry? opRowText dedupeReadOps modelEscalationReason modelEscalationReceipt escalateUnread escalateRefusal writeAttempt? servedAlias servedLine servedIn Checked Valid valid invalid checkInvocation liveTurn! appendRetryLines! paramHas LiveAsk LiveSession LivePrep prepared prepRejected liveSetup! liveResult liveAsk! liveApply! liveGone! parentGone? wallLeft graderWall runArgsOf servedContextTokensIn main mainCli mainWithRoots effectiveAttractor attractorTurnNames repairCardTail! syntaxRepair?]
+      providerUsageLine liveJournalUsage! liveProviderRetry! liveProviderWait! providerWaitSleep! liveBody! attractorProvider validPrefix? prefixDrop focusTail parentWatch! parentUnwatch! loopResultOf toolRootOr resumed runArgsOf toolRootUsable? nextReadStreakOf opKey readOnlyOps worktreeDigest! reuseGateDigest? readOnlyEntry? refusedWriteEntry? readOnlyTail redBefore? baselineRan? baselineVerdicts? baselineRanWith? heldRounds rereadEntry? opRowText dedupeReadOps modelEscalationReason modelEscalationReceipt escalateUnread escalateRefusal writeAttempt? servedAlias servedLine servedIn Checked Valid valid invalid checkInvocation liveTurn! appendRetryLines! paramHas LiveAsk LiveSession LivePrep prepared prepRejected liveSetup! liveResult liveAsk! liveApply! liveGone! parentGone? wallLeft graderWall runArgsOf servedContextTokensIn main mainCli mainWithRoots effectiveAttractor attractorTurnNames repairCardTail! syntaxRepair?]
   :i [(aslAgent/core :a c) (asl-text/string :a ts)
       (aslAgent/gateLimit :a gl)
       (aslAgent/diff :a diff)
@@ -32,7 +32,7 @@
       (asl-tools/fleet/run :a fr)
       (asl-json/json :a j)
       (aslAgent/grounding :a gr)
-      (aslAgent/knowWiring :a kw)])
+      (aslAgent/knowWiring :a kw) (aslAgent/readPolicy :a rdp)])
 
 (schema Invocation
   (:f params (List (Pair String j/Json)))
@@ -1218,10 +1218,6 @@ fn withDoneStreak st: ls/LoopState n: Int64 -> ls/LoopState
 fn failedReceipts? receipts: String -> Bool
   (or (stringContains? receipts ":status :rejected") (or (stringContains? receipts ":status :error") (stringContains? receipts ":status :failed")))
 
-; (:m :ref LEON-OWNED-MISSING :do "node2 2026-11-03: 13 of 18 readStreak stops read owned files that do not exist yet and got not-found answers; a turn of not-found reads extends the streak at most notFoundStreakCap turns in a row, counted in the LoopState notFoundStreak field")
-fn notFoundStreakCap -> Int64
-  2
-
 ; (:m :ref AGENT-AUDIT-FIX :do "K9 (180426873) answers a read of an owned file that does not exist yet as ok with the write shape, no error code, so such turns counted as plain reads again and the run ended in readStreak (ownedMissingTest red since then); the read is known by its note and still extends the streak at most notFoundStreakCap turns")
 fn notFoundReceipts? receipts: String -> Bool
   (or (stringContains? receipts "ERR_FILE_NOT_FOUND") (or (stringContains? receipts "ERR_SYMBOL_NOT_FOUND") (stringContains? receipts (ao/ownedNewNote))))
@@ -1990,19 +1986,10 @@ fn duplicateOpsNote dropped: Int64 -> String
     (str "(:duplicateOps :dropped " (stringFromInt64 dropped) " :do \"identical read steps in one reply run once; send each step once\")")
     "")
 
-; (:m :ref READSTREAK-WRITE-ATTEMPT :do "readStreak, the count the live nudge shows, grows only on turns that read or ran: a turn that attempted a write, edit, delete or txn and persisted nothing, a parse defect and a malformed reply hold it; the stops keep their own caps (stalledTurnCap cause refusedWrites, malformedStreak, readOnlyTurnCap)")
+; (:m :ref READSTREAK-WRITE-ATTEMPT :do "readStreak, the count the live nudge shows, grows only on turns that read or ran: a turn that attempted a write, edit, delete or txn and persisted nothing, a parse defect and a malformed reply hold it; the stops keep their own caps (stalledTurnCap cause refusedWrites, malformedStreak, readStreakEscalate)")
 ; (:m :ref LEON-YIELD-F2 :do "node2 2026-11-04: in 123 of 217 readStreak stops the model was writing and every write was refused, yet only a persisted write reset the streak; a turn that attempted a write or edit and persisted nothing counts like a not-found read, extending the streak at most notFoundStreakCap turns in a row; repeatFailure still guards identical refused content")
 fn writeAttempt? ops: (List (List (Pair String c/KvVal))) -> Bool
   (listAny? (fn [o] (listContains? (list "write" "edit" "replaceDef" "txn" "delete") (liveOpName o))) ops)
-
-; (:m :ref LEON-YIELD-F2B :do "audit: after one persisted write, refused writes on every turn were stopped only by wallBudget; stalledTurnCap (adopted 12, :agentLoop :stalledTurnCap in the run root's .asl.config.asn) consecutive turns that persisted nothing and read a missing file or attempted a write or edit stop the run as readStreak with cause refusedWrites (notFound when no write was attempted)")
-fn defaultStalledTurnCap -> Int64
-  12
-
-fn stalledTurnCapIn cfgText: String -> Int64
-  (match (ac/agentLoopValue cfgText ":stalledTurnCap")
-    ((some v) (optionOr (ac/positiveInt v) (defaultStalledTurnCap)))
-    ((none) (defaultStalledTurnCap)))
 
 ; (:m :ref TRIAL-LEON-OPROWS :do "one (:op :turn N :name OP :file F :status ok|err [:error CODE]) journal row per applied step, so a trial can read each op's outcome without parsing the next turn's history; only the op name, the path and the status/error code of the receipt, never a value of the environment or a file body; pool ops carry no receipt here and write no row")
 fn recText out: ex/ExecOut key: String -> String
@@ -2022,16 +2009,6 @@ fn ! liveOpRow! journal: String turn: Int64 name: String file: String at: String
           error (recText out "error")]
       (ok? (fileAppend journal (str (opRowAt turn (if unnamed "?" name) file at (if unnamed "rejected" (recText out "status"))
         (if (and unnamed (stringEmpty? error)) "ERR_NO_OP" error)) "\n")))))
-
-; (:m :ref LEON-READLOOP :do "node2 UNBALANCED-DIAG ran 37 successful read-only turns and nothing stopped it, since readStreak counts only missing-file or refused turns and only against a red gate; the rule: consecutive turns whose steps are all read-only and (a read-only turn runs no gate, unchangedTurn?), counted from the last turn that wrote, ran a gate or sent any other step, stop the run at readOnlyTurnCap (adopted 12 since LEON-READ-LOOP-CONTEXT-LOSS, was 16, :agentLoop :readOnlyTurnCap) as readStreak with cause readOnly; no exemption before the first write, whatever the owned files are: a new file needs no reading, and the 37-turn run had written nothing")
-; (:m :ref LEON-READ-LOOP-CONTEXT-LOSS :do "U11 ran 30 read-only turns; 12 stops a read loop sooner, and the nudge with its mustEdit form comes at 6")
-fn defaultReadOnlyTurnCap -> Int64
-  12
-
-fn readOnlyTurnCapIn cfgText: String -> Int64
-  (match (ac/agentLoopValue cfgText ":readOnlyTurnCap")
-    ((some v) (optionOr (ac/positiveInt v) (defaultReadOnlyTurnCap)))
-    ((none) (defaultReadOnlyTurnCap)))
 
 fn historyText entry: j/Json key: String -> String
   (match (j/jsonGet entry key) ((some v) (pv/pyStr v)) ((none) ""))
@@ -2133,16 +2110,8 @@ fn readOnlyCount entries: (List j/Json) -> Int64
 fn readOnlyTail history: (List j/Json) -> Int64
   (readOnlyCount (listReverse history))
 
-; (:m :ref LEON-READ-NUDGE :do "halfway to :readOnlyTurnCap a read-only streak gets one nudge naming the owned files, before the hard stop ends the run with an empty patch (sidecar PR 238: nudge once instead of stopping)")
-fn readOnlyNudgeAt cap: Int64 -> Int64
-  (max 3 (/ cap 2))
-
-fn readOnlyNudge owns: (List String) n: Int64 cap: Int64 -> String
-  (str "(:nudge :readOnly " (stringFromInt64 n) " :cap " (stringFromInt64 cap) " :owns (" (stringJoin (map (fn [o] (str "\"" (c/escapeAsn o) "\"")) owns) " ")
-       ") :do \"" (stringFromInt64 n) " turns only read; the reads above hold what the task needs; the next reply edits one owned file with (:edit), then the gates run; the run stops at " (stringFromInt64 cap) " read-only turns\")")
-
-fn nextReadStreakOf wrote: Bool stalledTurn: Bool stalledStreak: Int64 readStreak: Int64 -> Int64
-  (cond (wrote 0) ((and stalledTurn (> stalledStreak (notFoundStreakCap))) readStreak) (else (+ readStreak 1)))
+fn nextReadStreakOf wrote: Bool stalledTurn: Bool stalledStreak: Int64 readStreak: Int64 notFoundAt: Int64 -> Int64
+  (cond (wrote 0) ((and stalledTurn (> stalledStreak notFoundAt)) readStreak) (else (+ readStreak 1)))
 
 fn liveIntentDeliver ops: (List (List (Pair String c/KvVal))) current: (Option String) -> (Option String)
   (if (listEmpty? ops)
@@ -2454,8 +2423,6 @@ fn ! liveAsk! ra: RunArgs repoRoot: String rootDir: String path: String system: 
         tailText (joinParts (list prefetched cardsTail (kw/packsTail packs) (repairCardTail! repoRoot got run.lastDefect ra.owns) expects
                               (if (stringEmpty? advisorText) "" (str "Advisor: " advisorText))
                               defectLine writeNudge
-                              (ctx/readStreakNudgeLine state.readStreak (rl/redGateOf env.gates state.lastGates)
-                                (ctx/readStreakNudgeFor! rootDir) (ctx/readStreakEscalateFor! rootDir))
                               (focusTail ra.prefix ra.task ra.gates state.wroteSinceGate)
                               (nextFormLine state.writesPersisted state.wroteSinceGate (rl/redGateOf env.gates state.lastGates))))
         user (str stable (if (stringEmpty? tailText) "" (str "\n\n" tailText)))
@@ -2736,11 +2703,20 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   _escalateNote (if (listEmpty? escalateHeld) true
                                   (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :escalateRefused :unread " (stringFromInt64 (listLength escalateHeld)) ")\n"))))
                   gotTurn (str got (match heldForm ((some f) (str "\n" f)) ((none) "")) (if (listEmpty? escalateHeld) "" (str "\n" (escalateRefusal escalateHeld))) (if (stringEmpty? finishForm) "" (str "\n" finishForm)))
-                  readOnlyCap (readOnlyTurnCapIn (ac/configText! rootDir))
+                  policy (rdp/readPolicyFor! rootDir (optionOr (modeOf ra.modeHint) "") (optionOr ra.intent ""))
                   readOnlyNow (readOnlyTail (listAppend wrapped.history (list (historyEntry gotTurn))))
-                  nudged (= readOnlyNow (readOnlyNudgeAt readOnlyCap))
-                  _nudgeNote (if nudged (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :readNudge :readOnly " (stringFromInt64 readOnlyNow) " :cap " (stringFromInt64 readOnlyCap) ")\n"))) true)
-                  historyRaw (listAppend wrapped.history (list (historyEntry (if nudged (str gotTurn "\n" (readOnlyNudge ra.owns readOnlyNow readOnlyCap) "\n" (ctx/mustEditForm (listAppend wrapped.history (list (historyEntry gotTurn))) ra.owns readOnlyNow)) gotTurn))))
+                  redNow (rl/redGateOf ra.gates lastGates)
+                  readNow (rdp/readCount readOnlyNow redNow (if wrote 0 (+ state.readStreak 1)))
+                  readPrev (rdp/readCount (readOnlyTail wrapped.history) redNow state.readStreak)
+                  ladder (if wrote "" (rdp/readAction policy readPrev readNow))
+                  intendText (rdp/intendedEdit (map (fn [o] (pair (liveOpName o) (liveOpText o "text"))) operations))
+                  _intendNote (if (stringEmpty? intendText) true (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :readIntent :text \"" (c/escapeAsn intendText) "\")\n"))))
+                  _nudgeNote (if (or (= ladder "hint") (= ladder "plan")) (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :readNudge :rung " ladder " :readOnly " (stringFromInt64 readNow) " :cap " (stringFromInt64 policy.stopAt) ")\n"))) true)
+                  ladderText (cond
+                    ((= ladder "hint") (str (rdp/hintText ra.owns readNow policy) "\n" (ctx/mustEditForm (listAppend wrapped.history (list (historyEntry gotTurn))) ra.owns readNow)))
+                    ((= ladder "plan") (rdp/planText readNow policy))
+                    (else ""))
+                  historyRaw (listAppend wrapped.history (list (historyEntry (if (stringEmpty? ladderText) gotTurn (str gotTurn "\n" ladderText)))))
                   epochRaw (dd/freshEpoch historyRaw)
                   historyFrozen (listAppend (pairFirst epochRaw) (ctx/freezeTranscriptHistory (pairSecond epochRaw) historyKeep historyToolCap
                     (ctx/contextKeptCapBytes historyTokens historyKeep historyToolCap) (ctx/contextWindowLatestCapBytes historyTokens)))
@@ -2774,7 +2750,7 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   wroteSinceGate (if (not (listEmpty? newGates)) false (or state.wroteSinceGate wrote))
                   notFoundTurn (and (not wrote) (or (notFoundReceipts? opReceipts) (writeAttempt? operations)))
                   notFoundStreak (if notFoundTurn (+ 1 state.notFoundStreak) 0)
-                  nextReadStreak (if (and (not wrote) (or (writeAttempt? operations) (or parseDefect malformedNow))) state.readStreak (nextReadStreakOf wrote notFoundTurn notFoundStreak state.readStreak))
+                  nextReadStreak (if (and (not wrote) (or (writeAttempt? operations) (or parseDefect malformedNow))) state.readStreak (nextReadStreakOf wrote notFoundTurn notFoundStreak state.readStreak policy.notFoundAt))
                   nextStateBase (rl/withTurnContext executed.state servedCtx (ctx/readPayloadChars (optionOr servedCtx 24000)) wroteSinceGate)
                   nextState0 (rl/withHeadState nextStateBase turn nextReadStreak writesPersisted
                     deliver allGates lastGates
@@ -2814,14 +2790,16 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   modelReason (optionOr (modelEscalationReason operations) "")
                   modelStop (and (some? modelEscalation) (and (not terminal) (listEmpty? escalateHeld)))
                   _ (if modelStop (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :modelEscalated :reason \"" (c/escapeAsn modelReason) "\")\n"))) true)
-                  stalledStop (and (not terminal) (and notFoundTurn (>= notFoundStreak (stalledTurnCapIn (ac/configText! rootDir)))))
+                  stalledStop (and (not terminal) (and notFoundTurn (>= notFoundStreak policy.refusedAt)))
                   stalledCause (if (writeAttempt? operations) "refusedWrites" "notFound")
                   stalledReason (str (stringFromInt64 notFoundStreak) " turns in a row persisted nothing (" stalledCause ")")
-                  _ (if stalledStop (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :readStreak :cause :" stalledCause " :reason \"" stalledReason "\")\n"))) true)
+                  checkpoint (rdp/checkpointForm (resultOr (fileReadString path) ""))
+                  _ (if stalledStop (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :readStreak :cause :" stalledCause " :reason \"" stalledReason "\")\n(:turn " (stringFromInt64 turn) " :checkpoint " checkpoint ")\n"))) true)
                   readOnlyN (readOnlyTail history)
-                  readOnlyStop (and (not terminal) (and (not stalledStop) (>= readOnlyN (readOnlyTurnCapIn (ac/configText! rootDir)))))
-                  readOnlyReason (str (stringFromInt64 readOnlyN) " turns in a row read and nothing else, no write and no gate run")
-                  _ (if readOnlyStop (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :readStreak :cause :readOnly :reason \"" readOnlyReason "\")\n"))) true)
+                  readStopN (rdp/readCount readOnlyN (rl/redGateOf ra.gates lastGates) nextReadStreak)
+                  readOnlyStop (and (not terminal) (and (not stalledStop) (and (not wrote) (>= readStopN policy.stopAt))))
+                  readOnlyReason (if (> readStopN readOnlyN) (str (stringFromInt64 readStopN) " turns without a write while a gate is red") (str (stringFromInt64 readStopN) " turns in a row read and nothing else, no write and no gate run"))
+                  _ (if readOnlyStop (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :readStreak :cause :readOnly :reason \"" readOnlyReason "\")\n(:turn " (stringFromInt64 turn) " :checkpoint " checkpoint ")\n"))) true)
                   wallHalt (and wallStop (not terminal))
                   wallReason (str (stringFromInt64 (optionOr gateLeft 0)) " s of the wall budget left, under the " (stringFromInt64 gateMin) " s a gate run needs")
                   _ (if wallHalt (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :wallBudget :reason \"" wallReason "\")\n"))) true)
@@ -2831,10 +2809,10 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                         "escalated" (some "modelEscalated") modelEscalation state.runStarted) counts)))
                     (stalledStop
                       (rl/withState nextRun0 (withCounts (rl/withHeadState nextRun0.state turn nextRun0.state.readStreak writesPersisted deliver allGates lastGates
-                        "escalated" (some "readStreak") (some (str "(:escalate :reason \"" stalledReason "\")")) state.runStarted) counts)))
+                        "escalated" (some "readStreak") (some (str "(:escalate :reason \"" stalledReason "\" :checkpoint " checkpoint ")")) state.runStarted) counts)))
                     (readOnlyStop
                       (rl/withState nextRun0 (withCounts (rl/withHeadState nextRun0.state turn nextRun0.state.readStreak writesPersisted deliver allGates lastGates
-                        "escalated" (some "readStreak") (some (str "(:escalate :reason \"" readOnlyReason "\")")) state.runStarted) counts)))
+                        "escalated" (some "readStreak") (some (str "(:escalate :reason \"" readOnlyReason "\" :checkpoint " checkpoint ")")) state.runStarted) counts)))
                     (wallHalt
                       (rl/withState nextRun0 (withCounts (rl/withHeadState nextRun0.state turn nextRun0.state.readStreak writesPersisted deliver allGates lastGates
                         "escalated" (some "wallBudget") (some (str "(:escalate :reason \"" wallReason "\")")) state.runStarted) counts)))

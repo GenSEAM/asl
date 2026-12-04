@@ -4,7 +4,7 @@
       (aslAgent/context :a ctx) (aslAgent/journal :a jr)
       (aslAgent/gateIntegrity :a gi) (aslAgent/gitOps :a go) (aslAgent/runOps :a ro) (aslAgent/reply :a rp)
       (aslAgent/core :a c) (aslAgent/gates :a g) (asl-json/json :a j)
-      (aslAgent/providers :a pv) (aslAgent/agentConfig :a ac) (aslAgent/aslOps :a ao)
+      (aslAgent/providers :a pv) (aslAgent/readPolicy :a rdp) (aslAgent/agentConfig :a ac) (aslAgent/aslOps :a ao)
       (asl-tools/vcs/vcs :a vcs) (aslAgent/exec :a ex)])
 
 schema LoopRun
@@ -603,8 +603,9 @@ fn declaredGatesGreen gates: (List String) lastGates: (Map String j/Json) -> Boo
 fn headDecision! env: s/LoopEnv state: s/LoopState parseDefects: Int64 -> String
   (let [runTurns (max 0 (- state.turn state.startTurn))
         elapsed (- (env.now) state.runStarted)
-        noWriteTurnLimit (min (* (int64ToFloat64 env.budget) 0.5) (int64ToFloat64 (ctx/noWriteTurns)))]
-    (lp/loopBoundary (redGateOf env.gates state.lastGates) state.readStreak (ctx/readStreakEscalateFor! env.rootDir)
+        noWriteTurnLimit (min (* (int64ToFloat64 env.budget) 0.5) (int64ToFloat64 (ctx/noWriteTurns)))
+        readStopAt (rdp/readPolicyFor! env.rootDir (optionOr env.modeHint "") (optionOr env.intent "")).stopAt]
+    (lp/loopBoundary (redGateOf env.gates state.lastGates) state.readStreak readStopAt
       (optionOr state.deliver "") state.writesPersisted (int64ToFloat64 runTurns) noWriteTurnLimit
       (optionOr env.wallBudget 0) elapsed 0.5 (+ state.turn 1) env.budget parseDefects (ctx/parseDefectEscalateFor! env.rootDir)
       (usageIntOf state.usageTotals "inputTokens") env.inputTokenBudget))
@@ -939,10 +940,11 @@ fn ! inheritedHolds? env: s/LoopEnv rootDir: String -> Bool
 
 ; (:m :ref LEON-NOOP-NEEDSREVIEW :do "a run on a gated, owned code task that persisted no change is no review request, whatever the tree state or the spec check says (the decision reads the status before the spec check and this run own persisted patch, not the dirty tree): it ends failed with ERR_AGENT_NOOP, the turn it stopped at and the model last reply, so the queue retries it instead of parking an empty diff as needsReview; a run with a diff keeps needsReview")
 fn ! noopWhy env: s/LoopEnv state: s/LoopState -> String
-  (let [lines (filter (fn [l] (and (stringStartsWith? l "(:turn ") (stringContains? l " :reply "))) (stringLines (resultOr (fileReadString env.journalPath) "")))
+  (let [journal (resultOr (fileReadString env.journalPath) "")
+        lines (filter (fn [l] (and (stringStartsWith? l "(:turn ") (stringContains? l " :reply "))) (stringLines journal))
         last (optionOr (listHead (listReverse lines)) "")
         cut (optionOr (stringSliceUtf8 last 0 300) last)]
-    (str "ERR_AGENT_NOOP: the run ended at turn " (stringFromInt64 state.turn) " with no persisted change on an owned gated task; last model reply: " cut))
+    (rdp/noopReceipt journal state.turn cut))
 
 fn ! noChangeEnd? env: s/LoopEnv state: s/LoopState rootDir: String status: String patch: (Option String) inherited: Bool -> Bool
   (if (and (= status "ok") (and (not (listEmpty? env.gates)) (and (not (listEmpty? env.owns)) (!= (optionOr state.deliver "") "findings"))))

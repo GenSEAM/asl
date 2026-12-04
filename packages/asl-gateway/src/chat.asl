@@ -6,6 +6,7 @@
       ChatWorld
       ChatEffect
       effortDialectFor
+      cappedReasoningBody
       applyEffort
       effRealpath
       effIsDir
@@ -657,6 +658,18 @@ fn emptyTools? body: j/Json -> Bool
 ; (:m :ref GW-REASONING-FLOOR :do "an entry with :reasoning true never sends a max_tokens under 4096 whichever path chose it: an absent, zero, null or smaller client value is raised, because a reasoning model spends its first tokens thinking and returns empty content under a small cap")
 fn reasoningTokenFloor -> Int64
   4096
+
+; (:m :ref EMPTYLEN-REASONING-CAP :do "a reasoning entry whose provider :retry names :reasoningCap N sends its first attempt with max_tokens at most N plus reasoningAnswerHeadroom (an absent value counts as unbounded): the provider has no reasoning-budget parameter, so the output bound is the cap on thinking; a reply that spends it with no content is emptyLength and the retry sends effort none with the row's own max_tokens; a smaller client value is kept, 0 is off")
+fn reasoningAnswerHeadroom -> Int64
+  8192
+
+fn cappedReasoningBody body: j/Json cap: Int64 -> j/Json
+  (if (<= cap 0)
+    body
+    (let [(bound (+ cap (reasoningAnswerHeadroom)))]
+      (match (getOr body "max_tokens" (j/jnull))
+        ((j/jint n) (if (> n bound) (pt/jset body "max_tokens" (j/jint bound)) body))
+        (_ (pt/jset body "max_tokens" (j/jint bound))))))
 
 fn belowReasoningFloor? body: j/Json -> Bool
   (match (getOr body "max_tokens" (j/jnull))
@@ -1466,7 +1479,11 @@ fn prepareAttempt cx: Ctx l: Loop entry: c/GatewayResolvedEntry -> (Pair j/Json 
         (out2 (jdel (jdel (jdel (jdel out1 "role") "intent") "lens") "workspace"))
         (out3a (switchedBody cx alias (if (some? v2) (jdel (jdel out2 "timeout") "queue_timeout") out2)))
         (out3b (match v2 ((some e) (fillReasoning e.assistantReasoning (upstreamTools e.params e.dropEmptyTools out3a))) ((none) out3a)))
-        (out3 (match v2 ((some e) (if (= e.kind "openai") (dropEmptySystem out3b) out3b)) ((none) out3b)))
+        (out3d (match v2 ((some e) (if (= e.kind "openai") (dropEmptySystem out3b) out3b)) ((none) out3b)))
+        (reasonCap (if (and (= l.emptyRetries 0) (match v2 ((some e) (optionOr e.params.reasoning false)) ((none) false)))
+                     (match v2 ((some e) (optionOr e.params.reasoningCap (c/mergedRetryPolicy cx.table upstream.provider v2).reasoningCap)) ((none) 0))
+                     0))
+        (out3 (cappedReasoningBody out3d reasonCap))
         (sent (if truthy (if ollama (some (pairSecond effApplied)) (match (pairSecond effApplied) ((some s) (some (some s))) ((none) none))) none))
         (respApi (match v2 ((some e) (cond ((= e.kind "anthropic") "anthropic") ((= e.kind "gemini") "gemini") (else (optionOr e.params.api "chat")))) ((none) "chat")))
         (upBody0 (cond ((= respApi "anthropic") (anthropicBody out3 target)) ((= respApi "gemini") (geminiBody out3 target)) ((= respApi "responses") (responsesBody out3 target)) (else out3)))
@@ -1845,7 +1862,7 @@ fn rateAttempt cx: Ctx l: Loop a: Attempt -> ChatStep
 ; (:m :ref TLE-2-PROVIDER-WAIT :do "the attempt's silence limits: :firstByteSec and :idleSec as resolved for the row (model over provider). A row sent as a stream takes defaultStreamFirstByteSec and defaultStreamIdleSec where none is set; a row not sent as a stream has no idle limit and the first-byte limit it names, else defaultNonStreamFirstByteSec (STALL-FIRST-BYTE), since its first byte is its whole answer; a row with no v2 config takes the same default")
 fn httpDeadlines cx: Ctx a: Attempt -> u/CallDeadlines
   (let [(d (rowDeadlines a.v2 a.api))
-        (cap (if (and (rowStream a.v2) (= a.api "chat")) (retryPolicyFor cx a).reasoningCap 0))]
+        (cap (if (and (rowStream a.v2) (= a.api "chat")) (match a.v2 ((some e) (optionOr e.params.reasoningCap (retryPolicyFor cx a).reasoningCap)) ((none) (retryPolicyFor cx a).reasoningCap)) 0))]
     (with d :reasoningCapChars (/ (* cap 7) 2)))
 
 ; (:m :ref STALL-FIRST-BYTE :do "the limits of a row by its config and wire api; a row with no v2 config is not a stream and takes the non-stream default")

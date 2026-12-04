@@ -28,7 +28,7 @@ fn turnLineOf text: String turn: Int64 -> String
 
 fn ! runTests -> Bool
   (let [root (rk/freshRecorderRoot! "transcriptBudget")
-        cfg (ok? (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 100 :readOnlyTurnCap 200))\n"))
+        cfg (ok? (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 100))\n"))
         names (map (fn [i] (str "pad" (stringFromInt64 i) ".txt")) (range 0 70))
         written (listAll? (fn [name] (ok? (fileWrite (str root "/" name) (fillerFile 400 name)))) names)
         contextTokens 8000

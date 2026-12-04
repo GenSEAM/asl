@@ -155,6 +155,8 @@ fn scalarToString sc: AsnScalar -> String
   (:f noTemperature (Option Bool) :default none)
   ; (:m :ref GW-SYNTHETIC-INFINITE-STREAM :do "a model row :stream true is a route that answers only with stream true (Synthetic infinite mode): the gateway sends stream and stream_options include_usage and folds the SSE reply into one chat completion")
   (:f stream (Option Bool) :default none)
+  ; (:m :ref EMPTYLEN-REASONING-CAP :do "a row or route :reasoningCap N (tokens, > 0) overrides the provider/row :retry :reasoningCap for this entry: the streamed cut and the first-attempt max_tokens bound; absent keeps the :retry value")
+  (:f reasoningCap (Option Int64) :default none)
   ; (:m :ref TLE-2-PROVIDER-WAIT :do "a model row :idleSec N: a stream row's attempt is cut when its stream gives no bytes for N seconds after the first; over the provider's :idleSec")
   (:f idleSec (Option Float64) :default none))
 
@@ -203,7 +205,8 @@ fn mergeParams base: GatewayParams override: GatewayParams -> GatewayParams
     :nativeTools (if (some? override.nativeTools) override.nativeTools base.nativeTools)
     :temperatureFixed (if (some? override.temperatureFixed) override.temperatureFixed base.temperatureFixed)
     :noTemperature (if (some? override.noTemperature) override.noTemperature base.noTemperature)
-    :stream (if (some? override.stream) override.stream base.stream))
+    :stream (if (some? override.stream) override.stream base.stream)
+    :reasoningCap (if (some? override.reasoningCap) override.reasoningCap base.reasoningCap))
 
 (schema GatewayRoute
   (:f intent String)
@@ -212,6 +215,10 @@ fn mergeParams base: GatewayParams override: GatewayParams -> GatewayParams
   (:f temperature (Option Float64))
   ; (:m :ref GW-ROUTE-TEMPERATURE :do "a route-level sampling temperature that wins over the model row's :temperature for every entry this route contributes (a client-sent temperature still wins over it); :temperature stays the weaker per-route default, model-row :temperature stays the default for routes without an override, so a temperature sweep edits one route row instead of adding scratch model rows")
   (:f temperatureOverride (Option Float64))
+  ; (:m :ref ROUTE-PARAMS :do "route :effort, :maxTokens and :reasoningCap win over the model row for every entry this route contributes, like :temperatureOverride, so one alias serves routes that differ in effort or token bounds instead of twin aliases; a client-sent value still wins where it did before")
+  (:f effortOverride (Option String) :default none)
+  (:f maxTokensOverride (Option Int64) :default none)
+  (:f reasoningCapOverride (Option Int64) :default none)
   ; (:m :ref GW-SPREAD-20261017 :do "beside :chain, never instead of it: (ALIAS WEIGHT) pairs over aliases also present in :models, tried by smooth weighted round-robin before the plain chain; absent :spread is the empty list, unchanged behaviour")
   (:f spread (List (Pair String Int64)))
   (:f cooldownSec Int64))
@@ -1996,6 +2003,22 @@ fn parseChainItem a: rd/SExpr models: (Map String GatewayModel) pid: String inte
               (pair (listAppendOne cList rawA) cErrs))))
         (_ (pair cList (listAppendOne cErrs (str "profile " pid " route " intent ": chain entry compound is neither an alias nor a model string")))))))
 
+fn parseRoutePosInt props: (Map String rd/SExpr) key: String pid: String intent: String -> (Pair (Option Int64) (List String))
+  (match (mapGet props key)
+    ((none) (pair (none) (list)))
+    ((some expr)
+      (match (asnScalar expr)
+        ((scalarInt n) (if (> n 0) (pair (some n) (list)) (pair (none) (list (str "profile " pid " route " intent ": :" key " must be a positive integer")))))
+        (_ (pair (none) (list (str "profile " pid " route " intent ": :" key " must be a positive integer")))))))
+
+fn parseRouteEffort props: (Map String rd/SExpr) pid: String intent: String -> (Pair (Option String) (List String))
+  (match (mapGet props "effort")
+    ((none) (pair (none) (list)))
+    ((some expr)
+      (match (asnScalar expr)
+        ((scalarStr s) (if (listContains? (list "none" "low" "medium" "high" "xhigh") s) (pair (some s) (list)) (pair (none) (list (str "profile " pid " route " intent ": :effort must be one of none, low, medium, high, xhigh")))))
+        (_ (pair (none) (list (str "profile " pid " route " intent ": :effort must be one of none, low, medium, high, xhigh")))))))
+
 fn parseRouteTemperature props: (Map String rd/SExpr) pid: String intent: String -> (Pair (Option Float64) (List String))
   (parseRouteTemperatureKey props "temperature" pid intent)
 
@@ -2117,6 +2140,10 @@ fn parseProfileRoute rf: rd/SExpr pid: String intents: (Map String (Option Strin
                       (overRes (parseRouteTemperatureKey props "temperatureOverride" pid intent))
                       (tempOverride (pairFirst overRes))
                       (overErrs (pairSecond overRes))
+                      (effRes (parseRouteEffort props pid intent))
+                      (mtRes (parseRoutePosInt props "maxTokens" pid intent))
+                      (rcRes (parseRoutePosInt props "reasoningCap" pid intent))
+                      (paramErrs (listAppend (pairSecond effRes) (listAppend (pairSecond mtRes) (pairSecond rcRes))))
                       (spreadRes (match (mapGet props "spread") ((none) (pair (list) (list))) ((some sExpr) (parseSpread sExpr models pid intent))))
                       (spread (pairFirst spreadRes))
                       (spreadErrs (pairSecond spreadRes))
@@ -2124,8 +2151,8 @@ fn parseProfileRoute rf: rd/SExpr pid: String intents: (Map String (Option Strin
                       (cooldownSec (pairFirst cooldownRes))
                       (cooldownErrs (pairSecond cooldownRes))
                       (orderErrs (parseRouteOrder props models pid intent))
-                      (finalErrs (listAppend (listAppend (listAppend (listAppend (listAppend (listAppend errs2 chainErrs) tempErrs) overErrs) spreadErrs) cooldownErrs) orderErrs))]
-                  (pair (some (GatewayRoute :intent intent :chain chain :models (list) :temperature temperature :temperatureOverride tempOverride :spread spread :cooldownSec cooldownSec)) finalErrs)))))))))
+                      (finalErrs (listAppend (listAppend (listAppend (listAppend (listAppend (listAppend (listAppend errs2 chainErrs) tempErrs) overErrs) spreadErrs) cooldownErrs) orderErrs) paramErrs))]
+                  (pair (some (GatewayRoute :intent intent :chain chain :models (list) :temperature temperature :temperatureOverride tempOverride :effortOverride (pairFirst effRes) :maxTokensOverride (pairFirst mtRes) :reasoningCapOverride (pairFirst rcRes) :spread spread :cooldownSec cooldownSec)) finalErrs)))))))))
 
 fn profileFallbackStep profiles: (Map String GatewayProfile) cur: String seen: (List String) -> (Option (List String))
   (if (listContains? seen cur)
@@ -2601,7 +2628,7 @@ fn entriesLoop! table: GatewayTable cur: String line: (List String) seen: (List 
                          (pair tried acc)
                          chain))
               (nextTried (pairFirst res))
-              (nextAcc (withTemperatureOverride (pairSecond res) (- (listLength (pairSecond res)) (listLength acc)) (routeTemperatureOverrideOf (routeFindLineOrAny prof.routes line))))
+              (nextAcc (withRouteOverrides (pairSecond res) (- (listLength (pairSecond res)) (listLength acc)) (routeFindLineOrAny prof.routes line)))
               (nextSeen (cons cur seen))]
           (match prof.fallback
             ((none) (listReverse nextAcc))
@@ -2629,6 +2656,33 @@ fn withTemperatureOverride acc: (List GatewayResolvedEntry) n: Int64 t: (Option 
              (listTake acc n))
         (listDrop acc n))))
 
+fn paramsWithRoute p: GatewayParams rt: GatewayRoute -> GatewayParams
+  (with p
+    :effort (if (some? rt.effortOverride) rt.effortOverride p.effort)
+    :maxTokens (if (some? rt.maxTokensOverride) rt.maxTokensOverride p.maxTokens)
+    :reasoningCap (if (some? rt.reasoningCapOverride) rt.reasoningCapOverride p.reasoningCap))
+
+fn entryWithRoute en: GatewayEntry rt: GatewayRoute -> GatewayEntry
+  (with en :params (paramsWithRoute en.params rt))
+
+fn withParamOverrides acc: (List GatewayResolvedEntry) n: Int64 r: (Option GatewayRoute) -> (List GatewayResolvedEntry)
+  (match r
+    ((none) acc)
+    ((some rt)
+      (if (and (none? rt.effortOverride) (and (none? rt.maxTokensOverride) (none? rt.reasoningCapOverride)))
+        acc
+        (listAppend
+          (map (fn [(e GatewayResolvedEntry)] -> GatewayResolvedEntry
+                 (match e
+                   ((entryResolved en)
+                     (entryResolved (entryWithRoute en rt)))
+                   ((entryUnresolved a) (entryUnresolved a))))
+               (listTake acc n))
+          (listDrop acc n)))))
+
+fn withRouteOverrides acc: (List GatewayResolvedEntry) n: Int64 r: (Option GatewayRoute) -> (List GatewayResolvedEntry)
+  (withParamOverrides (withTemperatureOverride acc n (routeTemperatureOverrideOf r)) n r)
+
 fn gatewayV2Entries! table: GatewayTable name: String intent: String -> (List GatewayResolvedEntry)
   (let [(line (gatewayIntentLine table intent))]
     (entriesLoop! table name line (list) (list) (list)))
@@ -2646,7 +2700,7 @@ fn entriesLoopExact! table: GatewayTable cur: String line: (List String) seen: (
                          (pair tried acc)
                          chain))
               (nextTried (pairFirst res))
-              (nextAcc (withTemperatureOverride (pairSecond res) (- (listLength (pairSecond res)) (listLength acc)) (routeTemperatureOverrideOf (routeFindLine prof.routes line))))
+              (nextAcc (withRouteOverrides (pairSecond res) (- (listLength (pairSecond res)) (listLength acc)) (routeFindLine prof.routes line)))
               (nextSeen (cons cur seen))]
           (match prof.fallback
             ((none) (listReverse nextAcc))

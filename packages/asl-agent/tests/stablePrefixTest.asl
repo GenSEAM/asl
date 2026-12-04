@@ -132,7 +132,7 @@ fn ! freshRoot! tag: String -> String
         path (str base "/asl-prefix-" tag "-" (stringFromInt64 (procSelf)) "-" (stringFromInt64 (nowNs)))]
     (do
       (dirCreate path)
-      (fileWrite (str path "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 100 :readOnlyTurnCap 200 :noWriteTurns 100))\n")
+      (fileWrite (str path "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 100 :noWriteTurns 100))\n")
       (fileWrite (str path "/subject.txt") "before\n")
       (resultOr (realPath path) path)))
 

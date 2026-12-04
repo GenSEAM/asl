@@ -1,6 +1,6 @@
 (module aslAgent/tests/opRowsTest
   :x [runTests]
-  :i [(aslAgent/core :a c) (aslAgent/main :a m) (asl-json/json :a j)
+  :i [(aslAgent/readPolicy :a rdp) (aslAgent/core :a c) (aslAgent/main :a m) (asl-json/json :a j)
       (aslHarness/tests/agentLoopRecorderKit :a rk) (aslAgent/tests/gitInitKit :a gk)])
 
 ; (:m :ref TRIAL-LEON-OPROWS :do "a scripted run of a read, a write outside :owns and an owned edit leaves exactly three (:op ...) journal rows in order: ok, err ERR_OWNS, ok; LEON-READLOOP: twenty successful read-only turns stop as readStreak cause readOnly at the cap, a run that alternates reads and gate runs does not")
@@ -41,7 +41,7 @@ fn editReply -> String
   "(:step :op \"edit\" :file \"subject.txt\" :old \"red\" :new \"green\")"
 
 fn cap4 -> String
-  "(:aslConfig :agentLoop (:specCheck false :readOnlyTurnCap 4))"
+  "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 4))"
 
 ; (:m :ref LEON-CONTEXT-DEDUPE :do "the reads alternate two forms of one place (one with a call id): the same reply three turns in a row with nothing written is a repeat streak that takes a fresh look, and these scenarios are about the read streak")
 fn readReply i: Int64 -> String
@@ -51,8 +51,8 @@ fn ! pureTests -> Bool
   (do
     (assert (= (m/opRowText 3 "write" "x.txt" "rejected" "ERR_OWNS") "(:op :turn 3 :name \"write\" :file \"x.txt\" :status err :error ERR_OWNS)") "an err row carries the error code")
     (assert (= (m/opRowText 1 "read" "a" "ok" "") "(:op :turn 1 :name \"read\" :file \"a\" :status ok)") "an ok row carries no error")
-    (assert (= (m/readOnlyTurnCapIn "") 12) "readOnlyTurnCap defaults to 12 (LEON-READ-LOOP-CONTEXT-LOSS)")
-    (assert (= (m/readOnlyTurnCapIn "(:aslConfig :agentLoop (:readOnlyTurnCap 5))") 5) "readOnlyTurnCap reads the :agentLoop row")
+    (assert (= (rdp/readPolicyIn "" "implement" "").stopAt 12) "the read stop defaults to 12 (LEON-READ-LOOP-CONTEXT-LOSS)")
+    (assert (= (rdp/readPolicyIn "(:aslConfig :agentLoop (:readStreakEscalate 5))" "implement" "").stopAt 5) "the read stop reads the :agentLoop row")
     true)
 
 fn ! runTests -> Bool
@@ -67,9 +67,9 @@ fn ! runTests -> Bool
         wroteMid (recordedRun! "wmid" (listAppend (map readReply (range 0 3)) (cons (editReply) (map readReply (range 0 3)))) "" (cap4))
         mixed (recordedRun! "mixed" (listAppend (map readReply (range 0 3)) (cons "(:step :op \"read\" :file \"subject.txt\")\n(:step :op \"run\" :argv \"ls\")" (list (readReply 0)))) "" (cap4))
         refusedAlt (recordedRun! "refalt" (map (fn [i] (if (= (- i (* 2 (/ i 2))) 0) (readReply i) (refusedReply))) (range 0 12)) "" (cap4))
-        redAlt (recordedRun! "redalt" (cons "(:step :op \"gate\")" (map (fn [i] (if (= (- i (* 2 (/ i 2))) 0) (readReply i) (refusedReply))) (range 0 40))) "\"exit 1\"" "(:aslConfig :agentLoop (:specCheck false :readStreakNudge 3 :readStreakEscalate 6 :readOnlyTurnCap 100))")
+        redAlt (recordedRun! "redalt" (cons "(:step :op \"gate\")" (map (fn [i] (if (= (- i (* 2 (/ i 2))) 0) (readReply i) (refusedReply))) (range 0 40))) "\"exit 1\"" "(:aslConfig :agentLoop (:specCheck false :readStreakNudge 3 :readStreakEscalate 6))")
         unnamed (recordedRun! "unnamed" (list "(:step :file \"subject.txt\")" "(:step :op 7 :file \"subject.txt\")") "" "(:aslConfig :agentLoop (:specCheck false))")
-        shortCap (recordedRun! "cap" (map readReply (range 0 8)) "" "(:aslConfig :agentLoop (:specCheck false :readOnlyTurnCap 4))")]
+        shortCap (recordedRun! "cap" (map readReply (range 0 8)) "" "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 4))")]
     (do
       (assert pure "pure helpers")
       (assert (= (listLength (opRows rows.journal)) 3) "three steps leave three op rows, the done leaves none")

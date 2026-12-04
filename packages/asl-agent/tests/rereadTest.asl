@@ -12,7 +12,7 @@ fn ! recorded! tag: String cap: Int64 replies: (List String) -> rk/RecordedRun
   (let [root (rk/freshRecorderRoot! tag)
         wroteS (fileWrite (str root "/subject.txt") "alpha one\nbeta two\ngamma three\ndelta four\nepsilon five\nzeta six\n")
         wroteO (fileWrite (str root "/other.txt") "o1\no2\no3\no4\n")
-        wroteCfg (fileWrite (str root "/.asl.config.asn") (str "(:aslConfig :agentLoop (:specCheck false :readOnlyTurnCap " (stringFromInt64 cap) "))"))
+        wroteCfg (fileWrite (str root "/.asl.config.asn") (str "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate " (stringFromInt64 cap) "))"))
         repo (gk/initGitRepoWith! root "reread" "reread@example.invalid" (list "subject.txt" "other.txt"))
         run (rk/runRecordedAgentLoopWithReplies! root (str "reread" tag) replies (list "subject.txt") "fix subject" 20 8000)
         cleaned (pathRemove root)]
@@ -39,7 +39,7 @@ fn ! gatedRun! tag: String cfg: String replies: (List String) -> String
     (str journal "\n" res.stdout))
 
 fn gateCfg cap: Int64 escalate: Int64 -> String
-  (str "(:aslConfig :agentLoop (:specCheck false :baseline false :readOnlyTurnCap " (stringFromInt64 cap) " :readStreakEscalate " (stringFromInt64 escalate) " :readStreakNudge 2))")
+  (str "(:aslConfig :agentLoop (:specCheck false :baseline false :readStreakEscalate " (stringFromInt64 escalate) " :readStreakNudge 2))")
 
 fn cycles k: Int64 -> (List String)
   (fold (fn [acc _] (listAppend acc (list (readReply "subject.txt" 2 4) (readReply "subject.txt" 2 4) "(:step :op \"gate\")"))) (list) (range 0 k))

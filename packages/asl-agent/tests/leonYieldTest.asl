@@ -1,6 +1,6 @@
 (module aslAgent/tests/leonYieldTest
   :x [runTests]
-  :i [(aslAgent/core :a c) (aslAgent/main :a m)
+  :i [(aslAgent/readPolicy :a rdp) (aslAgent/core :a c) (aslAgent/main :a m)
       (aslHarness/tests/agentLoopRecorderKit :a rk) (aslAgent/tests/gitInitKit :a gk)])
 
 ; (:m :ref LEON-YIELD :do "F2 refused writes do not extend readStreak past the cap, F3 a model (:escalate) is the stop modelEscalated with its reason, F4 identical read steps in one reply run once; each assertion is driven through main with a scripted provider and a red gate, so the stop signal in the journal is the claim")
@@ -65,13 +65,13 @@ fn ! pureTests -> Bool
       (assert (= (m/modelEscalationReason (list r1)) none) "no escalate op gives none")
       (assert (= (m/modelEscalationReceipt (list formOp)) (some "(:escalate :reason \"stuck on parser\" :seen \"s\" :tried \"t\")")) "receipt keeps reason, seen and tried")
       (assert (and (m/writeAttempt? (list r1 w1)) (not (m/writeAttempt? (list r1)))) "write attempt detection")
-      (assert (= (m/nextReadStreakOf false true 3 5) 5) "a stalled turn past the cap holds the streak")
-      (assert (= (m/nextReadStreakOf false true 1 5) 6) "a stalled turn within the cap extends it")
-      (assert (= (m/nextReadStreakOf false false 9 5) 6) "a plain read extends it")
-      (assert (= (m/nextReadStreakOf false true 2 5) 6) "boundary: a stalled streak equal to the cap still extends")
-      (assert (= (m/nextReadStreakOf false true 3 5) 5) "boundary: one past the cap holds")
-      (assert (and (= (m/stalledTurnCapIn "") 12) (= (m/stalledTurnCapIn "(:aslConfig :agentLoop (:stalledTurnCap 3))") 3)) "stalledTurnCap defaults to 12 and reads the :agentLoop row")
-      (assert (= (m/nextReadStreakOf true false 0 5) 0) "a persisted write resets it")
+      (assert (= (m/nextReadStreakOf false true 3 5 2) 5) "a stalled turn past the cap holds the streak")
+      (assert (= (m/nextReadStreakOf false true 1 5 2) 6) "a stalled turn within the cap extends it")
+      (assert (= (m/nextReadStreakOf false false 9 5 2) 6) "a plain read extends it")
+      (assert (= (m/nextReadStreakOf false true 2 5 2) 6) "boundary: a stalled streak equal to the cap still extends")
+      (assert (= (m/nextReadStreakOf false true 3 5 2) 5) "boundary: one past the cap holds")
+      (assert (and (= (rdp/readPolicyIn "" "implement" "").refusedAt 12) (= (rdp/readPolicyIn "(:aslConfig :agentLoop (:stalledTurnCap 3))" "implement" "").refusedAt 3)) "stalledTurnCap defaults to 12 and reads the :agentLoop row")
+      (assert (= (m/nextReadStreakOf true false 0 5 2) 0) "a persisted write resets it")
       true))
 
 fn ! runTests -> Bool

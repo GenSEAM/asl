@@ -3,7 +3,7 @@
       advisorSummary advisorSkip parseAdvice parseSpecVerdict digestLine evidenceDigest advisorGateOutput advisorOpLine
       makeGateRec makeReceiptRec gateResultParts verdictMet verdictMissing adviceNext adviceWhy adviceAvoid escapeAsn
       providerRetryPause hintedPause chargeSeconds junkReply? junkTurn errorTransient errorClass httpStatusIn retryTurn! retryTurnWaiting! retryTurnCredit! creditRegen? creditPauseSec allDown? GateRec ReceiptRec AdviceRec SpecVerdict]
-  :i [(aslAgent/context :a ctx) (aslAgent/providers :a pv) (aslAgent/firstError :a fe)])
+  :i [(aslAgent/context :a ctx) (aslAgent/providers :a pv) (aslAgent/firstError :a fe) (aslAgent/readPolicy :a rdp)])
 
 ; (:m :ref LEON-CAPS :do "a transport error is transient (429, 408, 5xx, timeout, connection reset, empty body, gateway or queue trouble) and is retried with backoff under the wall budget, or permanent (4xx, unknown codes) and is surfaced at once; ERR_VENDOR with no status in its message stays transient as before, because the gateway reports unreadable and statusless failures through it")
 fn transientCodes -> (List String)
@@ -397,7 +397,7 @@ fn escalationNear turnNum: Int64 budget: Int64 retries: (List (Pair String Int64
         ((and (not (listEmpty? failureCounts)) (>= (maxOfPairs failureCounts) 2)) "one more repeat of the same failure escalates")
         ((>= stalled 2) "one more turn without new evidence escalates")
         ((>= parseDefects maxRetries) "one more parse defect escalates")
-        ((and redGate (>= readStreak 11)) "one more turn without a write while a gate is red escalates")
+        ((and redGate (>= readStreak (- (rdp/readFloor).stopAt 1))) "one more turn without a write while a gate is red escalates")
         ((and noWrite (>= (int64ToFloat64 turnNum) (escalationStopThreshold budget))) "the run stops without a write after this turn")
         (else ""))))
 
@@ -421,7 +421,7 @@ fn reinforceWhyFor parseDefect: Bool gateSigHistory: (List (List String)) delive
     (cond
       ((not (listEmpty? twice)) (str "same gate failure twice in a row: " (charPrefix (optionOr (listHead twice) "") 160)))
       (parseDefect "the last reply was a parse defect")
-      ((and (some? redGate) (>= readStreak 6))
+      ((and (some? redGate) (>= readStreak (rdp/readFloor).hintAt))
         (str (stringFromInt64 readStreak) " turns without a write while gate " (optionOr redGate "") " is red"))
       ((and (= deliver "patch") (and (not writesPersisted) (>= turnsWithoutEvidence 2)))
         (str "patch deliverable and nothing written after " (stringFromInt64 (- turnNum 1)) " turns"))
@@ -472,7 +472,7 @@ fn gateNow turn: Int64 g: GateRec -> String
 fn noWriteNudge deliver: String wrote: Bool done: Int64 files: (List String) winWhole: (List Int64)
                 readStreak: Int64 redGate: (Option String) -> String
   (cond
-    ((and (some? redGate) (>= readStreak 6))
+    ((and (some? redGate) (>= readStreak (rdp/readFloor).hintAt))
       (str (stringFromInt64 readStreak) " turns without a write while gate " (optionOr redGate "")
            " is red: write the fix you have, or escalate naming what is missing"))
     ((or (!= deliver "patch") (or wrote (< done 10))) "")

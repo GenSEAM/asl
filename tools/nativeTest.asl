@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [leakMissing profileModeRows! testKeyIn! keyCtxIn! keyWith! KeyCtx treeDirty? reusedIn! reusedVerdict! recordRunIn! recordRun! rowExecuted cpuOutFor checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [leakMissing profileModeRows! testKeyIn! keyCtxIn! keyWith! KeyCtx treeDirty? reusedIn! reusedVerdict! recordRunIn! recordRun! rowExecuted cpuOutFor checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps closureDepsPinned manifestTextWith exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag) (asl-tools/fleet/buildCap :a bcap)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -918,8 +918,20 @@ fn relativeTo root: String path: String -> String
 fn ms ns: Int64 -> Int64
   (/ ns 1000000)
 
+; (:m :ref LINK-FAIL-MEMO-RACE :do "a dep entry may carry the digest of the text the build parsed (path TAB sha, closureDepsPinned): an edit landing mid-build left the file stamped after the build, so a failure caused by the old text was served (cached) until a closure file changed; a pinned entry whose file now differs is stamped with the pinned digest and no size or mtime, so the stat shortcut cannot hold it and the next lookup misses")
+fn depPath d: String -> String
+  (optionOr (listHead (stringSplit d "\t")) d)
+
+fn depPin d: String -> String
+  (optionOr (listGet (stringSplit d "\t") 1) "")
+
 fn ! manifestTextWith prev: (Map String (List String)) kind: String deps: (List String) -> String
-  (str (format) " " kind "\n" (stringJoin (map (fn [(p String)] -> String (str (manifestStamp prev p) " " p)) deps) "\n") "\n")
+  (str (format) " " kind "\n" (stringJoin (map (fn [(d String)] -> String (str (manifestStampPinned prev (depPath d) (depPin d)) " " (depPath d))) deps) "\n") "\n")
+
+fn ! manifestStampPinned prev: (Map String (List String)) p: String pin: String -> String
+  (let [(st (manifestStamp prev p))
+        (sha (optionOr (listHead (stringSplit st " ")) ""))]
+    (if (or (stringEmpty? pin) (= pin sha)) st (str pin " -1 -1")))
 
 fn ! manifestText kind: String deps: (List String) -> String
   (manifestTextWith (mapEmpty) kind deps)
@@ -1322,7 +1334,7 @@ fn ! cachedLink! cDir: String fp: String opt: String slot: String bin: String ke
               ((some results)
                (let [(t1 (monotonicNs))
                      (_ (telemetry "NATIVE-PRELUDE-CACHE :hit :full"))]
-                 (some (linkUnits! slot bin (closureDeps units key) (str pStem ".o") results darwin (nativeFacts! cDir fp) t0 t1 t1)))))))))))
+                 (some (linkUnits! slot bin (closureDepsPinned units key) (str pStem ".o") results darwin (nativeFacts! cDir fp) t0 t1 t1)))))))))))
 
 ; (:m :ref NT-COMPILE-ONCE :do "N processes that miss one module or prelude key at once compiled it N times (node2 2026-10-30: 45 Leon writers, prelude 114x, modules 86x, 128 clang on 8 cores). A miss now claims KEY.o.lock (pid, created exclusively); a loser waits for the verified object or the holder's death, then takes the key over. The holder releases after the object and metadata landed or the compile failed. A lock this process already holds, or a wait past claimWaitNs, compiles unclaimed as before")
 (schema Claim (:f hit (Option (List String))) (:f lock String))
@@ -1682,6 +1694,12 @@ fn ! closureDeps units: (List lk/LinkUnit) key: String -> (List String)
     (listAppend (filter (fn [(p String)] -> Bool (and (not (stringEmpty? p)) (not (stringEndsWith? p (str key ".asl")))))
                         (map (fn [(u lk/LinkUnit)] -> String (relativeTo root u.path)) units))
                 (cons "asl/host/out/libaslrt.a" (filter (fn [(p String)] -> Bool (fileExists? (toolPath p))) (list "asl/host/out/libaslrt-notrace.a")))))
+
+; (:m :ref LINK-FAIL-MEMO-RACE :do "closureDeps with each unit's parsed-text digest (readUnit! @sha256) pinned, for the manifests a build writes after it ran")
+fn ! closureDepsPinned units: (List lk/LinkUnit) key: String -> (List String)
+  (let [(root (selfRoot))
+        (pins (fold (fn [(m (Map String String)) (u lk/LinkUnit)] -> (Map String String) (match (mapGet u.positions "@sha256") ((some d) (mapSet m (relativeTo root u.path) d)) ((none) m))) (mapEmpty) units))]
+    (map (fn [(d String)] -> String (match (mapGet pins d) ((some sha) (str d "\t" sha)) ((none) d))) (closureDeps units key)))
 
 fn ! leaveIfOrphaned! -> Unit
   (match (envGet "ASL_NATIVE_SELF_PARENT")
@@ -2151,7 +2169,7 @@ fn ! compileWhole! cDir: String path: String src: String slot: String key: Strin
              (match (closureOver! wrapper ovr)
                ((err ds) (uncachedFailure (loadFailure ds) (list)))
                ((ok units)
-                (let [(deps (closureDeps units key))]
+                (let [(deps (closureDepsPinned units key))]
                   (match (linkOver! wrapper ovr)
                     ((err ds) (storeFallback slot deps (loadFailure ds) (list)))
                     ((ok m)
@@ -2418,7 +2436,7 @@ fn ! compileSeparateAt! cap: Int64 cDir: String path: String src: String slot: S
                               (failedUnits (filter (fn [(r ModCompileResult)] -> Bool (not r.ok)) unitResults))
                               (failedUnit (cond ((not (stringEmpty? ovlErr)) (some ovlErr)) ((not (stringEmpty? workerErr)) (some workerErr)) ((listEmpty? failedUnits) (none)) (else (some (str "compile unit failed: " (stringJoin (map (fn [(r ModCompileResult)] -> String r.err) failedUnits) "; ") (if (> (listLength failedUnits) 1) (str " (" (stringFromInt64 (listLength failedUnits)) " units)") ""))))))
                               (t2 (monotonicNs))
-                              (deps (closureDeps units key))
+                              (deps (closureDepsPinned units key))
                               (pCompRes (compilePreludeAwaitStep preludeStep))
                               (preludeEnd (monotonicNs))]
                           (match failedUnit

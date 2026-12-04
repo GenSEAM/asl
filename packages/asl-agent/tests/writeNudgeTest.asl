@@ -10,7 +10,7 @@ fn readTurn i: Int64 -> String
 
 fn ! runTests -> Bool
   (let [root (rk/freshRecorderRoot! "writeNudge")
-        cfg (ok? (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 100 :readOnlyTurnCap 200))\n"))
+        cfg (ok? (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 100))\n"))
         written (ok? (fileWrite (str root "/stub.txt") "stub content, re-read every turn\n"))
         turn1 (str "(:intent :deliver patch :why \"implement impl.txt per the task\")\n" (readTurn 1))
         replies (listAppend (list turn1) (map readTurn (range 0 19)))

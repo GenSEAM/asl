@@ -3,7 +3,7 @@
       Review reviewError reviewVerdict AdviceForm adviceOf AdvisorResult advisorSkipped advisorError advisorAdvice Cover coverOf
       vendorBounds fitVendorCall contextTokensFor contextTokensForIn contextTokensAt! contextTokensFor! gatewayConfigPathFrom aliasRowText modelBase calibrationIndexPath calibrationIndexPath! servedContextTokens servedContextTokens!
       readPayloadChars renderTranscript renderTurnContext renderWindow stableSectionAt stableWindowTurn gateOutcome gateTail gateNow
-      noWriteNudge noWriteNudgeTurns readStreakEscalate readStreakNudgeIn readStreakEscalateIn readStreakNudgeFor! readStreakEscalateFor! doneNoWriteTurns doneNoWriteTurnsIn doneNoWriteTurnsFor! readStreakNudgeLine allDownWaitSecIn allDownPauseSecIn allDownWaitSecFor! allDownPauseSecFor! creditWaitSecIn creditWaitSecFor! noWriteTurns parseDefectEscalate parseDefectEscalateIn parseDefectEscalateFor! batchingRates costForm reinforceWhyFor escalationNear nowForm stepState! spanHolder seenReceipt failureSignatures
+      noWriteNudge noWriteNudgeTurns doneNoWriteTurns doneNoWriteTurnsIn doneNoWriteTurnsFor! allDownWaitSecIn allDownPauseSecIn allDownWaitSecFor! allDownPauseSecFor! creditWaitSecIn creditWaitSecFor! noWriteTurns parseDefectEscalate parseDefectEscalateIn parseDefectEscalateFor! batchingRates costForm reinforceWhyFor escalationNear nowForm stepState! spanHolder seenReceipt failureSignatures
       renderTranscriptBounded renderTranscriptKept freezeTranscriptHistory readRangesOf sameMarkedGot mustEditForm rereadAskDue rereadStaleGot asnUnescape ReadSpan readSpanOf spanCovers keptBefore rereadMarked rereadCount rereadAsk contextKeptCapBytes contextLatestCapBytes contextWindowLatestCapBytes contextCompactStep compactionCut turnReceiptLine contextKeepTurns contextKeepTurnsIn contextKeepTurnsFor! contextToolCapBytes contextToolCapBytesIn contextToolCapBytesFor!
       contextMaxOlderLines contextMaxOlderLinesIn contextMaxOlderLinesFor!
       coreDelta coreStatsLine formEnd sitePath possibleSitesOf readCovers siteNamed openPossible findingsRun possibleSiteList possibleNotice
@@ -12,7 +12,7 @@
       parseAdvice askAdvisor! adviceNotice progressLine emitProgress!
       pyStr pyTruthy pyRepr pyRound floatRepr pyNormpath pyRelpath pySplitLines pySplitLinesKeep pyStrip sha1Hex jget jgetOr filePatchNew
       specCheckSystem findingsCheckSystem advisorSystem]
-  :i [(aslAgent/core :a c) (asl-json/json :a j) (asl-proc/coreProcess :a cp) (aslAgent/agentConfig :a ac)])
+  :i [(aslAgent/core :a c) (asl-json/json :a j) (asl-proc/coreProcess :a cp) (aslAgent/agentConfig :a ac) (aslAgent/readPolicy :a rdp)])
 
 enum ContextTooLong
   (contextTooLong message: String)
@@ -695,37 +695,6 @@ fn gateNow turn: j/Json g: j/Json -> String
   (str "(:cmd \"" (escVal (optionOr (jget g "cmd") (j/jstr ""))) "\" :turn " (pyStr turn) " " (gateOutcome g)
     (countsTail (anchoredCounts (strOr g "stdout"))) ")")
 
-fn readStreakNudge -> Int64
-  6
-
-fn readStreakEscalate -> Int64
-  12
-
-; (:m :ref READSTREAK-TUNE :do "the read-streak nudge and stop thresholds are :agentLoop (:readStreakNudge N :readStreakEscalate N) rows of the run root's .asl.config.asn, read like parseDefectEscalate; the literals above are the defaults")
-fn readStreakNudgeIn text: String -> (Option Int64)
-  (streakInRange (configInt text ":readStreakNudge"))
-
-fn readStreakEscalateIn text: String -> (Option Int64)
-  (streakInRange (configInt text ":readStreakEscalate"))
-
-; (:m :ref READSTREAK-TUNE :do "the schema bounds both rows 1..200; a value outside the range reads as absent so the caller keeps its default, as the workspaceConfig contract says runtime keeps the documented default for a bad value")
-fn streakInRange v: (Option Int64) -> (Option Int64)
-  (match v
-    ((some n) (if (and (>= n 1) (<= n 200)) (some n) none))
-    ((none) none))
-
-fn ! readStreakNudgeFor! root: String -> Int64
-  (let [cfg (pathJoin root ".asl.config.asn")]
-    (if (isFile! cfg)
-      (optionOr (readStreakNudgeIn (resultOr (fileReadString cfg) "")) (readStreakNudge))
-      (readStreakNudge)))
-
-fn ! readStreakEscalateFor! root: String -> Int64
-  (let [cfg (pathJoin root ".asl.config.asn")]
-    (if (isFile! cfg)
-      (optionOr (readStreakEscalateIn (resultOr (fileReadString cfg) "")) (readStreakEscalate))
-      (readStreakEscalate)))
-
 ; (:m :ref LEON-DONE-LOOP :do "consecutive turns that sent only (:step :op done) with nothing written while the run is not terminal before it stops with doneNoWrite; the :agentLoop :doneNoWriteTurns row of the run root's .asl.config.asn, default 2 (node2 2026-11-01, c884a797 and 0e0d8062 repeated done for 20 and 14 turns)")
 fn doneNoWriteTurns -> Int64
   2
@@ -761,13 +730,6 @@ fn creditWaitSecIn text: String -> (Option Int64)
 fn ! creditWaitSecFor! root: String -> Int64
   (let [cfg (pathJoin root ".asl.config.asn")]
     (if (isFile! cfg) (optionOr (creditWaitSecIn (resultOr (fileReadString cfg) "")) 10800) 10800))
-
-; (:m :ref READSTREAK-TUNE :do "node2 2026-11-02: no readStreak stop had a nudge before it, since only the deliver-patch nudge reached the live prompt; from the nudge threshold on, a red declared gate tells the model how many turns it has left before the stop")
-fn readStreakNudgeLine readStreak: Int64 redGate: Bool nudgeAt: Int64 escalateAt: Int64 -> String
-  (if (and redGate (>= readStreak nudgeAt))
-    (str "\n\n" (stringFromInt64 readStreak) " turns without a write while a declared gate is red; the run stops at "
-      (stringFromInt64 escalateAt) ". What you read is in the transcript above: write the fix now, or escalate naming what is missing.")
-    "")
 
 fn noWriteNudgeTurns -> Int64
   10
@@ -1260,7 +1222,7 @@ fn renderTranscriptKept history: (List j/Json) keepTurns: Int64 toolCapBytes: In
 
 fn noWriteNudge deliver: (Option String) wrote: Bool done: Int64 files: (List String) win: (Option (List Int64)) readStreak: Int64 redGate: j/Json -> String
   (cond
-    ((and (pyTruthy redGate) (>= readStreak (readStreakNudge)))
+    ((and (pyTruthy redGate) (>= readStreak (rdp/readFloor).hintAt))
       (str (stringFromInt64 readStreak) " turns without a write while gate " (pyStr redGate)
         " is red: write the fix you have, or escalate naming what is missing"))
     ((or (!= deliver (some "patch")) wrote (< done (noWriteNudgeTurns))) "")
@@ -1298,7 +1260,7 @@ fn escalationNear turn: Int64 budget: Int64 retries: (List (Pair String Int64)) 
         "one more repeat of the same failure escalates")
       ((>= stalled (- (stallTurns) 1)) "one more turn without new evidence escalates")
       ((>= parseDefects maxRetries) "one more parse defect escalates")
-      ((and redGate (>= readStreak (- (readStreakEscalate) 1))) "one more turn without a write while a gate is red escalates")
+      ((and redGate (>= readStreak (- (rdp/readFloor).stopAt 1))) "one more turn without a write while a gate is red escalates")
       ((and noWrite (or (>= (* 2 turn) budget) (>= turn (noWriteTurns)))) "the run stops without a write after this turn")
       (else "")))
 
@@ -1314,7 +1276,7 @@ fn reinforceWhyFor turnFacts: j/Json gateSigHistory: (List (List String)) delive
     (cond
       ((not (listEmpty? twice)) (str "same gate failure twice in a row: " (charPrefix (c/firstOf twice) 160)))
       ((truthyAt turnFacts "parseDefect") "the last reply was a parse defect")
-      ((and (pyTruthy redGate) (>= readStreak (readStreakNudge)))
+      ((and (pyTruthy redGate) (>= readStreak (rdp/readFloor).hintAt))
         (str (stringFromInt64 readStreak) " turns without a write while gate " (pyStr redGate) " is red"))
       ((and patchIdle (>= turnsWithoutEvidence 2))
         (str "patch deliverable and nothing written after " (stringFromInt64 (- turnNum 1)) " turns"))

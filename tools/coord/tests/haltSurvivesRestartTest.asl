@@ -1,0 +1,30 @@
+(module asl-tools/coord/tests/haltSurvivesRestartTest
+  :x [runTests]
+  :i [(asl-tools/coord/conductor :a cd) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
+
+; (:m :ref COND-HALT-SURVIVES-RESTART :do "gate: `conductor halt` writes stopped.asn and the stop file, a start of the loop that finds the marker holds (stoppedHoldFor! still true at its bound) and a plain `conductor stop`, which the unit's ExecStop runs on every deploy restart, writes no marker so nothing holds; `conductor start` clears the marker and the hold ends")
+fn ! runTests -> Bool
+  (let [(root (pf/scratch "haltSurvives" "h"))
+        (_ (pf/cleanup root))
+        (_ (dirCreate root))
+        (plain (str root "/plain"))
+        (halted (str root "/halted"))
+        (_ (dirCreate plain))
+        (_ (dirCreate halted))
+        (stopOk (cd/requestStop! plain))
+        (holdPlain (cd/stoppedHoldFor! plain 0 300 100))
+        (haltOk (cd/requestHalt! halted))
+        (marker (fileExists? (cd/stoppedPath halted)))
+        (stopFile (fileExists? (cd/stopPath halted)))
+        (holdHalt (cd/stoppedHoldFor! halted 0 300 100))
+        (startOk (cd/requestStart! halted))
+        (holdAfter (cd/stoppedHoldFor! halted 0 300 100))
+        (_ (pf/cleanup root))
+        (stubGone (fr/stubRemove!))]
+    (do (assert (and stopOk haltOk) "fixture: stop and halt write their files")
+        (assert (not holdPlain) "a plain stop leaves no marker, a restarted loop does not hold")
+        (assert (and marker stopFile) "halt writes the marker and the stop file")
+        (assert holdHalt "a loop started on a halt marker holds past its bound")
+        (assert (and startOk (not holdAfter)) "start clears the marker and the hold ends")
+        (assert stubGone "the stand-in host dir is removed")
+        true))

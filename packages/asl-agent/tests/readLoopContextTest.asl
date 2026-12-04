@@ -1,6 +1,6 @@
 (module aslAgent/tests/readLoopContextTest
   :x [runTests]
-  :i [(aslHarness/tests/agentLoopRecorderKit :a rk) (aslAgent/context :a ctx) (aslAgent/main :a m) (asl-json/json :a j)])
+  :i [(aslAgent/readPolicy :a rdp) (aslHarness/tests/agentLoopRecorderKit :a rk) (aslAgent/context :a ctx) (aslAgent/main :a m) (asl-json/json :a j)])
 
 ; (:m :ref LEON-READ-LOOP-CONTEXT-LOSS :do "U11 30 read-only turns, turn 13 repeating turn 1's reads: a re-read still shown whole in the kept window is a (:same :turn N) marker, a stale marker re-renders with the content, a dropped turn's digest names its read ranges, and a read-only streak gets one (:mustEdit :known ...) form at 6 of the default 12")
 
@@ -70,7 +70,7 @@ fn ! runTests -> Bool
       (assert (stringContains? digest ":read \"a.txt:1-2 b.txt:1-1\"") (str "a dropped turn's digest names the ranges it read: " digest))
       (assert (stringContains? must ":known (\"a.txt:1-2\" \"b.txt:1-1\")") (str "mustEdit lists each read range once: " must))
       (assert (stringContains? must ":owns (\"src/x.asl\")") "mustEdit names the owned files")
-      (assert (= (m/readOnlyTurnCapIn "") 12) "readOnlyTurnCap defaults to 12")
+      (assert (= (rdp/readPolicyIn "" "implement" "").stopAt 12) "the read stop defaults to 12")
       (assert (and w1 w2) "fixture files are written")
       (assert (not (listEmpty? sentSame)) "in a real loop, a re-read of turn 1's file reaches the model as (:same :turn 1)")
       (assert (= (listLength sentMust) (- (listLength run.sentLines) 6)) (str "the mustEdit form is injected once at the 6th read-only turn and stays in the window: " (stringFromInt64 (listLength sentMust)) " of " (stringFromInt64 (listLength run.sentLines))))
@@ -78,7 +78,7 @@ fn ! runTests -> Bool
       (assert (stringContains? many ":more 6") (str "mustEdit keeps the newest 24 of 30 ranges and counts the rest: " many))
       (assert (and (stringContains? many "f30.txt:1-1") (not (stringContains? many "\"f1.txt:1-1\""))) "the kept ranges are the newest ones")
       (assert (stringContains? scout "(:findings ...) or (:done)") "a run with no :owns is told to deliver findings or done, not to edit")
-      (assert (stringContains? run.journal "(:turn 6 :signal :readNudge :readOnly 6 :cap 12)") "the nudge point is 6 of the default cap 12")
+      (assert (stringContains? run.journal "(:turn 6 :signal :readNudge :rung hint :readOnly 6 :cap 12)") "the nudge point is 6 of the default cap 12")
       (assert (stringContains? run.journal ":signal :readStreak :cause :readOnly") "the default cap of 12 stops 14 read-only turns")
       (assert cleaned "the fixture root is removed")
       true))
