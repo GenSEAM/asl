@@ -164,11 +164,6 @@ h1,h2,h3,h4,p,ul,ol,figure,pre,blockquote{margin:0}
 @keyframes leon-lash{0%,92%,99%,100%{opacity:0}94%,97%{opacity:1}}
 .corner-branch-svg{position:absolute;left:0;bottom:0;width:100%;height:auto;overflow:visible}
 .corner-branch{fill:#2e2130;stroke:var(--line-strong);stroke-width:1}
-.corner-vine.wide{position:fixed;top:0;left:0;width:190px;height:100vh;pointer-events:none;z-index:45;overflow:hidden;display:block}
-.corner-vine.slim{display:none}
-@media (max-width: 639px){.corner-vine.wide{display:none}.corner-vine.slim{display:block;width:24px;height:100vh;position:fixed;top:0;left:0;pointer-events:none;z-index:45;overflow:hidden}}
-.corner-vine-stem{fill:#2e2130;stroke:var(--line-strong);stroke-width:1}
-.vine-tendril{stroke:var(--signal-soft);stroke-width:1.2;fill:none;opacity:.7}
 .branch-leaf{stroke:var(--signal-soft);stroke-width:1.2;fill:var(--signal-wash);opacity:.72}
 .cosmic-bg{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
 .chameleon-perch{position:fixed;top:56px;left:0;width:190px;height:120px;pointer-events:auto;z-index:46}
@@ -187,12 +182,12 @@ h1,h2,h3,h4,p,ul,ol,figure,pre,blockquote{margin:0}
 .cham .pupil{fill:var(--signal);stroke:none}
 .cham.small{width:28px;height:28px}
 .cham.large{width:100%;max-width:320px;height:auto;object-fit:contain;margin:0 auto;filter:drop-shadow(0 14px 32px var(--signal-glow))}
-@keyframes leon-curl-2{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-20deg)}}
-@keyframes leon-curl-3{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-35deg)}}
-@keyframes leon-curl-4{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-50deg)}}
-@keyframes leon-curl-5{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-65deg)}}
-@keyframes leon-curl-6{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-75deg)}}
-@keyframes leon-curl-7{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-80deg)}}
+@keyframes leon-curl-2{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-35deg)}}
+@keyframes leon-curl-3{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-60deg)}}
+@keyframes leon-curl-4{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-90deg)}}
+@keyframes leon-curl-5{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-110deg)}}
+@keyframes leon-curl-6{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-130deg)}}
+@keyframes leon-curl-7{0%,100%{transform:rotate(0deg)}42%,58%{transform:rotate(-140deg)}}
 .tail-seg-2{animation:leon-curl-2 14s ease-in-out infinite;animation-delay:-700ms}
 .tail-seg-3{animation:leon-curl-3 14s ease-in-out infinite;animation-delay:-1050ms}
 .tail-seg-4{animation:leon-curl-4 14s ease-in-out infinite;animation-delay:-1400ms}

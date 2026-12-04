@@ -209,7 +209,7 @@ fn prose -> (List c/Rule)
    (r ".toc a:hover" [(d "color" "#0b080d") (d "border-color" (v "signal")) (d "background" (v "signal"))])]
 
 fn curlPeak depth: Int64 -> Int64
-  (optionOr (listGet [0 -20 -35 -50 -65 -75 -80] (- depth 1)) 0)
+  (optionOr (listGet [0 -35 -60 -90 -110 -130 -140] (- depth 1)) 0)
 
 fn curlKeyframes depth: Int64 -> c/Rule
   (c/keyframes (str "leon-curl-" (stringFromInt64 depth))
@@ -240,11 +240,6 @@ fn mascot -> (List c/Rule)
    (c/keyframes "leon-lash" [(pair "0%,92%,99%,100%" [(d "opacity" "0")]) (pair "94%,97%" [(d "opacity" "1")])])
    (r ".corner-branch-svg" [(d "position" "absolute") (d "left" "0") (d "bottom" "0") (d "width" "100%") (d "height" "auto") (d "overflow" "visible")])
    (r ".corner-branch" [(d "fill" "#2e2130") (d "stroke" (v "line-strong")) (d "stroke-width" "1")])
-   (r ".corner-vine.wide" [(d "position" "fixed") (d "top" "0") (d "left" "0") (d "width" "190px") (d "height" "100vh") (d "pointer-events" "none") (d "z-index" "45") (d "overflow" "hidden") (d "display" "block")])
-   (r ".corner-vine.slim" [(d "display" "none")])
-   (c/media "(max-width: 639px)" [(r ".corner-vine.wide" [(d "display" "none")]) (r ".corner-vine.slim" [(d "display" "block") (d "width" "24px") (d "height" "100vh") (d "position" "fixed") (d "top" "0") (d "left" "0") (d "pointer-events" "none") (d "z-index" "45") (d "overflow" "hidden")])])
-   (r ".corner-vine-stem" [(d "fill" "#2e2130") (d "stroke" (v "line-strong")) (d "stroke-width" "1")])
-   (r ".vine-tendril" [(d "stroke" (v "signal-soft")) (d "stroke-width" "1.2") (d "fill" "none") (d "opacity" ".7")])
    (r ".branch-leaf" [(d "stroke" (v "signal-soft")) (d "stroke-width" "1.2") (d "fill" (v "signal-wash")) (d "opacity" ".72")])
    (r ".cosmic-bg" [(d "position" "fixed") (d "inset" "0") (d "pointer-events" "none") (d "z-index" "30") (d "overflow" "hidden")])
    (r ".chameleon-perch" [(d "position" "fixed") (d "top" "56px") (d "left" "0") (d "width" "190px") (d "height" "120px") (d "pointer-events" "auto") (d "z-index" "46")])

@@ -38,22 +38,6 @@ fn segW1 depth: Int64 -> Float64
 fn segW2 depth: Int64 -> Float64
   (optionOr (listGet [32.0 26.0 20.0 14.0 9.0 5.0 3.0] (- depth 1)) 0.0)
 
-fn tailShape length: Float64 w1: Float64 w2: Float64 -> String
-  (str "M 0 " (fmt (- 0.0 w1))
-       " C " (fmt (* length 0.4)) " " (fmt (* (- 0.0 (+ w1 w2)) 0.5))
-       ", " (fmt (* length 0.7)) " " (fmt (* (- 0.0 w2) 1.05))
-       ", " (fmt length) " " (fmt (- 0.0 w2))
-       " C " (fmt (+ length (* w2 0.6))) " " (fmt (* (- 0.0 w2) 0.5))
-       ", " (fmt (+ length (* w2 0.6))) " " (fmt (* w2 0.5))
-       ", " (fmt length) " " (fmt w2)
-       " C " (fmt (* length 0.7)) " " (fmt (* w2 1.05))
-       ", " (fmt (* length 0.4)) " " (fmt (* (+ w1 w2) 0.5))
-       ", 0 " (fmt w1)
-       " C " (fmt (* w1 0.55)) " " (fmt (* w1 0.55))
-       ", " (fmt (* w1 0.55)) " " (fmt (* (- 0.0 w1) 0.55))
-       ", 0 " (fmt (- 0.0 w1))
-       " Z")
-
 fn tailFillShape length: Float64 w1: Float64 w2: Float64 -> String
   (str "M -3 " (fmt (- 0.0 w1))
        " C " (fmt (* length 0.4)) " " (fmt (* (- 0.0 (+ w1 w2)) 0.5))
@@ -91,10 +75,8 @@ fn tailSegment depth: Int64 -> h/Node
   (let [(length (segLength depth)) (w1 (segW1 depth)) (w2 (segW2 depth))]
     (h/g [(h/cls (str "tail-seg tail-seg-" (stringFromInt64 depth)))]
       (listAppend
-        (if (= depth 1)
-          [(h/path [(h/cls "tail-shape") (h/attr "d" (tailShape (+ length 4.0) w1 w2)) (h/attr "fill" "#FFD8DF") (h/attr "stroke" "#682044") (h/attr "stroke-width" "5") (h/attr "stroke-linejoin" "round")])]
-          [(h/path [(h/cls "tail-fill") (h/attr "d" (tailFillShape (+ length 4.0) w1 w2)) (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
-           (h/path [(h/cls "tail-line") (h/attr "d" (tailLineShape (+ length 4.0) w1 w2)) (h/attr "fill" "none") (h/attr "stroke" "#682044") (h/attr "stroke-width" (if (>= depth 6) "4" "5")) (h/attr "stroke-linecap" "round") (h/attr "stroke-linejoin" "round")])])
+        [(h/path [(h/cls "tail-fill") (h/attr "d" (tailFillShape (+ length 4.0) w1 w2)) (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
+         (h/path [(h/cls "tail-line") (h/attr "d" (tailLineShape (+ length 4.0) w1 w2)) (h/attr "fill" "none") (h/attr "stroke" "#682044") (h/attr "stroke-width" (if (>= depth 6) "4" "5")) (h/attr "stroke-linecap" "round") (h/attr "stroke-linejoin" "round")])]
         (listAppend
           (if (and (>= depth 2) (<= depth 5))
             [(h/path [(h/cls "tail-mark") (h/attr "d" (tailMarkArc length w1 w2)) (h/attr "stroke" "#F49ABB") (h/attr "stroke-width" "3") (h/attr "fill" "none")])]
@@ -107,7 +89,7 @@ fn tailSegment depth: Int64 -> h/Node
 fn leonTail -> h/Node
   (h/svg [(h/cls "leon-tail") (h/attr "viewBox" "0 0 640 640") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
     [(h/g [(h/attr "transform" "translate(90,424) rotate(100)")]
-       [(h/ellipse [(h/cls "tail-root") (h/attr "cx" "-14") (h/attr "cy" "14") (h/attr "rx" "46") (h/attr "ry" "32") (h/attr "transform" "rotate(-8 -14 14)") (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
+       [(h/ellipse [(h/cls "tail-root") (h/attr "cx" "-8") (h/attr "cy" "2") (h/attr "rx" "18") (h/attr "ry" "38") (h/attr "transform" "rotate(-8 -8 2)") (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
         (tailSegment 1)])])
 
 fn leon -> h/Node
@@ -132,29 +114,6 @@ fn cornerBranch -> h/Node
      (cyberLeaf "50" "53" "-28")
      (cyberLeaf "100" "68" "15")
      (cyberLeaf "128" "75" "-20")])
-
-fn cornerVineWide -> h/Node
-  (h/svg [(h/cls "corner-vine wide") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
-    [(h/path [(h/cls "corner-vine-stem") (h/attr "d" "M 30 2200 C 20 1500 33 900 34 500 C 23 300 14 160 10 84 Q 12 80 14 84 C 19 160 29 300 40 500 C 41 900 30 1500 40 2200 Z")])
-     (cyberLeaf "32" "1200" "-28")
-     (cyberLeaf "35" "900" "24")
-     (cyberLeaf "36" "600" "-22")
-     (cyberLeaf "28" "350" "28")
-     (cyberLeaf "20" "172" "-18")
-     (h/path [(h/cls "vine-tendril") (h/attr "d" "M 38 700 C 53 690 58 710 50 720 C 44 728 36 720 40 712")])
-     (h/path [(h/cls "vine-tendril") (h/attr "d" "M 24 250 C 12 240 8 258 16 266 C 22 272 30 264 26 256")])])
-
-fn vineLeafSmall tx: String ty: String rot: String -> h/Node
-  (h/g [(h/cls "branch-leaf") (h/attr "transform" (str "translate(" tx "," ty ") rotate(" rot ") scale(0.4)"))]
-    [(h/path [(h/attr "d" "M 0 0 Q 13 -8 26 0 Q 13 8 0 0")])
-     (h/line [(h/attr "x1" "0") (h/attr "y1" "0") (h/attr "x2" "26") (h/attr "y2" "0")])])
-
-fn cornerVineSlim -> h/Node
-  (h/svg [(h/cls "corner-vine slim") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
-    [(h/path [(h/cls "corner-vine-stem") (h/attr "d" "M 8 2200 C 10 1500 6 900 9 500 C 7 300 10 160 10 84 Q 12 80 14 84 C 14 160 13 300 15 500 C 12 900 16 1500 14 2200 Z")])
-     (vineLeafSmall "10" "900" "-25")
-     (vineLeafSmall "10" "500" "25")
-     (vineLeafSmall "10" "250" "-20")])
 
 fn eggGroup side: String y: String x: String rot: String shapes: (List h/Node) -> h/Node
   (h/g [(h/cls "egg-item") (h/attr "data-egg" side) (h/attr "data-y" y) (h/attr "data-x" x) (h/attr "data-r" rot) (h/attr "transform" (str "translate(" x "," y ") rotate(" rot ")" ))]
@@ -227,9 +186,7 @@ fn rightEggs -> (List h/Node)
 
 fn easterBackdrop -> h/Node
   (h/div [(h/cls "cosmic-bg") (h/id "easter-layer") (h/attr "aria-hidden" "true")]
-    [(cornerVineWide)
-     (cornerVineSlim)
-     (h/a [(h/href "/") (h/cls "chameleon-perch") (h/id "chameleon-perch") (h/attr "title" "AgentSlang · Leon the chameleon")]
+    [(h/a [(h/href "/") (h/cls "chameleon-perch") (h/id "chameleon-perch") (h/attr "title" "AgentSlang · Leon the chameleon")]
        [(cornerBranch)
         (leon)])
      (h/svg [(h/cls "easter-stream left") (h/attr "viewBox" "0 0 180 1000") (h/attr "preserveAspectRatio" "xMinYMin slice") (h/attr "fill" "none")] (leftEggs))
