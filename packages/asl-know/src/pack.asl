@@ -2,8 +2,7 @@
   :x [Pack Pred Facts Selection pAll pAny pNot pWords pPaths pPkgs pPhase pRole pClient pErr pFact tokensOf globMatch? scoreOf predOf predOfLayer packOf packsOf addPack kindRank rankPacks fillLayer]
   :i [(asl-parser/reader :a rd)])
 
-; (:m :tags (know) :note "knowledge pack model: pack rows, activation predicates over facts known before the first model call, deterministic rank and layer budget fill; pure, no model call, no env; schema asl/grammar/pack.schema.asn")
-
+; (:m :tags (harness) :note "knowledge pack model: pack rows, activation predicates over facts known before the first model call, deterministic rank and layer budget fill; pure, no model call, no env; schema asl/grammar/pack.schema.asn")
 enum Pred
   (pAll items: (List Pred))
   (pAny items: (List Pred))
