@@ -28,6 +28,7 @@
     (:effect :op "done" :class :local :doc "Terminal done signal")
     (:effect :op "gitDiff" :class :local :doc "Show git diff for path against base rev or working tree")
     (:effect :op "gitLog" :class :local :doc "Show git commit log")
+    (:effect :op "gitStatus" :class :local :doc "Porcelain status of the working tree")
     (:effect :op "gitShow" :class :local :doc "Show git object or commit at rev")
     (:effect :op "note" :class :local :doc "Replace the session note, sent whole in every message; over the cap it is rejected and unchanged")
     (:effect :op "delete" :class :local :doc "Remove a file inside :owns; kept for hand-back like a write, so a run that does not end :ok restores it")

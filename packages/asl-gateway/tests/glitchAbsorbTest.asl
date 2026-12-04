@@ -108,7 +108,7 @@ fn ! runTests -> Bool
     (do (assert (and (= elOnce.end "done") (= elOnce.status 200) (stringContains? elOnce.body "(:step ok)")) (str "emptyLength then content answers one call with the content: " elOnce.end " " (stringFromInt64 elOnce.status) " " elOnce.body))
         (assert (= elOnce.models (list "model-1" "model-1")) (str "two attempts on the same model: " (stringJoin elOnce.models " ")))
         (assert (stringContains? elOnce.sent "\"reasoning_effort\": \"none\"") (str "the retry sends effort none: " elOnce.sent))
-        (assert (and (stringContains? elOnce.ledger ":outcome \"emptyLength\"") (stringContains? elOnce.ledger ":outcome \"ok\"")) (str "both attempts are ledger rows: " elOnce.ledger))
+        (assert (and (stringContains? elOnce.ledger ":outcome \"emptyLengthRetried\"") (stringContains? elOnce.ledger ":outcome \"ok\"")) (str "both attempts are ledger rows: " elOnce.ledger))
         (assert (and (= elAlways.status 502) (stringContains? elAlways.body "ERR_EMPTY_LENGTH") (= elAlways.models (list "model-1" "model-1"))) (str "after the bound the loud failure names ERR_EMPTY_LENGTH after exactly one retry: " (stringFromInt64 elAlways.status) " " (stringJoin elAlways.models " ") " " elAlways.body))
         (assert (and (= elCascade.status 200) (= elCascade.models (list "model-1" "model-1" "model-2"))) (str "a cascade retries the same member once before moving on: " (stringJoin elCascade.models " ")))
         (assert (and (= r429.status 200) (= r429.models (list "model-1" "model-1")) (stringContains? r429.body "(:step ok)")) (str "429 then 200 is one successful call: " (stringFromInt64 r429.status) " " (stringJoin r429.models " ")))

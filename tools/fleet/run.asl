@@ -1,5 +1,5 @@
 (module asl-tools/fleet/run
-  :x [niceWords niceStateRow cacheEnv! cacheRows Job Done Limits Proc ProcOut Running RunningSep Lease Forked ForkEnd ForkStep forkLimited! forkAdvance! forkKill! job limits defaultLimits runPool runPoolLimited runPoolEach runPoolEachSnap runOne runOneLimited heavy runShell! gateOut gateOutHost gateFiles stubHost! stubHostIn! stubHostPath stubHostFor! stubRemove! stubSweepDead! stubTrustedIn! stubDirsOwnedBy ownerPidOf stubBase stubPrefix stubVerifiedIn! privateDir? stubHostText runGuarded Guarded GuardStep guardStart! guardBegin! guardAdvance! guardPoll! guardLoop guardFds spawn spawnSep reapStamp reapStaleLeases! fleetRunDir sweepOrphanTests! sweepStamp sweepLog orphanTestPids orphanTestPidsWith argsExe nativeTestExe? poolLeaseDeadline reapLeasesIn! reapLeasesAt! leaseDir leasePath writeLease! writeLeaseAt! bornIn sameStart? psPairs descendantsOf psSnapshot procsOf procsAt pinOf pinsOf procSnapshot treeOf fenceOf fenced? killTree! killTreeWith! judge judgeSep fleetInt fleetGroupAt drainConfig! Drain drainFd stopGuard! ownGroup shellOut childEnv secretName? executedOf errorLinesOf builtBinary! nativeCliPath! nativeCli! nativeCliFor legacyHost! sideEnv quoteArgv gateVerdict redEvidence? LoadAdmit admitLoad! loadCenti loadNote wallOver fitTimeoutS]
+  :x [niceWords niceStateRow cacheEnv! cacheRows beatNote! beatEveryMs Job Done Limits Proc ProcOut Running RunningSep Lease Forked ForkEnd ForkStep forkLimited! forkAdvance! forkKill! job limits defaultLimits runPool runPoolLimited runPoolEach runPoolEachSnap runOne runOneLimited heavy runShell! gateOut gateOutHost gateFiles stubHost! stubHostIn! stubHostPath stubHostFor! stubRemove! stubSweepDead! stubTrustedIn! stubDirsOwnedBy ownerPidOf stubBase stubPrefix stubVerifiedIn! privateDir? stubHostText runGuarded Guarded GuardStep guardStart! guardBegin! guardAdvance! guardPoll! guardLoop guardFds spawn spawnSep reapStamp reapStaleLeases! fleetRunDir sweepOrphanTests! sweepStamp sweepLog orphanTestPids orphanTestPidsWith argsExe nativeTestExe? poolLeaseDeadline reapLeasesIn! reapLeasesAt! leaseDir leasePath writeLease! writeLeaseAt! bornIn sameStart? psPairs descendantsOf psSnapshot procsOf procsAt pinOf pinsOf procSnapshot treeOf fenceOf fenced? killTree! killTreeWith! judge judgeSep fleetInt fleetGroupAt drainConfig! Drain drainFd stopGuard! ownGroup shellOut childEnv secretName? executedOf errorLinesOf builtBinary! nativeCliPath! nativeCli! nativeCliFor legacyHost! sideEnv quoteArgv gateVerdict redEvidence? LoadAdmit admitLoad! loadCenti loadNote wallOver fitTimeoutS]
   :i [(asl-tools/fleet/jobserver :a js) (asl-proc/jobPool :a jp) (asl-gates/suiteTimes :a st)])
 
 (schema Job
@@ -20,7 +20,8 @@
   (:f timeoutMs Int64)
   (:f maxDesc Int64)
   (:f class String)
-  (:f jsDir String))
+  (:f jsDir String)
+  (:f beat String :default ""))
 
 (schema Proc
   (:f pid Int64)
@@ -161,7 +162,7 @@ fn limits timeoutS: Int64 maxDesc: Int64 -> Limits
 
 ; (:m :ref MACHINE-JOBSERVER :do "opt-in per call: a suite, build, clang or bench child takes a machine-wide CPU token of this class (train audit writer background exclusive) before exec and frees it on exit; the default class \"\" takes none, so short git and grep children and children of a token holder never queue behind the pool they run under; jsDir \"\" is ~/.asl/run/jobserver")
 fn heavy lim: Limits cls: String dir: String -> Limits
-  (Limits :timeoutMs lim.timeoutMs :maxDesc lim.maxDesc :class cls :jsDir dir)
+  (Limits :timeoutMs lim.timeoutMs :maxDesc lim.maxDesc :class cls :jsDir dir :beat lim.beat)
 
 fn defaultLimits -> Limits
   (limits 1800 64)
@@ -904,6 +905,24 @@ fn openFds rs: (List Running) -> (List (Pair Int64 Int64))
           (listAppend acc (listAppend (if r.outOpen (list (pair r.outFd 1)) (list)) (if r.errOpen (list (pair r.errFd 1)) (list)))))
         (list) rs)
 
+; (:m :ref ADMIT-WAIT-ROW :do "a pool with lim.beat set (the row also carries :done, the finished jobs, so done/left is read from one row) appends one (:p :at MS :beat ...) row to that file at most every 60 s, naming its state (tokenWait: the jobserver denies a slot, slotsFull: every slot of -j is busy, running), the suites running with their age in s, busy over limit slots, the next job index over the total and the jobserver class, so a train with no child is told from a blocked one; the last row time is a stamp file beside it")
+fn beatEveryMs -> Int64
+  60000
+
+fn jobTail jobs: (List Job) i: Int64 -> String
+  (match (listGet jobs i) ((some j) (optionOr (listGet j.argv (- (listLength j.argv) 1)) "")) ((none) ""))
+
+fn ! beatNote! lim: Limits jobs: (List Job) running: (List Running) next: Int64 ndone: Int64 slots: Int64 state: String -> Unit
+  (if (stringEmpty? lim.beat) ()
+    (let [(stamp (str lim.beat ".beat"))
+          (nowMs (/ (nowNs) 1000000))
+          (last (optionOr (stringToInt64 (stringTrim (resultOr (fileReadString stamp) ""))) 0))]
+      (if (< (- nowMs last) (beatEveryMs)) ()
+        (let [(_ (fileWrite stamp (stringFromInt64 nowMs)))
+              (run (stringJoin (map (fn [(r Running)] -> String (str "(" (jobTail jobs r.idx) " " (/ (- (monotonicNs) r.startNs) 1000000000) ")")) running) " "))
+              (_ (fileAppend lim.beat (str "(:p :at " nowMs " :beat :state " state " :running (" run ") :busy " (listLength running) " :limit " slots " :next " next " :total " (listLength jobs) " :done " ndone " :class \"" lim.class "\")\n")))]
+          ()))))
+
 fn ! poolLoop jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (List Running) done: (List Done) lastCheck: Int64 jsSnap: (List js/Row) admit: (fn [Int64] -> Bool) onDone: (fn [S Done] -> S) state: S -> (Pair (List Done) S)
   (if (and (< (listLength running) slots) (< next (listLength jobs)))
     (if (not (admit next))
@@ -915,8 +934,9 @@ fn ! poolLoop jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (Li
              (poolLoop jobs (+ next 1) slots lim running (cons d done) lastCheck jsSnap admit onDone (onDone state d))))
           ((= g.state "wait")
            (if (listEmpty? running)
-             (let [(_ (sleepMs (js/backoffMs g.startNs)))] (poolLoop jobs next slots lim running done lastCheck jsSnap admit onDone state))
-             (poolPump jobs next slots lim running done lastCheck jsSnap admit onDone state)))
+             (let [(_ (beatNote! lim jobs running next (listLength done) slots "tokenWait"))
+                   (_ (sleepMs (js/backoffMs g.startNs)))] (poolLoop jobs next slots lim running done lastCheck jsSnap admit onDone state))
+             (let [(_ (beatNote! lim jobs running next (listLength done) slots "tokenWait"))] (poolPump jobs next slots lim running done lastCheck jsSnap admit onDone state))))
           (else
            (match (spawnPooled next (optionOr (listGet jobs next) (job (list) "." (list))))
              ((err d) (let [(_ (js/releaseIdxs lim.jsDir g.idxs))] (poolLoop jobs (+ next 1) slots lim running (cons d done) lastCheck jsSnap admit onDone (onDone state d))))
@@ -949,6 +969,7 @@ fn ! poolPump jobs: (List Job) next: Int64 slots: Int64 lim: Limits running: (Li
             (_ (fold (fn [(n Int64) (r Running)] -> Int64 (+ n (js/releasePid lim.jsDir lim.class r.pid))) 0 closed))
             (_ (map (fn [(r Running)] -> Bool (removeLease! r.pid)) closed))
             (_ (if (listEmpty? closed) () (js/dropTicket lim.jsDir lim.class (stringFromInt64 next))))
+            (_ (if checked (beatNote! lim jobs states next (+ (listLength done) (listLength finished)) slots (if (and (>= (listLength still) slots) (< next (listLength jobs))) "slotsFull" "running")) ()))
             (nextState (fold onDone state finished))]
         ; (:m :ref RUNASL-POOLLOOP-FDPOLL-TYPE-20261017 :do "fix: the two if branches disagreed in type (fdPoll's own (Result (List (Pair Int64 Int64)) String) vs the else branch's bare Unit) -- a latent mismatch only a full native rebuild's whole-program check surfaces, not the normal incremental path; fdPoll's own result was always discarded here (it is called only to block until a socket is ready or the 50ms timeout passes, never consulted), so the true branch now discards it explicitly too, making both branches Unit with no change in runtime behavior")
         (do (if (and (not progress) (listEmpty? closed)) (let [(_ (fdPoll (openFds still) 50))] ()) ())

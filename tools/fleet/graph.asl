@@ -1,5 +1,5 @@
 (module asl-tools/fleet/graph
-  :x [main mentionSuites docRow? ledgerRow? Entry Graph graphOf uniqStrings pruneGraphs! keepGraphs headerOf headerFields literalsOf entryOf rowText rowOf parseTree treeEntries! loadGraph! loadGraphIn! graphFile! latestFile! classTagFor testSuffix excludedSegments suiteExports classTag classRev driverOwnedPrefixes graphFor! resolve resolveFrom guessNames namedBy mentionedBy affected selectSuites selectImpact reachSuites selectSymbols selectTrain symbolOnly? changedSyms ownTests closureFiles closureIds closureUnion importClosure closureDigest cacheRoot! gitRun! gitOut! allSuites testPath?]
+  :x [main mentionSuites docRow? ledgerRow? Entry Graph graphOf uniqStrings pruneGraphs! keepGraphs headerOf headerFields literalsOf entryOf rowText rowOf parseTree treeEntries! loadGraph! loadGraphIn! graphFile! latestFile! classTagFor testSuffix excludedSegments suiteExports classTag classRev driverOwnedPrefixes graphFor! resolve resolveFrom guessNames namedBy mentionedBy affected selectSuites selectImpact reachSuites selectSymbols selectTrain selectTrainB selectSymbolsB grainOf okMemoOf symbolOnly? changedSyms ownTests closureFiles closureIds closureUnion importClosure closureDigest cacheRoot! gitRun! gitOut! allSuites testPath?]
   :i [(asl-tools/fleet/run :a fr)])
 
 ; (:m :ref TRAIN-GRAPH :do "the import graph asl train selects suites from: one row per tracked file keyed by its git blob, so a head shares every unchanged row with the graph of the head before it; the reverse index is rebuilt in memory from rows (maps, no list scans), and the rows are cached per tree id")
@@ -732,17 +732,17 @@ fn changedSyms old: String new: String -> (Option (List String))
       (some (filter (fn [(n String)] -> Bool (!= (mapGet om n) (mapGet nm n))) names))))
 
 ; (:m :ref AFFECTED-FILE-GRAIN :do "the fn names of a file that a change to the names in EXT can reach: a fn mentioning one of them (a gd/name call mentions name), then fns mentioning those, to a fixpoint; a mention in a non-fn chunk other than the module header, a schema or enum say, taints every fn of the file")
-fn taintIn chunks: (List Chunk) ext: (Map String Bool) -> (Map String Bool)
+fn taintIn chunks: (List Chunk) ext: (Map String Bool) bar: (Map String Bool) -> (Map String Bool)
   (let [(fns (filter (fn [(c Chunk)] -> Bool (= c.kind "fn")) chunks))
         (mentions (fn [(c Chunk) (set (Map String Bool))] -> Bool (listAny? (fn [(t String)] -> Bool (mapHas? set t)) c.toks)))
         (blanket (listAny? (fn [(c Chunk)] -> Bool (and (= c.kind "other") (and (not (moduleChunk? c)) (mentions c ext)))) chunks))]
     (if blanket (fold (fn [(m (Map String Bool)) (c Chunk)] -> (Map String Bool) (mapSet m c.name true)) (mapEmpty) fns)
-      (taintLoop fns mentions ext (mapEmpty))))
+      (taintLoop fns mentions ext bar (mapEmpty))))
 
-fn taintLoop fns: (List Chunk) mentions: (fn [Chunk (Map String Bool)] -> Bool) ext: (Map String Bool) got: (Map String Bool) -> (Map String Bool)
+fn taintLoop fns: (List Chunk) mentions: (fn [Chunk (Map String Bool)] -> Bool) ext: (Map String Bool) bar: (Map String Bool) got: (Map String Bool) -> (Map String Bool)
   (let [(all (fold (fn [(m (Map String Bool)) (k String)] -> (Map String Bool) (mapSet m k true)) got (mapKeys ext)))
-        (next (fold (fn [(m (Map String Bool)) (c Chunk)] -> (Map String Bool) (if (mentions c all) (mapSet m c.name true) m)) got fns))]
-    (if (= (listLength (mapKeys next)) (listLength (mapKeys got))) got (taintLoop fns mentions ext next)))
+        (next (fold (fn [(m (Map String Bool)) (c Chunk)] -> (Map String Bool) (if (and (mentions c all) (not (mapHas? bar c.name))) (mapSet m c.name true) m)) got fns))]
+    (if (= (listLength (mapKeys next)) (listLength (mapKeys got))) got (taintLoop fns mentions ext bar next)))
 
 fn setOf names: (List String) -> (Map String Bool)
   (fold (fn [(m (Map String Bool)) (n String)] -> (Map String Bool) (mapSet m n true)) (mapEmpty) names)
@@ -754,24 +754,24 @@ fn covers? big: (Map String Bool) small: (Map String Bool) -> Bool
   (listAll? (fn [(k String)] -> Bool (mapHas? big k)) (mapKeys small))
 
 ; (:m :ref AFFECTED-FILE-GRAIN :do "symbol reach: from a file whose fns NAMES changed, each importer is reached only if one of its fns mentions a tainted name, and then carries its own tainted fn names on; an importer whose source cannot be read is reached and carries the names it was given")
-fn reachStep g: Graph read: (fn [String] -> (Option String)) names: (Map String Bool) state: (Pair (Map String (Map String Bool)) (List (Pair String (Map String Bool)))) importer: String -> (Pair (Map String (Map String Bool)) (List (Pair String (Map String Bool))))
+fn reachStep g: Graph read: (fn [String] -> (Option String)) bar: (Map String Bool) names: (Map String Bool) state: (Pair (Map String (Map String Bool)) (List (Pair String (Map String Bool)))) importer: String -> (Pair (Map String (Map String Bool)) (List (Pair String (Map String Bool))))
   (let [(reached (pairFirst state))
         (queue (pairSecond state))
         (prev (optionOr (mapGet reached importer) (mapEmpty)))
         (got (match (read importer)
                ((none) names)
-               ((some src) (taintIn (chunksOf src) names))))]
+               ((some src) (taintIn (chunksOf src) names bar))))]
     (if (or (listEmpty? (mapKeys got)) (covers? prev got)) state
       (pair (mapSet reached importer (addAll prev got)) (listAppend queue (list (pair importer got))))))
 
-fn reachSymbols g: Graph read: (fn [String] -> (Option String)) queue: (List (Pair String (Map String Bool))) reached: (Map String (Map String Bool)) -> (Map String (Map String Bool))
+fn reachSymbols g: Graph read: (fn [String] -> (Option String)) bar: (Map String Bool) queue: (List (Pair String (Map String Bool))) reached: (Map String (Map String Bool)) -> (Map String (Map String Bool))
   (match (listHead queue)
     ((none) reached)
     ((some item)
      (let [(rest (optionOr (listTail queue) (list)))
-           (step (fold (fn [(st (Pair (Map String (Map String Bool)) (List (Pair String (Map String Bool))))) (imp String)] -> (Pair (Map String (Map String Bool)) (List (Pair String (Map String Bool)))) (reachStep g read (pairSecond item) st imp))
+           (step (fold (fn [(st (Pair (Map String (Map String Bool)) (List (Pair String (Map String Bool))))) (imp String)] -> (Pair (Map String (Map String Bool)) (List (Pair String (Map String Bool)))) (reachStep g read bar (pairSecond item) st imp))
                        (pair reached rest) (optionOr (mapGet g.reverse (pairFirst item)) (list))))]
-       (reachSymbols g read (pairSecond step) (pairFirst step)))))
+       (reachSymbols g read bar (pairSecond step) (pairFirst step)))))
 
 ; (:m :ref MERGE-TRAIN-THROUGHPUT :do "a row ledger under .asl/mem/ carries no code, like a doc row: it keeps the symbol grain of the rest of the change and reaches only the suites that name it (mentionSuites), so the conductor grade row every node2 unit branch carries no longer sends a fn-body change to file grain; AGY-MODEL-IDS-55 (a cliDispatch.asl fn body, one new suite, one grades.asn row) selected 287 suites at file grain and 203 at symbol grain")
 fn symbolMap g: Graph oldRead: (fn [String] -> (Option String)) newRead: (fn [String] -> (Option String)) ok: (fn [String] -> Bool) p: String -> (Pair String (Option (Pair (List String) String)))
@@ -786,6 +786,10 @@ fn symbolMap g: Graph oldRead: (fn [String] -> (Option String)) newRead: (fn [St
 
 ; (:m :ref AFFECTED-FILE-GRAIN :do "the merge-train selection at symbol grain: a changed .asl file whose only differences are fn bodies and signatures selects the suites that mention one of those fns, directly or through the fns of files between; the suites naming its path in a string (including subprocess forms) stay at file grain; any other change (module header, imports, exports, schema, enum, a file that cannot be read or a non-.asl path) takes the selectImpact route, own-package suites included")
 fn selectSymbols g: Graph changed: (List String) oldRead: (fn [String] -> (Option String)) newRead: (fn [String] -> (Option String)) ok: (fn [String] -> Bool) -> (List String)
+  (selectSymbolsB g changed oldRead newRead ok (mapEmpty))
+
+; (:m :ref ADMIT-SYMBOL-BARRIER :do "selectSymbols with BAR, the names of dispatcher fns that taint does not climb into: a changed leaf fn reaches the suites that name it or a fn between it and a barrier, not every suite that drives the dispatcher; a changed barrier fn itself still reaches its mentioners; a non-empty barrier is the admit grain, where a (:m ...) line change of a file outside asl/packages no longer selects every suite of its tests dir, only the suites that name its path, and a suite that spawns the CLI is a root only for a file the CLI imports")
+fn selectSymbolsB g: Graph changed: (List String) oldRead: (fn [String] -> (Option String)) newRead: (fn [String] -> (Option String)) ok: (fn [String] -> Bool) bar: (Map String Bool) -> (List String)
   (if (listAny? global? changed) (listSort (allSuites g))
     (let [(mapped (map (fn [(p String)] -> (Pair String (Option (Pair (List String) String))) (symbolMap g oldRead newRead ok p)) changed))
           (fine (filter (fn [(m (Pair String (Option (Pair (List String) String))))] -> Bool (some? (pairSecond m))) mapped))
@@ -795,19 +799,33 @@ fn selectSymbols g: Graph changed: (List String) oldRead: (fn [String] -> (Optio
                    (filter (fn [(p String)] -> Bool (listContains? (allSuites g) p)) (map pairFirst fine))))
           (hit (walk g seeds (mapEmpty)))
           (mentioned (fold (fn [(acc (List String)) (p String)] -> (List String) (listAppend acc (mentionSuites g p))) (list) (listAppend coarse (map pairFirst fine))))
-          (roots (filter (fn [(r String)] -> Bool (not (stringEmpty? r))) (uniq (listAppend (map ownTests coarse) (map ownTests (filter (fn [(p String)] -> Bool (and (not (listContains? (allSuites g) p)) (metaChanged (optionOr (oldRead p) "") (optionOr (newRead p) "")))) (map pairFirst fine)))))))
+          (roots (filter (fn [(r String)] -> Bool (not (stringEmpty? r))) (uniq (listAppend (map ownTests coarse) (map ownTests (filter (fn [(p String)] -> Bool (and (not (listContains? (allSuites g) p)) (and (or (= (mapSize bar) 0) (stringStartsWith? p "asl/packages/")) (metaChanged (optionOr (oldRead p) "") (optionOr (newRead p) ""))))) (map pairFirst fine)))))))
           (starts (fold (fn [(acc (Map String (Map String Bool))) (m (Pair String (Option (Pair (List String) String))))] -> (Map String (Map String Bool))
                           (match (pairSecond m)
                             ((none) acc)
                             ((some info) (let [(syms (setOf (pairFirst info)))
-                                               (names (addAll syms (taintIn (chunksOf (pairSecond info)) syms)))]
+                                               (names (addAll syms (taintIn (chunksOf (pairSecond info)) syms bar)))]
                                            (if (listEmpty? (pairFirst info)) acc (mapSet acc (pairFirst m) names))))))
                         (mapEmpty) fine))
-          (reached (reachSymbols g newRead (map (fn [(k String)] -> (Pair String (Map String Bool)) (pair k (optionOr (mapGet starts k) (mapEmpty)))) (mapKeys starts)) starts))
+          (reached (reachSymbols g newRead bar (map (fn [(k String)] -> (Pair String (Map String Bool)) (pair k (optionOr (mapGet starts k) (mapEmpty)))) (mapKeys starts)) starts))
           (fineChanged (map pairFirst fine))
-          (fineRoots (filter (fn [(r String)] -> Bool (not (stringEmpty? r))) (uniq (map ownTests (map pairFirst (filter (fn [(m (Pair String (Option (Pair (List String) String))))] -> Bool (match (pairSecond m) ((some info) (not (listEmpty? (pairFirst info)))) ((none) false))) fine))))))
+          (cliSet (if (= (mapSize bar) 0) (list) (importClosure g "asl/packages/asl-cli/src/native.asl")))
+          (fineSpawn (if (= (mapSize bar) 0) fine (filter (fn [(m (Pair String (Option (Pair (List String) String))))] -> Bool (listContains? cliSet (pairFirst m))) fine)))
+          (fineRoots (filter (fn [(r String)] -> Bool (not (stringEmpty? r))) (uniq (map ownTests (map pairFirst (filter (fn [(m (Pair String (Option (Pair (List String) String))))] -> Bool (match (pairSecond m) ((some info) (not (listEmpty? (pairFirst info)))) ((none) false))) fineSpawn))))))
           (spawns? (fn [(s String)] -> Bool (match (mapGet g.entries s) ((some e) (listAny? (fn [(l String)] -> Bool (or (stringStartsWith? l "form:") (stringContains? l "bin/asl"))) e.literals)) ((none) false))))]
       (addDocLedger g changed (listSort (filter (fn [(p String)] -> Bool (or (mapHas? hit p) (or (listContains? mentioned p) (or (mapHas? reached p) (or (listContains? fineChanged p) (or (listAny? (fn [(r String)] -> Bool (stringStartsWith? p r)) roots) (and (spawns? p) (listAny? (fn [(r String)] -> Bool (stringStartsWith? p r)) fineRoots)))))))) (allSuites g))))))
+
+; (:m :ref SELECT-RECEIPT :do "the check result of every changed non-suite .asl file that maps to symbols, run once: selection and the receipt both look it up, so an admit runs one check per file; a file that is not in the map counts as checked")
+fn okMemoOf g: Graph oldRead: (fn [String] -> (Option String)) newRead: (fn [String] -> (Option String)) run: (fn [String] -> Bool) changed: (List String) -> (Map String Bool)
+  (fold (fn [(m (Map String Bool)) (p String)] -> (Map String Bool) (mapSet m p (run p)))
+        (mapEmpty)
+        (filter (fn [(p String)] -> Bool (and (stringEndsWith? p ".asl") (and (not (listContains? (allSuites g) p)) (= (pairFirst (grainOf g oldRead newRead (fn [(q String)] -> Bool true) p)) "symbol")))) changed))
+
+; (:m :ref SELECT-RECEIPT :do "the grain one changed file selects at: symbol with the count of changed fns, or file with the reason it fell back")
+fn grainOf g: Graph oldRead: (fn [String] -> (Option String)) newRead: (fn [String] -> (Option String)) ok: (fn [String] -> Bool) p: String -> (Pair String String)
+  (match (pairSecond (symbolMap g oldRead newRead ok p))
+    ((some info) (pair "symbol" (str "fns " (listLength (pairFirst info)))))
+    ((none) (pair "file" (cond ((global? p) "global file") ((not (stringEndsWith? p ".asl")) "not an asl file") (else "header, import or type hunk, or the check failed")))))
 
 fn symbolOnly? g: Graph changed: (List String) oldRead: (fn [String] -> (Option String)) newRead: (fn [String] -> (Option String)) ok: (fn [String] -> Bool) -> Bool
   (and (not (listAny? global? changed))
@@ -815,12 +833,16 @@ fn symbolOnly? g: Graph changed: (List String) oldRead: (fn [String] -> (Option 
 
 ; (:m :ref AFFECTED-FILE-GRAIN :do "what the merge train selects: symbol grain when every changed file is a .asl whose difference is confined to fn bodies, signatures, additive header edits or a suite (selectSymbols), else file grain with the package suites (selectImpact)")
 fn selectTrain g: Graph changed: (List String) oldRead: (fn [String] -> (Option String)) newRead: (fn [String] -> (Option String)) ok: (fn [String] -> Bool) -> (List String)
+  (selectTrainB g changed oldRead newRead ok (mapEmpty))
+
+; (:m :ref ADMIT-SYMBOL-BARRIER :do "selectTrain with barrier names (selectSymbolsB): the admit tier passes the conductor dispatchers, the merge train passes none and keeps full reach")
+fn selectTrainB g: Graph changed: (List String) oldRead: (fn [String] -> (Option String)) newRead: (fn [String] -> (Option String)) ok: (fn [String] -> Bool) bar: (Map String Bool) -> (List String)
   (if (symbolOnly? g changed oldRead newRead (fn [(p String)] -> Bool true))
     (let [(memo (fold (fn [(m (Map String Bool)) (p String)] -> (Map String Bool) (mapSet m p (ok p)))
                       (mapEmpty)
                       (filter (fn [(p String)] -> Bool (and (not (listContains? (allSuites g) p)) (and (stringEndsWith? p ".asl") (some? (pairSecond (symbolMap g oldRead newRead (fn [(q String)] -> Bool true) p)))))) changed)))
           (once (fn [(p String)] -> Bool (optionOr (mapGet memo p) true)))]
-      (if (symbolOnly? g changed oldRead newRead once) (selectSymbols g changed oldRead newRead once) (selectImpact g changed)))
+      (if (symbolOnly? g changed oldRead newRead once) (selectSymbolsB g changed oldRead newRead once bar) (selectImpact g changed)))
     (selectImpact g changed))
 
 ; (:m :ref MERGE-NEIGHBOURS-PAR :do "asl run tools/fleet/graph.asl select BASE REPO [--cache DIR] [--check CMD]: the suites selectTrain picks for the change REPO's HEAD makes on BASE (git diff BASE...HEAD), one path per line on stdout; CMD plus a file path is the check that gates symbol grain (default ./bin/asl check). A failure prints the reason on stderr and exits 1, so a caller falls back to its own selector")

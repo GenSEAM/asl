@@ -170,11 +170,11 @@ fn planOpsList -> (List String)
   (list "plan" "planDone" "planDrop")
 
 fn readOnlyOpsList -> (List String)
-  (list "read" "query" "q" "diff" "check" "tree" "tools" "help" "gitDiff" "gitLog" "gitShow" "gate" "note"
+  (list "read" "query" "q" "diff" "check" "tree" "tools" "help" "gitDiff" "gitLog" "gitShow" "gitStatus" "gate" "note"
         "observe" "intent" "outline" "intel" "search" "research" "crawl")
 
 fn txnReadOpsList -> (List String)
-  (list "read" "check" "query" "q" "tree" "diff" "gitDiff" "gitLog" "gitShow" "observe")
+  (list "read" "check" "query" "q" "tree" "diff" "gitDiff" "gitLog" "gitShow" "gitStatus" "observe")
 
 fn saysPassedWords -> (List String)
   (list "pass" "passed" "passes" "passing" "green" "ok" "verified")

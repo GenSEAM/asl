@@ -276,10 +276,12 @@ fn judgeDefault -> JudgeRules
   (:f maxAttempts Int64)
   (:f baseMs Int64)
   (:f capMs Int64)
-  (:f emptyLength Int64))
+  (:f emptyLength Int64)
+  ; (:m :ref GW-EMPTY-FAST :do "reasoning tokens a streamed call may spend with no content before it is cut and retried without effort; 0 (default) is off; 14700 is p99 of ok Synthetic Flash calls (node2doc 6 h 2026-12-04), set per provider row")
+  (:f reasoningCap Int64 :default 0))
 
 fn noRetryPolicy -> RetryPolicy
-  (RetryPolicy :maxAttempts 0 :baseMs 1000 :capMs 20000 :emptyLength 1)
+  (RetryPolicy :maxAttempts 0 :baseMs 1000 :capMs 20000 :emptyLength 1 :reasoningCap 0)
 
 (schema GatewayUpstream
   (:f provider String)
@@ -1616,7 +1618,7 @@ fn retryOptionalNonNegInt props: (Map String rd/SExpr) key: String fallback: Int
         ((scalarInt n) (if (>= n 0) (ok n) (err (str what ": :retry :" key " must be a nonnegative integer"))))
         (_ (err (str what ": :retry :" key " must be a nonnegative integer"))))))
 
-; (:m :tags (retry) :do "(:retry (:max N :baseMs N :capMs N :emptyLength N)): :emptyLength is the same-model retries after an empty length-stop reply (default 1, 0 off), sent without reasoning effort; :max is the extra attempts after the first (0 keeps today's no-retry behaviour); :baseMs/:capMs default to 1000/20000 and bound the exponential backoff")
+; (:m :tags (retry) :do "(:retry (:max N :baseMs N :capMs N :emptyLength N :reasoningCap N)): :reasoningCap is the reasoning tokens a streamed call may spend with no content before it is cut and retried (default 0 = off; 14700 is p99 of ok Synthetic Flash calls); :emptyLength is the same-model retries after an empty length-stop reply (default 1, 0 off), sent without reasoning effort; :max is the extra attempts after the first (0 keeps today's no-retry behaviour); :baseMs/:capMs default to 1000/20000 and bound the exponential backoff")
 fn parseRetryPolicy expr: rd/SExpr what: String -> (Result RetryPolicy String)
   (match (asnProps expr (none))
     ((err e) (err (str what ": invalid :retry: " e)))
@@ -1633,9 +1635,12 @@ fn parseRetryPolicy expr: rd/SExpr what: String -> (Result RetryPolicy String)
                   (match (retryOptionalNonNegInt props "emptyLength" 1 what)
                     ((err e) (err e))
                     ((ok emptyLength)
-                      (if (< capMs baseMs)
-                        (err (str what ": :retry :capMs must be >= :baseMs"))
-                        (ok (RetryPolicy :maxAttempts maxN :baseMs baseMs :capMs capMs :emptyLength emptyLength)))))))))))))
+                      (match (retryOptionalNonNegInt props "reasoningCap" 0 what)
+                        ((err e) (err e))
+                        ((ok reasoningCap)
+                          (if (< capMs baseMs)
+                            (err (str what ": :retry :capMs must be >= :baseMs"))
+                            (ok (RetryPolicy :maxAttempts maxN :baseMs baseMs :capMs capMs :emptyLength emptyLength :reasoningCap reasoningCap)))))))))))))))
 
 fn applyOneProvider provs: (Map String GatewayProvider) curErrs: (List String) p: (Map String rd/SExpr) -> (Pair (Map String GatewayProvider) (List String))
   (match (mapGet p "id")

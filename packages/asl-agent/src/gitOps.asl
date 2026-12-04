@@ -527,6 +527,7 @@ fn execGitOp! op: (List (Pair String c/KvVal)) ctx: GitCtx rid: String -> (List 
                 ((some n) (if (< n 0)
                             (rejectRec rid opName "ERR_BAD_ARG" (str "Argument 'limit' must be non-negative: " (optionOr limit "")) "")
                             (runGitArgv! rid opName (logArgv n cp) ctx path base rev (truthyText (opGet op "base")) limit start end)))))
+            ((= opName "gitStatus") (runGitArgv! rid opName (list "git" "status" "--porcelain") ctx path base rev (truthyText (opGet op "base")) limit start end))
             ((= opName "gitShow") (runGitArgv! rid opName (showArgv rev cp) ctx path base rev (truthyText (opGet op "base")) limit start end))
             (else (list (rs "id" rid) (rs "op" opName) (rs "status" "rejected") (rs "error" "ERR_EFFECT_UNDECLARED"))))))))
 

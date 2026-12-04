@@ -230,7 +230,7 @@ fn heldFrom exit: Int64 out: String -> Bool
 
 ; (:m :ref JANITOR-TMP-PATTERNS :do "lsof is absent when the spawn failed or the shell reported 127; the Linux fallback then reads /proc")
 fn lsofAbsent? exit: Int64 verdict: String -> Bool
-  (or (= exit 127) (= verdict "spawnFailed"))
+  (and (!= verdict "timeout") (or (= exit 127) (= verdict "spawnFailed")))
 
 fn underDir? target: String dir: String -> Bool
   (or (= target dir) (stringStartsWith? target (str dir "/")))

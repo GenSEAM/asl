@@ -1,5 +1,5 @@
 (module asl-gates/tests/metaAuditTest
-  :x [testSpec! testClean! testDanglingRef! testUnknownTag! testGate! testWhy! testNoDefinition! testKeys! testCounting! testGrowth! testRealTree! testMain! testSeedCaseTokens! runTests]
+  :x [testSpec! testClean! testDanglingRef! testUnknownTag! testGate! testWhy! testNoDefinition! testKeys! testCounting! testGrowth! testRealTree! testMain! testSeedCaseTokens! testRepair! runTests]
   :i [(asl-gates/metaAudit :a meta)])
 
 fn fixtureDir -> String
@@ -202,6 +202,46 @@ fn seedIdsPresent receipt: String ids: (List String) -> Bool
     ((none) true)
     ((some id) (and (stringContains? receipt (str ":id " id " ")) (seedIdsPresent receipt (optionOr (listTail ids) (list))))))
 
+fn missingN fs: meta/FileScan -> Int64
+  (listLength (filter (fn [(v meta/Violation)] -> Bool (= v.kind "definitionMissing")) fs.violations))
+
+; (:m :ref META-BLANK-AFTER-M :do "a blank line after a (:m) comment is repaired and counted, the scan of the repaired text has no definitionMissing, a meta comment with no definition at the end of the file and a plain comment after a meta comment stay for the audit, a text after the last newline and a blank line elsewhere are untouched, and repairPaths! rewrites only files of a tree with a meta spec")
+fn testRepair! -> Bool
+  (let [(ctx (fixtureCtx!))
+        (m "; (:m :do \"x\")")
+        (bad (str m "\n\n\nfn a -> Int64\n  1\n\nfn b -> Int64\n  2\n"))
+        (r (meta/repairBlankAfterMeta "asl" bad))
+        (before (meta/scanText! ctx "x.asl" "asl" bad))
+        (after (meta/scanText! ctx "x.asl" "asl" (pairFirst r)))
+        (eof (str "fn a -> Int64\n  1\n" m "\n"))
+        (re (meta/repairBlankAfterMeta "asl" eof))
+        (plain (str m "\n; plain\nfn a -> Int64\n  1\n"))
+        (rp (meta/repairBlankAfterMeta "asl" plain))
+        (noNl (meta/repairBlankAfterMeta "asl" (str m "\n")))
+        (root (str (optionOr (envGet "TMPDIR") "/tmp") "/metaRepairTest-" (stringFromInt64 (procSelf))))
+        (_ (dirCreate (str root "/asl/grammar")))
+        (_ (fileWrite (str root "/asl/grammar/meta.asn") "x"))
+        (_ (fileWrite (str root "/a.asl") bad))
+        (_ (fileWrite (str root "/c.txt") bad))
+        (rw (meta/repairPaths! root (list "a.asl" "c.txt" "missing.asl")))
+        (disk (resultOr (fileReadString (str root "/a.asl")) ""))
+        (txt (resultOr (fileReadString (str root "/c.txt")) ""))
+        (_ (fileWrite (str root "/a.asl") bad))
+        (_ (pathRemove (str root "/asl/grammar/meta.asn")))
+        (nospec (meta/repairPaths! root (list "a.asl")))
+        (_ (pathRemove root))]
+    (do (assert (= (missingN before) 1) (str "the fixture has the blank-line defect: " (stringFromInt64 (missingN before))))
+        (assert (= (pairSecond r) 2) (str "two blank lines after the comment are removed: " (stringFromInt64 (pairSecond r))))
+        (assert (= (missingN after) 0) "the repaired text scans clean of definitionMissing")
+        (assert (stringContains? (pairFirst r) "\n\nfn b") "a blank line between definitions stays")
+        (assert (and (= (pairSecond re) 0) (= (pairFirst re) eof)) "a meta comment at the end of the file is not repaired")
+        (assert (and (= (pairSecond rp) 0) (= (pairFirst rp) plain)) "a plain comment after a meta comment is not repaired")
+        (assert (and (= (pairSecond noNl) 0) (= (pairFirst noNl) (str m "\n"))) "the trailing newline is kept")
+        (assert (and (= (pairFirst rw) 2) (= disk (pairFirst r)) (= txt bad)) (str "repairPaths! rewrites the asl file only: " (stringFromInt64 (pairFirst rw))))
+        (assert (and (= (listLength (pairSecond rw)) 1) (= (pairSecond (optionOr (listHead (pairSecond rw)) (pair "" ""))) bad)) "the original text is returned for a restore")
+        (assert (= (pairFirst nospec) 0) "a tree with no meta spec is not repaired")
+        true))
+
 fn ! runTests -> Bool
   (do
     (assert (testSpec!) "testSpec!")
@@ -217,4 +257,5 @@ fn ! runTests -> Bool
     (assert (testRealTree!) "testRealTree!")
     (assert (testMain!) "testMain!")
     (assert (testSeedCaseTokens!) "testSeedCaseTokens")
+    (assert (testRepair!) "testRepair!")
     true)

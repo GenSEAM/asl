@@ -765,6 +765,7 @@ fn aslRunOut r: t/AslRun -> String
 fn aslRunErr r: t/AslRun -> String
   (match r ((t/aslRun _ _ errText) errText))
 
+; (:m :ref LEON-TOOLS-SMALL :do "a memo hit saves the tool run only and returns the full content: whether an earlier result is still in the model's context is known to context.asl alone (kept window, compaction cut), which turns a repeat into (:same :turn N) only while that turn is kept")
 ; (:m :ref LEON-PREFIX-CACHE-20261026 :do "a read-only read result is memoised on disk under .asl/run/agentLoop/memo, keyed by the sha256 of the read form, the resolved path and the file's current bytes: an identical read returns the stored result without running the form, and any write to the file changes its bytes and so misses. Only successful reads are stored; commands, writes and every other op never go through it")
 fn memoDir root: String -> String
   (str root "/.asl/run/agentLoop/memo")
@@ -1206,7 +1207,7 @@ fn ! execAslOpMemo! op: (List (Pair String c/KvVal)) owns: (List String) root: S
                        (else (none)))]
           (listAppend (list (pair "id" (rStr rid)) (pair "op" (rStr "read")) (pair "file" (rStr filePath))
             (pair "span" (match span ((some sp) (rPair (pairFirst sp) (pairSecond sp))) ((none) (rNone))))
-            (pair "content" (if (= code 0) (rStr (if memoFresh sameText fullCont)) (rNone)))
+            (pair "content" (if (= code 0) (rStr fullCont) (rNone)))
             (pair "status" (rStr st))
             (pair "error" (match errVal ((some e) (rStr e)) ((none) (rNone))))
             (pair "message" (match msgVal ((some m) (rStr m)) ((none) (rNone))))

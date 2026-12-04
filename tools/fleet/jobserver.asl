@@ -1,5 +1,5 @@
 (module asl-tools/fleet/jobserver
-  :x [Grant Row rootDir snapshot startOf tokenCount classRank want wantWith wantCached acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs waitRow]
+  :x [Grant Row rootDir snapshot startOf tokenCount classRank want wantWith wantCached acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs waitRow alive? zombieStat? zombie?]
   :i [])
 
 ; (:m :ref MACHINE-JOBSERVER :do "a machine-wide CPU token pool: N token files under <dir>/tokens claimed with fileCreateExclusive, a dead owner's token reclaimed by pid liveness, and one waiting ticket per waiter under <dir>/wait ordered by class rank then arrival, so a higher class gets the next free token first; the dir is a call argument or ~/.asl/run/jobserver, N is the :tokens row of <dir>/config.asn or half the cores (FABLE-GATE-ADMIT), never env")
@@ -37,12 +37,22 @@ fn ! slotRow root: String ev: String i: Int64 owner: Int64 ns: Int64 -> Bool
 fn idxOfName f: String -> Int64
   (optionOr (stringToInt64 (stringReplace (optionOr (listLast (stringSplit f "/")) f) "tok" "")) -1)
 
-; (:m :ref MACHINE-JOBSERVER :do "train outranks audit outranks writer outranks background; exclusive (bench) queues at audit rank and takes every token; \"\" opts out")
+; (:m :ref ADMIT-BUILD-PRIORITY :do "deploy outranks merge outranks admit (train is its legacy name, same rank) outranks audit outranks writer outranks background; exclusive (bench) queues at audit rank and takes every token; \"\" opts out. The ranks are the ticket order of every pool, so a deploy prebuild is served before the merge train, the train before an admission and an admission before any writer")
 fn classRank cls: String -> Int64
-  (cond ((= cls "train") 0) ((= cls "audit") 1) ((= cls "exclusive") 1) ((= cls "writer") 2) ((= cls "background") 3) (else -1))
+  (cond ((= cls "deploy") 0) ((= cls "merge") 1) ((= cls "train") 2) ((= cls "admit") 2) ((= cls "audit") 3) ((= cls "exclusive") 3) ((= cls "writer") 4) ((= cls "background") 5) (else -1))
 
+; (:m :ref JOBSERVER-DEAD-HOLDER :do "the state letter of a /proc/PID/stat text (the first word after the last closing parenthesis of the command name) is Z or X: a SIGKILLed holder whose parent never reaps it still answers kill 0, so a pid check alone kept its token for as long as the parent lived and a deploy prebuild waited 25 min behind one (node2 2026-12-04)")
+fn zombieStat? text: String -> Bool
+  (let [(tail (match (listLast (stringSplit text ")")) ((some t) t) ((none) "")))
+        (st (optionOr (listHead (filter (fn [(w String)] -> Bool (not (stringEmpty? w))) (stringSplit tail " "))) ""))]
+    (or (= st "Z") (= st "X")))
+
+fn ! zombie? pid: Int64 -> Bool
+  (zombieStat? (resultOr (fileReadString (str "/proc/" (stringFromInt64 pid) "/stat")) ""))
+
+; (:m :ref JOBSERVER-DEAD-HOLDER :do "a holder is alive when its pid answers a signal and is no zombie; every claim, ticket prune and held count asks this, so a dead holder is reclaimed at the next wait tick")
 fn ! alive? pid: Int64 -> Bool
-  (resultOr (procAlive? pid) false)
+  (and (resultOr (procAlive? pid) false) (not (zombie? pid)))
 
 (schema Row
   (:f pid Int64)
@@ -96,6 +106,12 @@ fn ! tokPath root: String i: Int64 -> String
 fn tokText owner: Int64 child: Int64 startNs: Int64 cls: String ost: String -> String
   (str "(:tok :ownerPid " owner " :ownerStart \"" ost "\" :childPid " child " :startNs " startNs " :class \"" cls "\")\n")
 
+; (:m :ref JOBSERVER-DEAD-HOLDER :do "every reclaim of a dead holder's token is reported as (:reclaim :pool P :pid N) on stderr and in reclaim.log, whichever path found it")
+fn ! reclaimRow root: String pid: Int64 -> Bool
+  (let [(row (str "(:reclaim :pool \"" root "\" :pid " pid ")"))
+        (_ (eprintln row))]
+    (ok? (fileAppend (str root "/reclaim.log") (str row "\n"))))
+
 fn ! breakToken root: String path: String deadPid: Int64 -> Unit
   (let [(stale (str path ".stale." (procSelf)))
         (before (monotonicNs))]
@@ -104,7 +120,8 @@ fn ! breakToken root: String path: String deadPid: Int64 -> Unit
       ((ok _)
        (let [(moved (resultOr (fileReadString stale) ""))]
          (do (if (= (fieldInt moved ":ownerPid ") (some deadPid))
-               (let [(_ (slotRow root "reclaim" (idxOfName path) deadPid before))] ())
+               (let [(_ (slotRow root "reclaim" (idxOfName path) deadPid before))
+                     (_ (reclaimRow root deadPid))] ())
                (match (fileCreateExclusive path moved) ((ok _) ()) ((err _) ())))
              (match (pathRemove stale) ((ok _) ()) ((err _) ())))))))
 
@@ -153,7 +170,7 @@ fn ! reapStale root: String snap: (List Row) names: (List String) maxHold: Int64
                                 (born (optionOr (fieldInt t ":startNs ") 0))
                                 (age (- (monotonicNs) born))
                                 (old (and (> maxHold 0) (and (> born 0) (> age maxHold))))]
-                            (if (or old (or (stringEmpty? now) (and (not (stringEmpty? ost)) (!= now ost))))
+                            (if (or old (or (stringEmpty? now) (or (zombie? o) (and (not (stringEmpty? ost)) (!= now ost)))))
                               (let [(_ (breakToken root path o))
                                     (_ (reclaimNote root f o (if old "age" "owner") (/ age 1000000000)))]
                                 (+ n 1))
@@ -241,7 +258,7 @@ fn ! liveTickets root: String -> (List (Pair Int64 String))
               (match (fieldInt t ":startNs ")
                 ((none) acc)
                 ((some start)
-                 (let [(rank (optionOr (fieldInt t ":rank ") 3))
+                 (let [(rank (optionOr (fieldInt t ":rank ") 5))
                        (owner (optionOr (fieldInt t ":ownerPid ") 0))
                        (deadline (optionOr (fieldInt t ":deadlineNs ") 0))
                        (beat (optionOr (fieldInt t ":beatNs ") start))]

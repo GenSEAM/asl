@@ -1,0 +1,42 @@
+(module asl-tools/coord/tests/commitGuardLeaseTest
+  :x [runTests]
+  :i [(asl-tools/coord/commitGuard :a cg) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr)])
+
+; (:m :ref HAND-LANDS-TAKE-LEASES :do "a hand commit touching a path a live lease holds is refused, an expired lease or a disjoint path is not, and an override row lets it through and is journaled")
+fn lease id: String beat: Int64 owns: (List String) -> st/Lease
+  (st/Lease :id id :holder "conductor" :epoch 1 :at beat :beat beat :ttl 600000 :owns owns :reads (list) :boot "")
+
+fn ! runTests -> Bool
+  (let [(now (nowNs))
+        (dir (str (optionOr (envGet "TMPDIR") "/tmp") "/commitGuardLeaseTest-" (stringFromInt64 (procSelf))))
+        (_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "/" (fr/childEnv (list))) (fr/limits 30 0)))
+        (_ (dirCreate dir))
+        (_ (dirCreate (str dir "/leases")))
+        (_ (fileWrite (str dir "/leases/U1.asn") (str (st/renderLease (lease "U1" now (list "asl/tools/coord/conductor.asl"))) "\n")))
+        (_ (fileWrite (str dir "/leases/U2.asn") (str (st/renderLease (lease "U2" (- now 9000000000000000) (list "asl/other/old.asl"))) "\n")))
+        (live (cg/leaseHits (list (lease "U1" now (list "asl/tools/coord/conductor.asl"))) (list "asl/tools/coord/conductor.asl") now))
+        (dead (cg/leaseHits (list (lease "U2" (- now 9000000000000000) (list "asl/other/old.asl"))) (list "asl/other/old.asl") now))
+        (free (cg/leaseHits (list (lease "U1" now (list "asl/tools/coord/conductor.asl"))) (list "asl/tools/coord/sched.asl") now))
+        (ledger (cg/leaseHits (list (lease "U1" now (list "asl/packages/asl-cli/doc.asn"))) (list "asl/packages/asl-cli/doc.asn") now))
+        (refused (cg/leaseGuard! dir dir (list "asl/tools/coord/conductor.asl") ""))
+        (allowed (cg/leaseGuard! dir dir (list "asl/tools/coord/conductor.asl") "operator fix of X"))
+        (none (cg/leaseGuard! dir "" (list "asl/tools/coord/conductor.asl") ""))
+        (viaDefault (cg/leaseGuard! dir (cg/leaseDirFor "" "" dir) (list "asl/tools/coord/conductor.asl") ""))
+        (absent (cg/leaseGuard! dir (str dir "/nowhere") (list "asl/tools/coord/conductor.asl") ""))
+        (viaConfig (cg/leaseDirFor "" "(:config :commitGuardLeasesDir \"/cfg/dir\")" dir))
+        (viaFlag (cg/leaseDirFor "/flag" "(:config :commitGuardLeasesDir \"/cfg/dir\")" dir))
+        (journal (resultOr (fileReadString (str dir "/.asl/log/commitGuard.asn")) ""))
+        (_ (fr/runOneLimited (fr/job (list "rm" "-rf" dir) "/" (fr/childEnv (list))) (fr/limits 30 0)))]
+    (do (assert (= (listLength live) 1) "a live lease on the path refuses the commit")
+        (assert (listEmpty? dead) "an expired lease holds nothing")
+        (assert (listEmpty? free) "a disjoint path is free")
+        (assert (listEmpty? ledger) "a shared package doc.asn never clashes")
+        (assert (and (= (pairFirst refused) 1) (stringContains? (pairSecond refused) "U1")) (str "refused names the unit: " (pairSecond refused)))
+        (assert (and (= (pairFirst allowed) 0) (stringContains? (pairSecond allowed) "leaseOverride")) (str "an override lets it through loudly: " (pairSecond allowed)))
+        (assert (stringContains? journal "leaseOverride") "and the override is journaled")
+        (assert (= (pairFirst none) 0) "no lease store configured, no check")
+        (assert (= (pairFirst viaDefault) 1) "no flag and no config: the default store's live lease refuses")
+        (assert (and (= viaConfig "/cfg/dir") (= viaFlag "/flag")) "config and flag win over the default")
+        (assert (and (= (pairFirst absent) 0) (stringContains? (pairSecond absent) ":absent true")) (str "an absent lease dir means no leases, allowed with a line: " (pairSecond absent)))
+        (assert (stringEndsWith? (cg/conductorStore!) "/.asl/run/conductor") "the default is the conductor's store, not the coord queue")
+        true))

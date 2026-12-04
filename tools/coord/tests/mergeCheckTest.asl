@@ -51,6 +51,8 @@ fn testPure -> Bool
             (ht (mc/SuiteRun :path "t/aTest.asl" :exit 124 :asserts 0 :verdict "timeout"))]
         (do
           (assert (= (mc/judgeSuite h 0 5 "") "pass") "equal asserts pass")
+          (assert (= (mc/judgeSuite (with h :exit -1 :verdict "spawnFailed") 0 5 "") "regression") "a suite that did not start (spawnFailed, no fake exit code) against a green base is no run, a regression")
+          (assert (= (mc/judgeSuite (with h :exit 124 :asserts 0 :verdict "timeout") 0 5 "") "unverified") "a timeout stays unverified, distinct from no run")
           (assert (= (mc/judgeSuite h 0 4 "") "pass") "more asserts pass")
           (assert (= (mc/judgeSuite (with h :asserts 3) 0 5 "") "regression") "fewer asserts than a green base block")
           (assert (= (mc/judgeSuite hf 0 5 "") "regression") "a failure against a green base blocks")
@@ -798,6 +800,35 @@ fn ! testAuditClosure base: String -> Bool
       (assert (and (= rulesBase 1) (stringContains? (out rules) ":baseCached 0")) (str "a changed rules file is a base miss: " (out rules)))
       true))
 
+; (:m :ref META-REGRESSION-KEY :do "the meta check compares by the set of file, kind and ref: the same violations under a different note, count text or line are no regression, one new violation is, and its row names file:line whole; a cut ev keeps the old comparison")
+fn metaEv note: String vs: (List String) -> String
+  (str note "(:metaAudit :status :fail :files 3 :metaForms 9 :plain 0 :baselinePlain 0 :lowerable 0 :violations " (stringFromInt64 (listLength vs)) (stringJoin (map (fn [(v String)] -> String (str " " v)) vs) "") ")")
+
+fn metaV file: String line: Int64 ref: String -> String
+  (str "(:violation :file \\\"" file "\\\" :line " (stringFromInt64 line) " :kind :definitionMissing :ev \\\"" ref "\\\")")
+
+fn testMeta -> Bool
+  (let [(a (metaV "asl/a.asl" 10 "blank line"))
+        (b (metaV "asl/b.asl" 20 "blank line"))
+        (base (list (red "meta" (metaEv "(:meta :refs :skipped :reason \\\"ledger store absent at /x/base\\\")" (list a)))))
+        (same (list (red "meta" (metaEv "(:meta :refs :skipped :reason \\\"ledger store absent at /y/head\\\")" (list a)))))
+        (moved (list (red "meta" (metaEv "" (list (metaV "asl/a.asl" 14 "blank line"))))))
+        (more (list (red "meta" (metaEv "(:meta :refs :skipped :reason \\\"ledger store absent at /y/head\\\")" (list a b)))))
+        (cut (list (red "meta" (str "(:metaAudit :status :fail :violations 3 " a " (:violation :file \\\"asl/b.asl"))))
+        (cs (mc/classify (mc/metaRows same) (mc/metaRows base)))
+        (cm (mc/classify (mc/metaRows moved) (mc/metaRows base)))
+        (cn (mc/classify (mc/metaRows more) (mc/metaRows base)))
+        (cc (mc/classify (mc/metaRows cut) (mc/metaRows base)))]
+    (do
+      (assert (= (listLength (mc/metaRows more)) 2) (str "one metaViolation row per violation: " (str (listLength (mc/metaRows more)))))
+      (assert (and (= (listLength (pairFirst cs)) 0) (= (listLength (pairSecond cs)) 1)) "the same violation set under a different note is pre-existing")
+      (assert (= (listLength (pairFirst cm)) 0) "the same violation on another line is pre-existing")
+      (assert (= (listLength (pairFirst cn)) 1) "one new violation is the only regression")
+      (assert (stringContains? (mc/rows2s (pairFirst cn)) "(:metaViolation :file \"asl/b.asl\" :line 20 :kind :definitionMissing :ev \"blank line\")") (str "the receipt names file:line whole and unescaped: " (mc/rows2s (pairFirst cn))))
+      (assert (and (= (listLength (mc/metaRows cut)) 1) (= (pairFirst (optionOr (listHead (mc/metaRows cut)) (pair "" ""))) "meta")) "an ev cut by the audit stays one meta row")
+      (assert (= (listLength (pairFirst cc)) 1) "a cut ev that differs from base is a regression by ev text, as before")
+      true))
+
 fn ! runTests -> Bool
   (let [(base (str (optionOr (envGet "TMPDIR") "/tmp") "/mergeCheckTest-" (stringFromInt64 (procSelf))))
         (_ (sh "." (list "mkdir" "-p" base)))
@@ -811,5 +842,6 @@ fn ! runTests -> Bool
         (m (testMergedTree base))
         (p (testPrune base))
         (c (testAuditClosure base))
+        (mt (testMeta))
         (_ (pathRemove base))]
-    (and a (and b (and g (and h (and k (and d (and t (and m (and p c))))))))))
+    (and a (and b (and g (and h (and k (and d (and t (and m (and p (and c mt)))))))))))

@@ -108,6 +108,9 @@
       CallDeadlines
       noCallDeadlines
       idleDeadlineText
+      reasoningRunawayText
+      upstreamCallOutBytes
+      upstreamCallReasonCheckDue?
       stallDeadlineText
       stallDeadlinePrefix
       idleExpired?
@@ -207,12 +210,15 @@
   (:f firstByteMs Int64)
   ; (:m :ref TLE-2-PROVIDER-WAIT :do "idleMs is the longest gap allowed between stdout bytes once the first arrived, 0 for none; lastByteMs is when stdout last gave bytes")
   (:f idleMs Int64 :default 0)
-  (:f lastByteMs Int64 :default 0))
+  (:f lastByteMs Int64 :default 0)
+  ; (:m :ref GW-EMPTY-FAST :do "stdout bytes after which the reactor asks once whether the stream is still all reasoning; 0 once asked or when unset")
+  (:f reasonCapChars Int64 :default 0))
 
 ; (:m :ref TLE-2-PROVIDER-WAIT :do "the two silence limits of one provider call in seconds, 0.0 meaning none: no byte at all since the start, and no further byte after the last one")
 (schema CallDeadlines
   (:f firstByteSec Float64)
-  (:f idleSec Float64))
+  (:f idleSec Float64)
+  (:f reasoningCapChars Int64 :default 0))
 
 fn pairUp xs: (List String) acc: (List String) -> (List String)
   (match (listHead xs)
@@ -1407,7 +1413,17 @@ fn upstreamCallFirstByteWaitMs call: UpstreamCall nowMs: Int64 -> (Option Int64)
   (firstByteWaitMs call.firstByteMs (not (listEmpty? call.pipe.out)) nowMs)
 
 fn upstreamCallWithDeadlines call: UpstreamCall startMs: Int64 d: CallDeadlines -> UpstreamCall
-  (with call :firstByteMs (firstByteDeadlineAt startMs d.firstByteSec) :idleMs (if (> d.idleSec 0.0) (ceilMs d.idleSec) 0) :lastByteMs startMs)
+  (with call :firstByteMs (firstByteDeadlineAt startMs d.firstByteSec) :idleMs (if (> d.idleSec 0.0) (ceilMs d.idleSec) 0) :lastByteMs startMs :reasonCapChars d.reasoningCapChars)
+
+; (:m :ref GW-EMPTY-FAST :do "the text of a stream call the reactor cut because it spent its reasoning bound with no content; chat.asl matches it to retry the call at once without reasoning effort")
+fn reasoningRunawayText -> String
+  "reasoningRunaway: the stream spent its reasoning bound with no content"
+
+fn upstreamCallOutBytes call: UpstreamCall -> Int64
+  (fold (fn [(n Int64) (c String)] -> Int64 (+ n (stringLength c))) 0 call.pipe.out)
+
+fn upstreamCallReasonCheckDue? call: UpstreamCall -> Bool
+  (and (> call.reasonCapChars 0) (>= (upstreamCallOutBytes call) call.reasonCapChars))
 
 ; (:m :ref TLE-2-PROVIDER-WAIT :do "after a pump: stdout was readable this turn, so the idle clock restarts; an end of stream closes the call and needs no clock")
 fn upstreamCallProgress call: UpstreamCall ready: (List (Pair Int64 Int64)) nowMs: Int64 -> UpstreamCall

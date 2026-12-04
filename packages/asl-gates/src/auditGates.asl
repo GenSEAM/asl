@@ -1,6 +1,6 @@
 (module asl-gates/auditGates
   :x [importsOutsideAsl? boundaryCheck! suiteGateChecks! vcsDirectCheck! vcsDirectCheckIn! cacheMode vcsErrCode allowAbsentCheck! coreSweepArgv Check AuditRun fmtCheck emit passCheck failCheck notComputedCheck skippedCheck perItem
-      syntaxCheck! remoteCheck! ssotCheck! emojiCheck! conflictMarkerCheck! coreCheck!
+      syntaxCheck! remoteCheck! ssotCheck! ssotCheckWith! procErrText emojiCheck! conflictMarkerCheck! coreCheck!
       manifestCheck! groundingCheck! grammarChecks! skillCheck! installerChecks! storageChecks!
       lineHasPlaceholder? staticGateChecks! recordCheck! recordRefused? writeRecord! fullGreenDir cmdGates! cmdGatesAt! spawnFullJob! snapshotFault cmdClosure! cmdSteps! cmdCheck! cmdBuild! cmdConsistency!
       agentSurfaceCheck! coverageCheck!
@@ -136,18 +136,26 @@ fn dirname path: String -> String
       "."
       (stringJoin (listTake parts (- (listLength parts) 1)) "/")))
 
+; (:m :ref SSOT-ERR-LOUD :do "a child that did not run, named by what happened and never by a made-up exit code or an OS errno of another path: a timeout is (:timeout :afterS N), a missing binary, a refused permission or a failed spawn carry the program and the text the spawn gave")
+fn procErrText e: p/ProcessError -> String
+  (match e
+    ((p/timeout ms) (str "(:timeout :afterS " (itos (/ ms 1000)) ")"))
+    ((p/notFound b) (str "spawn error: command not found: " b))
+    ((p/permissionDenied b) (str "spawn error: permission denied: " b))
+    ((p/executionFailed code m) (str "spawn error: " m " (code " (itos code) ")")))
+
 fn ! gitCmd! root: String args: (List String) -> p/ProcessCmd
   (p/withEnv (p/withTimeout (p/withCwd (p/cmd "git" (listAppend (list "-C" root) args)) root) 600000)
              "GIT_CEILING_DIRECTORIES" (gf/ceilingFor! root))
 
 fn ! discoverRoot! cwd: String -> (Result String String)
   (match (p/exec! (p/withTimeout (p/withCwd (p/cmd "git" (list "rev-parse" "--show-toplevel")) cwd) 600000))
-    ((err _) (err "git rev-parse --show-toplevel could not run"))
+    ((err e) (err (str "git rev-parse --show-toplevel could not run: " (procErrText e))))
     ((ok o) (if (= o.exitCode 0) (ok (stringTrim o.stdout)) (err (str "git rev-parse --show-toplevel: " (stringTrim o.stderr))))))
 
 fn git! root: String args: (List String) -> (Result String String)
   (match (p/exec! (gitCmd! root args))
-    ((err _) (err (str "git " (stringJoin args " ") " could not run")))
+    ((err e) (err (str "git " (stringJoin args " ") " could not run: " (procErrText e))))
     ((ok o) (if (= o.exitCode 0) (ok (stringTrim o.stdout)) (err (str "git " (stringJoin args " ") ": " (stringTrim o.stderr))))))
 
 fn gitOk! root: String args: (List String) -> Bool
@@ -221,14 +229,27 @@ fn ssotTail out: String err: String -> String
     (if (stringEmpty? t) "" (str " out: " (cut t 0 (min 600 (stringLength t))))))
 
 fn ssotCheck! root: String -> Check
+  (ssotCheckWith! root 600000 1800000)
+
+; (:m :ref SSOT-ERR-LOUD :do "the rules check with its two budgets: the CLI build (bin/asl --fresh version, which waits behind the node-wide build locks) first under its own, then install.sh --check-rules under the rules budget, so the 600 s counts from after the build; a missing install.sh names the path, a build that does not finish or start says so")
+fn ssotCheckWith! root: String ruleMs: Int64 buildMs: Int64 -> Check
   (let [(installPath (str root "/scripts/install.sh"))]
     (if (not (isFile! installPath))
-      (failCheck "ssot" "ERR_SSOT_DRIFT" "exit 127; " (none) (none))
-      (ssotAttempt! root installPath 3)))
+      (failCheck "ssot" "ERR_SSOT_DRIFT" (str "scripts/install.sh is missing at " installPath) (none) (none))
+      (match (ssotWarm! root buildMs)
+        ((some why) (failCheck "ssot" "ERR_SSOT_DRIFT" (str "cli build before the rules check: " why) (none) (none)))
+        ((none) (ssotAttempt! root installPath 3 ruleMs)))))
 
-fn ssotAttempt! root: String installPath: String left: Int64 -> Check
-  (match (p/exec! (p/withTimeout (p/withCwd (p/cmd installPath (list "--check-rules")) root) 600000))
-    ((err _) (failCheck "ssot" "ERR_SSOT_DRIFT" "exit 127; " (none) (none)))
+fn ssotWarm! root: String buildMs: Int64 -> (Option String)
+  (let [(aslBin (str root "/bin/asl"))]
+    (if (not (isFile! aslBin)) (none)
+      (match (p/exec! (p/withTimeout (p/withCwd (p/cmd aslBin (list "--fresh" "version")) root) buildMs))
+        ((err e) (some (procErrText e)))
+        ((ok _) (none)))))
+
+fn ssotAttempt! root: String installPath: String left: Int64 ruleMs: Int64 -> Check
+  (match (p/exec! (p/withTimeout (p/withCwd (p/cmd installPath (list "--check-rules")) root) ruleMs))
+    ((err e) (failCheck "ssot" "ERR_SSOT_DRIFT" (str "install.sh --check-rules did not finish: " (procErrText e)) (none) (none)))
     ((ok o)
      (let [(lines (stringSplit (str o.stdout o.stderr) "\n"))
            (drift (fold (fn [(acc (List String)) (l String)] -> (List String)
@@ -239,7 +260,7 @@ fn ssotAttempt! root: String installPath: String left: Int64 -> Check
                         lines))]
        (cond
          ((and (= o.exitCode 0) (listEmpty? drift)) (passCheck "ssot" (none) (none)))
-         ((> left 1) (ssotAttempt! root installPath (- left 1)))
+         ((> left 1) (ssotAttempt! root installPath (- left 1) ruleMs))
          (else (failCheck "ssot" "ERR_SSOT_DRIFT" (str "exit " (itos o.exitCode) "; " (stringJoin (listTake (listReverse drift) 6) "; ") (if (listEmpty? drift) (ssotTail o.stdout o.stderr) "")) (none) (none)))))))
 
 fn hasEmoji? line: String -> Bool
@@ -502,7 +523,7 @@ fn coreSpawnCheck! root: String cid: String args: (List String) -> Check
       (if (foreignCore! root corePath)
         (skippedCheck cid (str "bin/asl-core is a Mach-O binary this " (hostKernel! root) " host cannot run"))
       (match (p/exec! (p/withTimeout (p/withCwd (p/cmd corePath args) root) 600000))
-        ((err _) (failCheck cid "ERR_CORE_FAILED" (str "bin/asl-core " (stringJoin args " ") " could not run") (none) (some ":unverifiedCore")))
+        ((err e) (failCheck cid "ERR_CORE_FAILED" (str "bin/asl-core " (stringJoin args " ") " could not run: " (procErrText e)) (none) (some ":unverifiedCore")))
         ((ok o)
          (cond
            ((= o.exitCode 0) (passCheck cid (none) (some ":unverifiedCore")))
@@ -879,9 +900,9 @@ fn cmdSteps! root: String argv: (List String) -> AuditRun
 fn cmdBuild! root: String argv: (List String) -> AuditRun
   (let [(aslBin (str root "/bin/asl"))]
     (if (not (isFile! aslBin))
-      (emit "build" (list (failCheck "build" "ERR_BUILD_FAILED" (str "[Errno 2] No such file or directory: '" aslBin "'") (none) (none))) "" "" false)
+      (emit "build" (list (failCheck "build" "ERR_BUILD_FAILED" (str "bin/asl is missing at " aslBin) (none) (none))) "" "" false)
       (match (p/exec! (p/withTimeout (p/withCwd (p/cmd aslBin (cons "build" argv)) root) 600000))
-        ((err _) (emit "build" (list (failCheck "build" "ERR_BUILD_FAILED" (str "[Errno 2] No such file or directory: '" aslBin "'") (none) (none))) "" "" false))
+        ((err e) (emit "build" (list (failCheck "build" "ERR_BUILD_FAILED" (str "bin/asl build did not run: " (procErrText e)) (none) (none))) "" "" false))
         ((ok o)
          (let [(rc o.exitCode)
                (sOut o.stdout)

@@ -80,6 +80,7 @@ fn ! unitName header: String path: String -> String
 fn namedForms forms: (List ast/TopForm) name: String -> (List ast/TopForm)
   (map (fn [(t ast/TopForm)] -> ast/TopForm (match t ((ast/topModule m) (if (stringEmpty? m.path) (ast/topModule (ast/ModuleNode :path name :docstring m.docstring :exported m.exported :imports m.imports :defs m.defs)) t)) (_ t))) forms)
 
+; (:m :ref STALE-LINK-CACHE :do "positions carry @sha256, the digest of the very text parsed into forms, so a cache key built later takes the bytes this unit was compiled from, not the file as it reads after an edit landed mid-build")
 fn ! readUnit! path: String ix: r/ModIndex -> (Pair (Result LinkUnit (List ty/IrDiag)) r/ModIndex)
   (match (fileReadString path)
     ((err _) (pair (err (list (ty/makeIrDiag "ERR_LINK_READ" (str "cannot read " path) path))) ix))
@@ -91,7 +92,7 @@ fn ! readUnit! path: String ix: r/ModIndex -> (Pair (Result LinkUnit (List ty/Ir
                                           (pair (match (pairFirst resolved)
                                                   ((err ds) (err ds))
                                                   ((ok imports) (let [(script (scriptForms! path m forms (pairSecond resolved)))]
-                                                                  (ok (LinkUnit :path path :name (unitName m.path path) :forms (namedForms (pairFirst script) (unitName m.path path)) :positions (low/sitedPositions (rootRelative! path) (low/declPositions src)) :imports imports)))))
+                                                                  (ok (LinkUnit :path path :name (unitName m.path path) :forms (namedForms (pairFirst script) (unitName m.path path)) :positions (mapSet (low/sitedPositions (rootRelative! path) (low/declPositions src)) "@sha256" (bytesSha256 (stringToBytes src))) :imports imports)))))
                                                 (pairSecond resolved)))))))))
 
 ; (:m :ref TOP-LEVEL-CODE :do "a headerless unit's top-level statements, and the statements of a sugared main in any unit (SCRIPT-ENTRY), are elaborated against their checked types before lowering; the unit's imports are loaded only when it has some")

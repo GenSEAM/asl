@@ -1,5 +1,5 @@
 (module asl-know/render
-  :x [Card Group q unquoteRow tokensOf brandWords indexPurpose camelId cardFile exampleText pitTags packageCard areaCards langCard groupsOf groupsOf! effectiveGroups orphanMembers otherMembers shortIdIn groupMarker groupFile indexText groupIndexText indexFiles missingOf allCards!]
+  :x [Card Group q unquoteRow tokensOf brandWords indexPurpose camelId cardFile exampleText pitTags packageCard areaCards langCard groupsOf groupsOf! effectiveGroups orphanMembers otherMembers registerGroupsText registerGroupOf shortIdIn groupMarker groupFile indexText groupIndexText indexFiles missingOf allCards!]
   :i [(asl-know/scan :a sc)])
 
 ; (:m :tags (know) :note "L0 index, L1 cards and L2 symbol rows as single-line ASN frames; token figures are bytes/4, labelled :tokensBy bytes36")
@@ -255,6 +255,38 @@ fn otherMembers groups: (List Group) cards: (List Card) -> (List String)
   (match (listHead (filter (fn [(g Group)] -> Bool (= g.id "other")) (effectiveGroups groups cards)))
     ((some g) g.members)
     ((none) (list)))
+
+; (:m :ref NEWPKG-REGISTER :do "leading dash-separated segments two ids share, the closeness of a new package name to a group member")
+fn sharedLead a: (List String) b: (List String) -> Int64
+  (if (or (listEmpty? a) (listEmpty? b)) 0
+    (if (= (optionOr (listHead a) "") (optionOr (listHead b) ""))
+      (+ 1 (sharedLead (optionOr (listTail a) (list)) (optionOr (listTail b) (list))))
+      0))
+
+; (:m :ref NEWPKG-REGISTER :do "the group a package id belongs to: the one with a member sharing the most leading dash segments with it (asl-store-sqlite joins the group of asl-store), at least two; empty when none is near, which leaves the card in other for knowCardsTest to name")
+fn registerGroupOf groups: (List Group) id: String -> String
+  (pairFirst (fold (fn [(acc (Pair String Int64)) (g Group)] -> (Pair String Int64)
+                     (let [(s (fold (fn [(best Int64) (m String)] -> Int64 (max best (sharedLead (stringSplit id "-") (stringSplit m "-")))) 0 g.members))]
+                       (if (> s (pairSecond acc)) (pair g.id s) acc)))
+                   (pair "" 1) groups))
+
+fn addMember line: String id: String -> String
+  (match (stringIndexOf line ":members \"")
+    ((none) line)
+    ((some i) (let [(k (+ i 10))
+                    (rest (optionOr (stringSlice line k (stringLength line)) ""))
+                    (close (optionOr (stringIndexOf rest "\"") 0))]
+                (str (optionOr (stringSlice line 0 (+ k close)) "") " " id (optionOr (stringSlice rest close (stringLength rest)) "")))))
+
+; (:m :ref NEWPKG-REGISTER :do "groups.asn text with each id of others appended to the :members of its nearest group (registerGroupOf); an id with no near group is left out, so a new package is registered by the writer stage instead of refused at admission")
+fn registerGroupsText text: String others: (List String) -> String
+  (let [(groups (groupsOf text))
+        (out (fold (fn [(t String) (o String)] -> String
+                     (let [(gid (registerGroupOf groups o))]
+                       (if (stringEmpty? gid) t
+                         (stringJoin (map (fn [(l String)] -> String (if (stringStartsWith? l (str "(:group :id \"" gid "\" ")) (addMember l o) l)) (stringLines t)) "\n"))))
+                   text others))]
+    (if (and (stringEndsWith? text "\n") (not (stringEndsWith? out "\n"))) (str out "\n") out))
 
 ; (:m :ref KNOW-TIER-LOWS2 :do "every index-GROUP.asn this generator writes opens with this head, which is how a later gen tells its own stale file from a hand-made index-*.asn it must never delete")
 fn groupMarker -> String

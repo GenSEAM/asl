@@ -278,8 +278,9 @@ fn testUnrecognisedStatusSkipsRetry -> Bool
         (a (testAttempt "openrouter" "{}"))
         (step (ch/httpFailed cx (testLoop) a 500 "Internal Server Error" (list) "boom"))]
     (do
-      (assert (= (opOf step) "breaker") "a 500 is outside the retry set even when :retry is configured: straight to the old finish path")
-      (assert (= (opOf (feedDone step)) "usageNote") "...then records the outcome on the usage ledger, unchanged")
+      (assert (= (opOf step) "captureBody") "a 5xx first keeps its request body for replay (GW-FAIL-CAPTURE)")
+      (assert (= (opOf (feedDone step)) "breaker") "a 500 is outside the retry set even when :retry is configured: straight to the old finish path")
+      (assert (= (opOf (feedDone (feedDone step))) "usageNote") "...then records the outcome on the usage ledger, unchanged")
       true))
 
 fn testTransientRetriggersSameRequest -> Bool

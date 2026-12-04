@@ -37,6 +37,8 @@ fn ! testDeadline -> Bool
         (d (optionOr (listHead ds) (fr/Done :idx 0 :exit 0 :out "" :ms 0 :verdict "")))]
     (do (assert (= d.verdict "deadline") "no time left starts no child")
         (assert (match (mc/auditParse "gates" d) ((err e) (= e "deadline")) ((ok _) false)) "and parses as the deadline error")
+        (assert (= d.exit -1) "with no made-up exit code")
+        (assert (match (mc/auditParse "gates" (fr/Done :idx 0 :exit -1 :out "" :ms 0 :verdict "spawnFailed")) ((err e) (stringContains? e "spawn failed")) ((ok _) false)) "a spawn failure parses as its own error, apart from timeout")
         true))
 
 fn ! testHit -> Bool

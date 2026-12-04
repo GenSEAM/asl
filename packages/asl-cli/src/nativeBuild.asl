@@ -1,5 +1,5 @@
 (module asl-cli/nativeBuild
-  :x [Build stampFile shaOf shaPlain memoSha! memoShaIn! statFacts! asl1StampDir! setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! underBuildCap! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? envFailure? claimSlot! dropSlots! replayText ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
+  :x [Build underBuildCapIn! stampFile shaOf shaPlain memoSha! memoShaIn! statFacts! asl1StampDir! setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! underBuildCap! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? envFailure? claimSlot! dropSlots! replayText ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/nativeRefresh :a nr) (asl/prelude/native/sha256 :a sh) (asl/packages/asl-cli/src/objStore :a os) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/irSplit :a ir) (asl-parser/ast :a a) (asl-parser/reader :a rd) (asl-checker/resolve :a r) (asl-tools/fleet/jobserver :a js) (asl-tools/fleet/buildCap :a bcap)])
 
 (schema Build
@@ -946,20 +946,25 @@ fn ! releaseLock! cacheDir: String owner: String -> Bool
 
 ; (:m :ref BIN-ASL-ASL :do "buildCode! is the build half of main (no lock release), shared by the locked entry and by refresh")
 ; (:m :ref BUILD-CONCURRENCY-CAP :do "one native build at a time per node by default: the slot of kind cold (asl-tools/fleet/buildCap, limit from buildCap.asn, 1 when absent) is held for the whole build and released on the way out, whatever the outcome; a build that waits past its window fails loud with the holder named, never runs without the slot. A pool that cannot be written (a jail with a read-only home) prints a note and builds: its builds are bounded by the shared-store adoption, not by this cap, because a jail's pid namespace cannot see the holders of another namespace")
-fn ! underBuildCap! kind: String label: String cls: String run: (fn [] -> Int64) -> Int64
-  (let [(c (bcap/takeBuildAs! "" kind label (if (stringEmpty? cls) (bcap/classOf "" label) (bcap/capClassOk cls)) (bcap/waitMs "")))]
+fn ! underBuildCap! kind: String label: String cls: String hit: (fn [] -> Bool) run: (fn [] -> Int64) -> Int64
+  (underBuildCapIn! "" kind label cls hit run)
+
+; (:m :ref CAPCOLD-AFTER-KEY :do "the cap root is a parameter so a fixture pool proves the wiring: a held cold slot and a content hit still run the build at once")
+fn ! underBuildCapIn! dir: String kind: String label: String cls: String hit: (fn [] -> Bool) run: (fn [] -> Int64) -> Int64
+  (let [(c (bcap/takeBuildUnlessHit! dir kind label (if (stringEmpty? cls) (bcap/classOf dir label) (bcap/capClassOk cls)) (bcap/waitMs dir) hit))]
     (if (= c.state "expired")
       (do (say! (str "asl: native build failed: " c.why)) 1)
       (let [(code (run))
-            (_ (bcap/releaseBuild! "" kind c))]
+            (_ (bcap/releaseBuild! dir kind c))]
         code)))
 
 fn ! buildCode! root: String cacheDir: String owner: String -> Int64
   (buildCodeAs! root cacheDir owner "")
 
 ; (:m :ref COLD-LOCK-MERGE-FIRST :do "cls is the queue class of the cold slot: the --cap-class flag of a direct caller (train, writer or background), else the class of the tree from the :trainRoots row of buildCap.asn, else writer; never an environment variable")
+; (:m :ref CAPCOLD-AFTER-KEY :do "a tree whose CLI is already in the content store adopts it without waiting for a cold slot: the slot is claimed only on a lookup miss")
 fn ! buildCodeAs! root: String cacheDir: String owner: String cls: String -> Int64
-  (underBuildCap! "cold" root cls (fn [] -> Int64 (buildCodeUncapped! root cacheDir owner)))
+  (underBuildCap! "cold" root cls (fn [] -> Bool (not (stringEmpty? (pairFirst (lookup! root cacheDir))))) (fn [] -> Int64 (buildCodeUncapped! root cacheDir owner)))
 
 fn ! buildCodeUncapped! root: String cacheDir: String owner: String -> Int64
   (let [(pid (stringFromInt64 (procSelf)))

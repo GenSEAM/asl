@@ -120,8 +120,10 @@ fn dump v: j/Json -> String
   (:f effects Int64)
   (:f detail String))
 
+; (:m :ref GW-FAIL-CAPTURE :do "the replay answers a captureBody effect (a failed request body kept for replay) without consuming a recorded effect, since the recorded traces predate it")
 fn replay id: String step: ch/ChatStep trace: (List j/Json) n: Int64 want: j/Json -> Verdict
   (match step
+    ((ch/stepEffect (ch/effCaptureBody _ _ _) k) (replay id (k (ch/outDone)) trace n want))
     ((ch/stepEffect eff k)
      (match (listHead trace)
        ((none) (Verdict :id id :traceOk false :responseOk false :effects n :detail (str "extra effect " (dump (ch/effectJson eff)))))

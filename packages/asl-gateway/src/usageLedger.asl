@@ -10,6 +10,9 @@
       callRowLine
       callRowParse
       rotateIfNeeded!
+      failBodiesDir
+      captureFailBody!
+      failBodiesKeep
       defaultLedgerKeep
       generations!
       rotateWith!
@@ -490,6 +493,35 @@ fn ! rotateRolled! path: String maxBytes: Int64 keep: Int64 ru: Rollup -> (Resul
 
 fn ! rotateWith! path: String maxBytes: Int64 keep: Int64 -> (Result Bool String)
   (rotateRolled! path maxBytes keep (noRollup))
+
+fn failBodiesKeep -> Int64
+  50
+
+fn failBodiesDir home: String -> String
+  (g/posixJoin home ".asl/run/usage/failBodies")
+
+; (:m :ref GW-FAIL-CAPTURE :do "keeps the request body (JSON only, never headers or keys) of a failed call, emptyLength or 5xx, in failBodiesDir as <ns>-<alias>-<outcome> so the failure can be replayed exactly; only the newest keep files stay, older ones are removed in name order (the name starts with a fixed-width ns stamp); a write or rotation error is returned for the caller to log, never dropped; stored plain, no compressor exists in the gateway and 50 files stay small")
+fn ! captureFailBody! home: String alias: String outcome: String data: String keep: Int64 -> (Result Bool String)
+  (let [(dir (failBodiesDir home))
+        (_1 (dirCreate (g/posixJoin home ".asl")))
+        (_2 (dirCreate (g/posixJoin home ".asl/run")))
+        (_3 (dirCreate (g/posixJoin home ".asl/run/usage")))
+        (_4 (dirCreate dir))
+        (ms (stringFromInt64 (nowNs)))
+        (safe (fn [(s String)] -> String (stringReplace (stringReplace (stringReplace s "/" "_") " " "_") ":" "_")))
+        (name (str (stringRepeat "0" (max 0 (- 19 (stringLength ms)))) ms "-" (safe alias) "-" (safe outcome)))]
+    (match (fileWrite (g/posixJoin dir name) data)
+      ((err e) (err (str "failBody write " name ": " e)))
+      ((ok _)
+        (match (dirList dir)
+          ((err e) (err (str "failBody list " dir ": " e)))
+          ((ok names)
+            (let [(files (listSort (filter (fn [(n String)] -> Bool (and (!= n ".") (!= n ".."))) names)))
+                  (drop (max 0 (- (listLength files) keep)))
+                  (gone (map (fn [(n String)] -> Bool (ok? (pathRemove (g/posixJoin dir n)))) (listTake files drop)))]
+              (if (listAny? (fn [(b Bool)] -> Bool (not b)) gone)
+                (err (str "failBody rotation left files in " dir))
+                (ok true))))))))
 
 fn ! rotateIfNeeded! path: String -> (Result Bool String)
   (rotateWith! path (maxLedgerBytes) (defaultLedgerKeep))

@@ -953,7 +953,7 @@ fn sameTurnFor fragment: String earlier: (List j/Json) -> (Option String)
 
 ; (:m :ref LEON-CONTEXT-DEDUPE :do "node2 48h: 91% of a stalled session's context was one gitLog receipt resent every turn; an ok receipt of a pure query op (not read, which has its own span cache) whose bytes after :id an earlier kept turn still shows whole becomes (:same :as turnN), the id never counting since each call gets a new one; short receipts stay, a marker would not be smaller")
 fn queryOps -> (List String)
-  (list "gitLog" "gitDiff" "gitShow" "tree" "query" "q" "observe" "outline" "intel" "tools" "help")
+  (list "gitLog" "gitDiff" "gitShow" "gitStatus" "tree" "query" "q" "observe" "outline" "intel" "tools" "help")
 
 fn queryFragment line: String -> (Option String)
   (if (and (stringStartsWith? line "(:receipt :id \"") (and (stringContains? line " :status :ok") (> (stringLength line) 160)))
@@ -1855,7 +1855,7 @@ fn ! prefetchBlock! task: (Option String) owns: (List String) root: String cap: 
 
 fn phaseOfOp op: String -> (Option String)
   (cond
-    ((listContains? (list "read" "query" "tree" "observe" "check" "outline" "intel" "gitDiff" "gitLog" "gitShow") op) (some "scout"))
+    ((listContains? (list "read" "query" "tree" "observe" "check" "outline" "intel" "gitDiff" "gitLog" "gitShow" "gitStatus") op) (some "scout"))
     ((= op "note") (some "plan"))
     ((= op "gate") (some "grade"))
     (else none))

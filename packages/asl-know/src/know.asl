@@ -119,6 +119,18 @@ fn ! shrinkRatchet! root: String -> (Result Int64 String)
           ((err e) (err e))
           ((ok _) (ok (- (listLength listed) (listLength kept))))))))
 
+; (:m :ref NEWPKG-REGISTER :do "gen registers a package no groups.asn row lists in its nearest group before it writes the cards, so a branch that adds a package carries its group row; prints the ids it placed")
+fn ! registerPackages! root: String -> (Result Int64 String)
+  (let [(path (str root "/asl/packages/asl-know/groups.asn"))
+        (text (resultOr (fileReadString path) ""))
+        (others (r/otherMembers (r/groupsOf text) (r/allCards! root)))
+        (placed (filter (fn [(o String)] -> Bool (not (stringEmpty? (r/registerGroupOf (r/groupsOf text) o)))) others))
+        (next (r/registerGroupsText text others))]
+    (if (or (listEmpty? placed) (= next text)) (ok 0)
+      (match (fileWrite path next)
+        ((err e) (err e))
+        ((ok _) (do (println (str "(:know :registered (" (stringJoin (map r/q placed) " ") "))")) (ok (listLength placed)))))))
+
 fn ! know! root: String query: String budget: Int64 -> String
   (qy/answer (qy/loadEntries! (cardsDir root)) query budget)
 
@@ -137,11 +149,13 @@ fn ! main args: (List String) -> (Result Int64 String)
         (root (resultOr (realPath (optionOr (listGet args 1) ".")) "."))]
     (cond
       ((= cmd "gen")
-        (match (writeCards! root)
+        (match (registerPackages! root)
+         ((err e) (err e))
+         ((ok _) (match (writeCards! root)
           ((err e) (err e))
           ((ok n) (do (println (genLine! root n))
                       (if (not (listContains? args "--shrink")) (ok 0)
-                        (match (shrinkRatchet! root) ((err e) (err e)) ((ok k) (do (println (str "(:know :shrink :dropped " k ")")) (ok 0)))))))))
+                        (match (shrinkRatchet! root) ((err e) (err e)) ((ok k) (do (println (str "(:know :shrink :dropped " k ")")) (ok 0)))))))))))
       ((= cmd "missing")
         (let [(d (ratchetDiff (ratchetRows! root) (r/missingOf (r/allCards! root))))]
           (do (println (str "(:know :missing :new " (listLength (pairFirst d)) ")"))

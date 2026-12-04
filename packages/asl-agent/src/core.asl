@@ -395,6 +395,7 @@ fn evidenceKey op: (List (Pair String KvVal)) mode: String base: String -> (List
         (withSlice op (list name (g "path")
           (if (truthy (some (g "base"))) (g "base") (kvStr (if (or (= mode "scout") (= mode "implement")) base ""))))))
       ((= name (kvStr "gitLog")) (withSlice op (list name (g "path") (g "limit"))))
+      ((= name (kvStr "gitStatus")) (list name))
       ((= name (kvStr "gitShow")) (withSlice op (list name (g "rev") (g "path"))))
       ((= name (kvStr "run")) (list name (g "argv")))
       ((= name (kvStr "observe")) (list name (g "dim") (g "symbol") (g "path") (g "module") (g "spec") (g "id") (g "scope") (g "limit")))

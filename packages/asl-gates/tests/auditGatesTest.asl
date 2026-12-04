@@ -562,6 +562,34 @@ fn testSsotRetry! tmp: String -> Bool
       (assert (ok? cleaned) "ssot retry fixture removed")
       true))
 
+; (:m :ref SSOT-ERR-LOUD :do "the rules check names its real failure: an install.sh that outlives the budget reports (:timeout :afterS N), a missing script its path, an unrunnable interpreter the spawn error; none of them is a made-up exit 127")
+fn testSsotErrLoud! tmp: String -> Bool
+  (let [(slow (str tmp "/ssotSlow"))
+        (bad (str tmp "/ssotBad"))
+        (none (str tmp "/ssotNone"))
+        (_ (dirCreate (str slow "/scripts")))
+        (_ (dirCreate (str bad "/scripts")))
+        (_ (dirCreate none))
+        (_ (fileWrite (str slow "/scripts/install.sh") (stringToBytes "#!/bin/sh\nsleep 5\n")))
+        (_ (fileWrite (str bad "/scripts/install.sh") (stringToBytes "#!/nonexistent/interp\necho hi\n")))
+        (_ (fr/shellOut (str "chmod +x '" slow "/scripts/install.sh' '" bad "/scripts/install.sh'") 5000))
+        (timedOut (ag/ssotCheckWith! slow 1000 1000))
+        (spawnFail (ag/ssotCheckWith! bad 1000 1000))
+        (missing (ag/ssotCheckWith! none 1000 1000))
+        (_ (pathRemove slow))
+        (_ (pathRemove bad))
+        (_ (pathRemove none))]
+    (do
+      (assert (= timedOut.status ":failed") "a rules check that outlives its budget fails")
+      (assert (stringContains? timedOut.ev "(:timeout :afterS 1)") (str "and names the timeout: " timedOut.ev))
+      (assert (not (stringContains? timedOut.ev "127")) "never as exit 127")
+      (assert (= spawnFail.status ":failed") "an unrunnable install.sh fails")
+      (assert (stringContains? spawnFail.ev "spawn error") (str "and names the spawn error: " spawnFail.ev))
+      (assert (not (stringContains? spawnFail.ev "127")) "never as exit 127")
+      (assert (stringContains? missing.ev "scripts/install.sh is missing at") (str "a missing install.sh names its path: " missing.ev))
+      (assert (not (stringContains? missing.ev "127")) "not as exit 127")
+      true))
+
 ; (:m :do "a skipped check is reported with its reason and does not fail the audit; a failed check beside it still does")
 fn testSkippedCheck -> Bool
   (let [(only (ag/emit "consistency" (list (ag/passCheck "a" (none) (none)) (ag/skippedCheck "core" "bin/asl-core is a Mach-O binary this Linux host cannot run")) "" "" false))
@@ -610,6 +638,7 @@ fn ! runTests -> Bool
         (terminatedOk (testTerminatedMapping))
         (ssotRetryOk (testSsotRetry! tmp))
         (gate9Ok (testGate9Deltas! tmp))
+        (errLoudOk (testSsotErrLoud! tmp))
         (records (filter (fn [(f AVal)] -> Bool (= (headOf f) "record")) forms))
         (recordMismatches (fold (fn [(acc (List String)) (c AVal)] -> (List String) (listAppend acc (recordFails! tmp c))) (list) records))
         (cleaned (pathRemove tmp))]
@@ -625,6 +654,7 @@ fn ! runTests -> Bool
       (assert asyncOk "full async spawn stub")
       (assert ssotRetryOk "ssot rules check retries a spurious failure")
       (assert gate9Ok "gate9 receipt carries the package deltas")
+      (assert errLoudOk "the rules check names a timeout, a spawn error and a missing script, never exit 127")
       (assert terminatedOk "terminated runner faults map to internal audit errors")
       (assert (testSkippedCheck) "skipped checks do not fail the audit")
       (assert (testPlaceholderDigest) "placeholder :digest detection")

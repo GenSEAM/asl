@@ -1261,9 +1261,13 @@ fn ! unitKey fp: String opt: String u: lk/LinkUnit ifaceMap: (Map String String)
   (unitKeyIn (selfRoot) fp opt u ifaceMap isEntry inits)
 
 fn ! unitKeyIn root: String fp: String opt: String u: lk/LinkUnit ifaceMap: (Map String String) isEntry: Bool inits: (List String) -> String
-  (moduleCacheKey (objectFp fp) (if isEntry "@entry" (relativeTo root u.path)) (fileDigest u.path)
+  (moduleCacheKey (objectFp fp) (if isEntry "@entry" (relativeTo root u.path)) (parsedDigest u)
                   (listAppend (map (fn [(imp (Pair String String))] -> String (str (relativeTo root (pairSecond imp)) " " (optionOr (mapGet ifaceMap (pairSecond imp)) ""))) u.imports)
                               (cons (str "@name " u.name) (cons (str "@opt " opt) (if isEntry (list (str "@inits " (stringJoin inits ","))) (list))))))
+
+; (:m :ref STALE-LINK-CACHE :do "the digest of the text the unit was parsed from (readUnit! @sha256): the file read again at key time could already hold an edit made mid-build, which stored the old object under the new text's key and served it, link failure included, until the text changed again")
+fn ! parsedDigest u: lk/LinkUnit -> String
+  (optionOr (mapGet u.positions "@sha256") (fileDigest u.path))
 
 ; (:m :ref RUN-ENTRY-REBUILD-COST :do "an ephemeral slot keeps only the objects of transient text (-e, -, eval) and of an entry whose closure holds such text; a script's entry object goes to the shared module cache, content-addressed and swept like any other")
 fn ! slotObject? slot: String u: lk/LinkUnit units: (List lk/LinkUnit) isEntry: Bool -> Bool

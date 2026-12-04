@@ -1,6 +1,6 @@
 (module asl-tools/coord/commitGuard
-  :x [esc1 clearStaleMutex! lockRun! olderThanMin? sweepOne! dirtyContext! stableDir! tryLock! exportSlots pruneExport! exportStagedWith! inPlaceOk! sweepStale! configStr exportBase! recordText! guardIndex! guardIndexWith! warmRows! checkBinOf defaultWarmS cfgFor! scaledSecs! configNum Cfg Hit Receipt defaultCfg flagVal hasFlag chunkRows statusOf Added exportStaged! exportHits hitBlocks? parseNameStatus addedLines messageHits conflictHits secretLine? secretHits ignoredHits foreignHit! gather! receipt report! run! guard! commit! main]
-  :i [(asl-gates/auditForeign :a af) (asl-gates/dyck :a dyck) (asl-regex/regex :a rx) (asl-tools/fleet/run :a fr) (asl-text/string :a ts)])
+  :x [esc1 clearStaleMutex! lockRun! olderThanMin? sweepOne! dirtyContext! stableDir! tryLock! exportSlots pruneExport! exportStagedWith! inPlaceOk! sweepStale! configStr exportBase! recordText! guardIndex! guardIndexWith! warmRows! checkBinOf defaultWarmS cfgFor! scaledSecs! configNum Cfg Hit Receipt defaultCfg flagVal hasFlag chunkRows statusOf Added exportStaged! exportHits hitBlocks? parseNameStatus addedLines messageHits conflictHits secretLine? secretHits ignoredHits foreignHit! gather! receipt report! run! guard! commit! main leaseHits leaseGuard! leaseDirFor conductorStore!]
+  :i [(asl-gates/auditForeign :a af) (asl-gates/dyck :a dyck) (asl-regex/regex :a rx) (asl-tools/fleet/run :a fr) (asl-text/string :a ts) (asl-tools/coord/store :a st)])
 
 ; (:m :ref COMMIT-GUARD :do "the earliest consistency check, run by the own commit entry (commit!, asl run commitGuard.asl commit --msg M -- PATH...) and by in-process callers (guard!); no git hook: staged (or --range A..B) ASL and ASN balance, asl check per .asl file, foreign growth against the foreignBaseline audit foreign reads, one ASN message line, conflict markers, ignored paths and secret-looking values; one ASN receipt, exit 1 blocks, --warn never blocks")
 
@@ -700,10 +700,48 @@ fn ! main args: (List String) -> (Result Int64 String)
                   :totalS (optionOr (stringToInt64 (flagVal args "--total-s")) base.totalS)
                   :gitS base.gitS))]
     (if (= (optionOr (listHead args) "") "commit")
-      (let [(r (commit! repo root cfg.paths mtext cfg.warn))
-            (_ (println r.text))]
-        (ok r.code))
+      (let [(ldir (leaseDirFor (flagVal args "--leases") (resultOr (fileReadString (str root "/.asl.config.asn")) "") (conductorStore!)))
+            (_ (println (str "(:leaseDir :dir " (st/q ldir) ")")))
+            (lg (leaseGuard! repo ldir cfg.paths (flagVal args "--lease-override")))
+            (_ (if (stringEmpty? (pairSecond lg)) true (let [(_ (println (pairSecond lg)))] true)))]
+        (if (!= (pairFirst lg) 0) (ok (pairFirst lg))
+          (let [(r (commit! repo root cfg.paths mtext cfg.warn))
+                (_ (println r.text))]
+            (ok r.code))))
       (ok (run! cfg))))
+
+; (:m :ref HAND-LANDS-TAKE-LEASES :do "a hand or operator commit to dev that touches a path a live unit lease holds invalidates that unit branch (40 out-of-band conductor.asl commits in 3 days); the commit entry refuses it with one lease row per clashing lease, naming the unit, holder and path, unless --lease-override WHY is given, which lets it through and journals a leaseOverride row; shared ledger paths never clash (store clashPath)")
+fn leaseHits leases: (List st/Lease) paths: (List String) now: Int64 -> (List Hit)
+  (let [(u (st/Task :id "" :owns paths :reads (list) :gate "" :channel "" :model "" :base "" :after (list) :st "" :epoch 0 :receipt ""))]
+    (map (fn [(l st/Lease)] -> Hit (hit "lease" (st/clashPath u l) (esc1 (str "held by unit " l.id " (holder " l.holder "), a live write lease; land through the unit or pass --lease-override WHY"))))
+         (filter (fn [(l st/Lease)] -> Bool (and (st/live? l now) (not (stringEmpty? (st/clashPath u l))))) leases)))
+
+; (:m :ref HAND-LANDS-TAKE-LEASES :do "the lease dir the commit entry checks: --leases, else :commitGuardLeasesDir of the asl config, else the conductor's own store dir (st/defaultDir!), so a hand commit is checked against the leases the conductor really holds with no setup")
+; (:m :ref HAND-LANDS-TAKE-LEASES :do "the conductor's own default store, the expression conductor.asl uses for --store when none is given (HOME/.asl/run/conductor), which the systemd unit also passes; st/defaultDir! is the plain coord queue, a different directory")
+fn ! conductorStore! -> String
+  (str (resultOr (getHomeDir) ".") "/.asl/run/conductor")
+
+fn leaseDirFor flag: String cfgText: String store: String -> String
+  (cond ((not (stringEmpty? flag)) flag)
+        ((not (stringEmpty? (configStr cfgText ":commitGuardLeasesDir"))) (configStr cfgText ":commitGuardLeasesDir"))
+        (else store))
+
+fn ! leaseGuard! repo: String dir: String paths: (List String) override: String -> (Pair Int64 String)
+  (if (stringEmpty? dir) (pair 0 "")
+    (if (not (fileExists? (st/leasesDir dir)))
+      (pair 0 (str "(:leaseDir :dir " (st/q dir) " :absent true)"))
+    (match (st/readLeases! dir)
+      ((err e) (pair 1 (str "(:commitGuard :status block :commit :refused :rows ((:lease :why " (st/q (str "lease store unreadable: " e)) ")))")))
+      ((ok leases)
+        (let [(hits (leaseHits leases paths (nowNs)))]
+          (cond
+            ((listEmpty? hits) (pair 0 ""))
+            ((stringEmpty? override)
+              (pair 1 (str "(:commitGuard :status block :commit :refused :rows (" (stringJoin (map rowText hits) " ") "))")))
+            (else
+              (let [(row (str "(:leaseOverride :why " (st/q override) " :rows (" (stringJoin (map rowText hits) " ") ") :at " (stringFromInt64 (nowMs!)) ")"))
+                    (_ (recordText! repo row))]
+                (pair 0 row)))))))))
 
 fn hitBlocks? h: Hit -> Bool
   h.block

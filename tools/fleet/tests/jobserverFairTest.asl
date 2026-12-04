@@ -10,7 +10,7 @@ fn ! seedToken dir: String i: Int64 -> Bool
   (ok? (fileWrite (str dir "/tokens/tok" i) (str "(:tok :ownerPid 1 :ownerStart \"\" :childPid 0 :startNs " (monotonicNs) " :class \"writer\")\n")))
 
 fn ! seedTicket dir: String j: Int64 -> Bool
-  (ok? (fileWrite (str dir "/wait/2-1-job" j) (str "(:tk :rank 2 :ownerPid 1 :startNs " (+ j 1) " :deadlineNs 0 :beatNs 9000000000000000000)\n")))
+  (ok? (fileWrite (str dir "/wait/4-1-job" j) (str "(:tk :rank 4 :ownerPid 1 :startNs " (+ j 1) " :deadlineNs 0 :beatNs 9000000000000000000)\n")))
 
 fn ! seq i: Int64 n: Int64 f: (Fn (Int64) -> Bool) -> Int64
   (if (>= i n) 0 (+ (if (f i) 1 0) (seq (+ i 1) n f)))
@@ -25,7 +25,7 @@ fn ! testFair -> Bool
         (nTok (seq 0 5 (fn [(i Int64)] -> Bool (seedToken dir i))))
         (nTk (seq 0 20 (fn [(j Int64)] -> Bool (seedTicket dir j))))
         (blocked (js/want dir "writer" "b" 20000))
-        (row (js/waitRow (js/rootDir dir) (js/snapshot) (str "2-" (procSelf) "-b") blocked.startNs 2))
+        (row (js/waitRow (js/rootDir dir) (js/snapshot) (str "4-" (procSelf) "-b") blocked.startNs 4))
         (_ (rmDir1 dir 0))
         (b (js/want dir "writer" "b" 20000))
         (_ (js/releaseIdxs dir b.idxs))
@@ -34,7 +34,7 @@ fn ! testFair -> Bool
         (assert (= nTk 20) "twenty tickets seeded")
         (assert (= blocked.state "wait") (str "no token free: B waits, " blocked.state))
         (assert (stringContains? row ":pos 1") (str "B is first by max-min: " row))
-        (assert (stringContains? row "(:pid 1 :cls 2 :n 5)") (str "holders row names A with 5 tokens: " row))
+        (assert (stringContains? row "(:pid 1 :cls 4 :n 5)") (str "holders row names A with 5 tokens: " row))
         (assert (= b.state "ready") (str "one token freed: B (holds 0) beats A's 20 older tickets: " b.state))
         true))
 
@@ -52,9 +52,9 @@ fn ! testTree -> Bool
         (_ (seedTokenOf dir 1 900002))
         (_ (seedTokenOf dir 2 900003))
         (snap (listAppend (js/snapshot) (list (js/Row :pid 900001 :ppid 1 :start "x") (js/Row :pid 900002 :ppid 900001 :start "x") (js/Row :pid 900003 :ppid 900001 :start "x"))))
-        (row (js/waitRow (js/rootDir dir) snap (str "2-" (procSelf) "-b") 1 2))
+        (row (js/waitRow (js/rootDir dir) snap (str "4-" (procSelf) "-b") 1 4))
         (_ (rmDir dir))]
-    (do (assert (stringContains? row "(:pid 900001 :cls 2 :n 3)") (str "parent counts its children as one holder: " row))
+    (do (assert (stringContains? row "(:pid 900001 :cls 4 :n 3)") (str "parent counts its children as one holder: " row))
         (assert (not (stringContains? row "(:pid 900002")) (str "a child is no holder of its own: " row))
         true))
 

@@ -205,12 +205,16 @@ fn ! packageCounts! root: String -> (List Count)
 fn argValue args: (List String) flag: String fallback: String -> String
   (match (listIndexOf args flag) ((none) fallback) ((some i) (optionOr (listGet args (+ i 1)) fallback)))
 
+fn ! readText path: String -> String
+  (match (fileReadString path) ((ok t) t) ((err _) ""))
+
 fn ! show! v: String -> Unit
   (println (str "(:violation " v ")"))
 
 fn ! say! line: String -> Unit
   (println line)
 
+; (:m :ref NEWPKG-REGISTER :do "--register adds a baseline row, at its measured counts, for each package that has none and changes no existing row; the writer stage runs it so a branch that adds a package carries its row and the ratchet still refuses an unnamed one")
 fn ! main args: (List String) -> (Result Int64 String)
   (let [(root (argValue args "--root" "."))
         (path (argValue args "--baseline" (str root "/tools/coverageBaseline.asn")))
@@ -221,6 +225,15 @@ fn ! main args: (List String) -> (Result Int64 String)
         (bad (violations baseline current))
         (below (lowered baseline current))]
     (cond
+      ((listContains? args "--register")
+        (let [(added (filter (fn [(c Count)] -> Bool (none? (findRow baseline c.pkg))) current))]
+          (cond
+            ((listEmpty? baseline) (err (str "no baseline at " path "; run with --update")))
+            ((listEmpty? added) (do (println "(:coverageRatchet :registered ())") (ok 0)))
+            (else
+              (match (fileWrite path (renderBaseline (optionOr (listGet (stringSplit (readText path) "\"") 1) "") (listAppend baseline added)))
+                ((err e) (err e))
+                ((ok _) (do (println (str "(:newPkg :coverageBaseline (" (stringJoin (map (fn [(c Count)] -> String (str "(:pkg " c.pkg " :exports " c.exports " :covered " c.covered ")")) added) " ") "))")) (ok 0))))))))
       ((listContains? args "--update")
         (if (not (listEmpty? below))
           (do (map show! below) (err "baseline not raised: a package is below it"))

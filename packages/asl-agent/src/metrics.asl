@@ -345,7 +345,7 @@ fn countRawMarkers body: String -> Int64
 
 fn isStepShape op: String -> Bool
   (or (listContains? (list "write" "edit" "read" "query" "outline" "check" "diff" "flush" "discard" "test" "tree" "fix" "txn" "tools" "help" "findings" "evidence" "escalate" "done") op)
-    (listContains? (list "gitDiff" "gitLog" "gitShow" "gate" "run" "delete" "manage" "note" "observe" "search" "research" "crawl") op))
+    (listContains? (list "gitDiff" "gitLog" "gitShow" "gitStatus" "gate" "run" "delete" "manage" "note" "observe" "search" "research" "crawl") op))
 
 
 fn isKnownHead head: String -> Bool

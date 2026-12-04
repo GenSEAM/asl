@@ -1,5 +1,5 @@
 (module asl-tools/coord/mergeCheck
-  :x [gateWord cachePaths auditArgv auditArgvIn vcsCacheDir! auditEnvWith ownCliRoot! checkSideAll! auditJobOf auditParse runAuditJobs! headHitOf headFinish! baseFinish! doneFor stepMs failedRows quotedEnd unquote normEv evDelta rowKey classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
+  :x [infraEv? infraLabel gateWord cachePaths auditArgv auditArgvIn vcsCacheDir! auditEnvWith ownCliRoot! checkSideAll! auditJobOf auditParse runAuditJobs! headHitOf headFinish! baseFinish! doneFor stepMs failedRows quotedEnd unquote normEv evDelta rowKey rows2s metaRows metaRowText classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
   :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/gateWiden :a gw) (asl-text/string :a ts)])
 
 ; (:m :ref MERGE-CHECK :do "asl run asl/tools/coord/mergeCheck.asl --base REF --head REF [--repo DIR] [--ledger FILE] [--cli PATH] [--deadline S] [--step S] [--max-suites N] [--only SUITE,..] [--reuse-head]: one merge-time audit that blocks only on what the change introduces; structure of base..head, asl audit consistency and gates (no suites) on both sides compared by check id and normalised :ev, then the suites of the touched packages at head against base; pre-existing reds never block, they print as plan rows and --ledger appends the missing ones; steps the deadline cut off are listed unverified, never passed; exit 0 pass, 1 block, 2 bad invocation")
@@ -66,8 +66,44 @@ fn evDelta ev: String -> Int64
     (if (< (listLength parts) 2) -1
       (optionOr (stringToInt64 (optionOr (listHead (stringSplit (optionOr (listLast parts) "") ")")) "")) -1)))
 
+; (:m :ref META-REGRESSION-KEY :do "a metaViolation row is keyed by its file, kind and ref with the line dropped (normEv cuts :lines, not :line), so a violation that moved is the same violation")
 fn rowKey id: String ev: String -> String
-  (str id "|" (normEv ev))
+  (str id "|" (if (= id "metaViolation") (cutAt ev " :line ") (normEv ev)))
+
+; (:m :ref META-REGRESSION-KEY :do "the complete (:violation :file F :line L :kind :K :ev E) forms of a meta check ev, whatever escape layers wrap them, as metaViolation rows whose ev is :file F :kind K :ev E :line L so the identity drops the line; the :violations N of the receipt must equal the forms found, else the ev was cut by the audit and no rows are made")
+fn metaParts ev: String -> (List (Pair String String))
+  (let [(t (stringReplace ev "\\" ""))
+        (forms (optionOr (listTail (stringSplit t "(:violation :file \"")) (list)))
+        (rows (filter (fn [(r (Pair String String))] -> Bool (not (stringEmpty? (pairFirst r))))
+                (map (fn [(f String)] -> (Pair String String)
+                       (let [(file (cutAt f "\" :line "))
+                             (rest (optionOr (listGet (stringSplit f "\" :line ") 1) ""))
+                             (line (cutAt rest " :kind :"))
+                             (rest2 (optionOr (listGet (stringSplit rest " :kind :") 1) ""))
+                             (kind (cutAt rest2 " :ev \""))
+                             (rest3 (optionOr (listGet (stringSplit rest2 " :ev \"") 1) ""))
+                             (done (stringContains? rest3 "\")"))
+                             (vev (cutAt rest3 "\")"))]
+                         (if (and done (not (stringEmpty? line))) (pair "metaViolation" (str ":file " (q file) " :kind :" kind " :ev " (q vev) " :line " line)) (pair "" ""))))
+                     forms)))
+        (total (optionOr (stringToInt64 (cutAt (optionOr (listGet (stringSplit t " :violations ") 1) "") " ")) -1))]
+    (if (= total (listLength rows)) rows (list)))
+
+; (:m :ref META-REGRESSION-KEY :do "a failed meta row becomes one metaViolation row per violation, so base and head compare as sets of file, kind and ref and a differing note, count or reason text is not a regression; a meta row whose violations cannot be read whole stays as it was")
+fn metaRows rows: (List (Pair String String)) -> (List (Pair String String))
+  (fold (fn [(acc (List (Pair String String))) (r (Pair String String))] -> (List (Pair String String))
+          (if (= (pairFirst r) "meta")
+            (let [(vs (metaParts (pairSecond r)))] (listAppend acc (if (listEmpty? vs) (list r) vs)))
+            (listAppend acc (list r))))
+        (list) rows)
+
+; (:m :ref META-REGRESSION-KEY :do "a metaViolation row printed whole and unescaped as (:metaViolation :file F :line L :kind K :ev E) so the receipt names file:line")
+fn metaRowText ev: String -> String
+  (let [(head (cutAt ev " :line "))
+        (line (optionOr (listGet (stringSplit ev " :line ") 1) ""))
+        (file (cutAt head " :kind "))
+        (rest (optionOr (listGet (stringSplit head " :kind ") 1) ""))]
+    (str "(:metaViolation " file " :line " line " :kind " rest ")"))
 
 ; (:m :do "the text of a quoted string up to its closing quote, an escaped quote does not close it: the parts are the text split on quotes")
 fn quotedEnd parts: (List String) acc: String -> String
@@ -111,6 +147,14 @@ fn worse? h: (Pair String String) b: (Pair String String) -> Bool
         (bd (evDelta (pairSecond b)))]
     (and (>= hd 0) (and (>= bd 0) (> hd bd))))
 
+; (:m :ref INFRA-AS-REGRESSION :do "a failed audit row whose evidence is an environment fault (exit 127 or command not found from a check, a spawn failure, a :refs :skipped note with no violation, node2 CLI-RECEIPT-ROWS and tools-D-03) says nothing about the branch: it is unverified, not a regression, so no round is charged and the merge holds for a retry")
+fn infraEv? ev: String -> Bool
+  (or (stringContains? ev "exit 127") (or (stringContains? ev "command not found") (or (stringContains? ev "spawn failed") (and (stringContains? ev ":refs :skipped") (not (stringContains? ev "(:violation "))))))
+
+fn infraLabel r: (Pair String String) -> String
+  (str "infra:" (pairFirst r) ":" (optionOr (stringSlice (pairSecond r) 0 (min 80 (stringLength (pairSecond r)))) ""))
+
+
 ; (:m :do "head reds against base reds: absent from base, or present with a larger +K delta (it got worse), is a regression; present and not worse is pre-existing; pair of (regressions, preExisting)")
 fn classify head: (List (Pair String String)) base: (List (Pair String String)) -> (Pair (List (Pair String String)) (List (Pair String String)))
   (let [(rows (dedupRows head))
@@ -125,7 +169,7 @@ fn failId why: String -> String
 fn judgeSuite h: SuiteRun baseExit: Int64 baseAsserts: Int64 baseWhy: String -> String
   (let [(baseGreen (= baseExit 0))
         (baseRealRed (and (> baseExit 0) (and (< baseExit 124) (> baseAsserts 0))))
-        (noRun (or (= h.asserts 0) (or (= h.exit 126) (= h.exit 127))))]
+        (noRun (or (= h.asserts 0) (or (= h.exit 126) (or (= h.exit 127) (= h.verdict "spawnFailed")))))]
     (cond
       ((or (= h.verdict "timeout") (or (= h.verdict "runaway") (= h.verdict "wallOverBound"))) "unverified")
       ((!= h.exit 0)
@@ -302,7 +346,7 @@ fn ! dropSide! repo: String path: String -> Bool
     (= r.exit 0))
 
 fn rows2s rows: (List (Pair String String)) -> String
-  (stringJoin (map (fn [(r (Pair String String))] -> String (str "(:check :id " (pairFirst r) " :ev " (q (pairSecond r)) ")")) rows) " ")
+  (stringJoin (map (fn [(r (Pair String String))] -> String (if (= (pairFirst r) "metaViolation") (metaRowText (pairSecond r)) (str "(:check :id " (pairFirst r) " :ev " (q (pairSecond r)) ")"))) rows) " ")
 
 ; (:m :ref VCS-AUDIT-LOWS-F1 :do "paths under .asl/cache in the diff: a committed cache could hide sites from audits that read it")
 fn cachePaths files: (List String) -> (List String)
@@ -681,6 +725,7 @@ fn ! auditJobOf side: String cli: String sub: String env: (List String) -> fr/Jo
 fn auditParse sub: String d: fr/Done -> (Result (Pair (List (Pair String String)) Bool) String)
   (cond
     ((= d.verdict "deadline") (err "deadline"))
+    ((= d.verdict "spawnFailed") (err (str "spawn failed " sub)))
     ((or (= d.verdict "timeout") (= d.verdict "runaway")) (err (str "timeout " sub)))
     ((not (stringContains? d.out "(:audit ")) (err (str "no receipt " sub " exit " (n d.exit))))
     (else (ok (pair (failedRows d.out) (and (= d.exit 0) (stringContains? d.out (str "(:audit :sub " sub " :status :passed")))))))
@@ -690,9 +735,9 @@ fn ! runAuditJobs! jobs: (List fr/Job) slots: Int64 stepS: Int64 deadlineNs: Int
   (let [(s (leftS deadlineNs stepS))]
     (cond
       ((listEmpty? jobs) (list))
-      ((<= s 0) (map (fn [(j fr/Job)] -> fr/Done (fr/Done :idx 0 :exit 127 :out "" :ms 0 :verdict "deadline")) jobs))
+      ((<= s 0) (map (fn [(j fr/Job)] -> fr/Done (fr/Done :idx 0 :exit -1 :out "" :ms 0 :verdict "deadline")) jobs))
       (else (let [(ds (fr/runPoolLimited jobs slots (fr/limits s 64)))]
-              (map (fn [(i Int64)] -> fr/Done (optionOr (listFind (fn [(d fr/Done)] -> Bool (= d.idx i)) ds) (fr/Done :idx i :exit 127 :out "" :ms 0 :verdict "spawnFailed")))
+              (map (fn [(i Int64)] -> fr/Done (optionOr (listFind (fn [(d fr/Done)] -> Bool (= d.idx i)) ds) (fr/Done :idx i :exit -1 :out "" :ms 0 :verdict "spawnFailed")))
                    (range 0 (listLength jobs)))))))
 
 fn ! headHitOf o: Opts ident: String -> (Option (Pair (List (Pair String String)) Bool))
@@ -714,7 +759,7 @@ fn ! baseFinish! o: Opts save: Bool tool: String cid: String hdr: String sub: St
               r)))
 
 fn doneFor ds: (List fr/Done) i: Int64 -> fr/Done
-  (optionOr (listGet ds i) (fr/Done :idx i :exit 127 :out "" :ms 0 :verdict "spawnFailed"))
+  (optionOr (listGet ds i) (fr/Done :idx i :exit -1 :out "" :ms 0 :verdict "spawnFailed"))
 
 fn stepMs plan: (List String) ds: (List fr/Done) tag: String -> Int64
   (match (listFind (fn [(i Int64)] -> Bool (= (optionOr (listGet plan i) "") tag)) (range 0 (listLength plan)))
@@ -821,16 +866,18 @@ fn ! run! o: Opts -> (Pair Int64 String)
                          ((err e) (pair (pair (list) (list)) (list (str nm "Head:" e))))
                          ((ok hr) (match b
                                     ((err e) (pair (pair (list) (list)) (list (str nm "Base:" e))))
-                                    ((ok br) (pair (classify hr br) (list))))))))
+                                    ((ok br) (pair (classify (metaRows hr) (metaRows br)) (list))))))))
                 (c1 (cmp hc bc "consistency"))
                 (c2 (cmp hg bg "gates"))
                 (gate (gateOutcome! o env hd deadlineNs))
                 (gateRegs (if (stringStartsWith? gate "fail") (list (pair "gate" (str o.gate " " gate))) (list)))
                 (gateUnv (if (or (= gate "timeout") (or (= gate "deadline") (= gate "wallOverBound"))) (list (str "gate:" gate)) (list)))
-                (split (untouchedPre (listAppend (pairFirst (pairFirst c1)) (pairFirst (pairFirst c2))) files))
+                (rawRegs (listAppend (pairFirst (pairFirst c1)) (pairFirst (pairFirst c2))))
+                (infraRegs (filter (fn [(r (Pair String String))] -> Bool (infraEv? (pairSecond r))) rawRegs))
+                (split (untouchedPre (filter (fn [(r (Pair String String))] -> Bool (not (infraEv? (pairSecond r)))) rawRegs) files))
                 (regs (listAppend gateRegs (pairFirst split)))
                 (pre (listAppend (pairSecond split) (listAppend (pairSecond (pairFirst c1)) (pairSecond (pairFirst c2)))))
-                (unv0 (listAppend dirtyRows (listAppend gateUnv (listAppend (pairSecond c1) (pairSecond c2)))))
+                (unv0 (listAppend dirtyRows (listAppend (map infraLabel infraRegs) (listAppend gateUnv (listAppend (pairSecond c1) (pairSecond c2))))))
                 (mods (if full (nonEmpty (map (fn [(p String)] -> String (gg/moduleName (resultOr (fileReadString (str hd "/" p)) ""))) (filter (fn [(p String)] -> Bool (and (stringEndsWith? p ".asl") (not (isSuite? p)))) files))) (list)))
                 (imp (if full (importerSuites! repo hd headSha mods) (list)))
                 (allSuites (cond ((not full) (list)) ((not (listEmpty? o.only)) o.only) (else (filter (fn [(p String)] -> Bool (fileExists? (str hd "/" p))) (touchedSuites hd files imp)))))

@@ -105,6 +105,7 @@ fn ! testPure -> Bool
       (assert (j/lsofAbsent? 127 "") "exit 127 is an absent lsof")
       (assert (j/lsofAbsent? 1 "spawnFailed") "a failed spawn is an absent lsof")
       (assert (not (j/lsofAbsent? 124 "timeout")) "a timeout is not an absent lsof")
+      (assert (not (j/lsofAbsent? 127 "timeout")) "a timeout is never an absent lsof whatever exit it carries")
       (assert (j/underDir? "/t/d" "/t/d") "the dir itself is under the dir")
       (assert (j/underDir? "/t/d/x/y" "/t/d") "a descendant is under the dir")
       (assert (not (j/underDir? "/t/dx" "/t/d")) "a sibling with the same prefix is not under the dir")

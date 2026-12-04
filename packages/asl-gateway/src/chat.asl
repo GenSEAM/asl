@@ -1,6 +1,6 @@
 (module aslGateway/chat
   :x [rowDeadlines stallText ChatRequest upstreamTools parkedHoldMs
-      sseToChat jdel
+      sseToChat jdel streamState
       streamBody
       gatewayOriginHeader
       ChatWorld
@@ -14,6 +14,7 @@
       effBreakerDownAll
       effBreakerEvent
       effUsageNote
+      effCaptureBody
       effLimit
       effConcurrency429
       effUsageFallback
@@ -112,6 +113,8 @@
   (:c effBreakerDownAll [(pools (List String))])
   ; (:m :ref GW-PARK-TYPED :do "parkSec is the seconds a markDown event parks the pool for, 0 meaning the breaker's fixed cooldown; control data rides on the event, never inside the pool name")
   (:c effBreakerEvent [(event String) (pool String) (parkSec Int64)])
+  ; (:m :ref GW-FAIL-CAPTURE :do "asks the server to keep the request body of this failed call for exact replay")
+  (:c effCaptureBody [(alias String) (outcome String) (data String)])
   (:c effUsageNote [(provider String) (alias String) (outcome String) (usage j/Json)])
   (:c effUsageFallback [(provider String) (alias String)])
   ; (:m :ref GW-LIMIT-WINDOWS :do "asks the reactor whether a provider limit window is spent for this member; the answer is empty to go ahead, else (outcome reason)")
@@ -1840,8 +1843,10 @@ fn rateAttempt cx: Ctx l: Loop a: Attempt -> ChatStep
       ((none) (httpAttempt cx l a))))
 
 ; (:m :ref TLE-2-PROVIDER-WAIT :do "the attempt's silence limits: :firstByteSec and :idleSec as resolved for the row (model over provider). A row sent as a stream takes defaultStreamFirstByteSec and defaultStreamIdleSec where none is set; a row not sent as a stream has no idle limit and the first-byte limit it names, else defaultNonStreamFirstByteSec (STALL-FIRST-BYTE), since its first byte is its whole answer; a row with no v2 config takes the same default")
-fn httpDeadlines a: Attempt -> u/CallDeadlines
-  (rowDeadlines a.v2 a.api)
+fn httpDeadlines cx: Ctx a: Attempt -> u/CallDeadlines
+  (let [(d (rowDeadlines a.v2 a.api))
+        (cap (if (and (rowStream a.v2) (= a.api "chat")) (retryPolicyFor cx a).reasoningCap 0))]
+    (with d :reasoningCapChars (/ (* cap 7) 2)))
 
 ; (:m :ref STALL-FIRST-BYTE :do "the limits of a row by its config and wire api; a row with no v2 config is not a stream and takes the non-stream default")
 fn rowDeadlines v2: (Option c/GatewayEntry) api: String -> u/CallDeadlines
@@ -1858,6 +1863,7 @@ fn deadlineOutcome text: String -> String
   (cond
     ((stringContains? text (u/firstByteDeadlineText)) "firstByteTimeout")
     ((stringContains? text (u/idleDeadlineText)) "idleTimeout")
+    ((stringContains? text (u/reasoningRunawayText)) "reasoningRunaway")
     ((stringContains? text (u/stallDeadlinePrefix)) "stall")
     (else ""))
 
@@ -1931,7 +1937,7 @@ fn httpAttemptSend cx: Ctx l: Loop a: Attempt -> ChatStep
          ((ok timeout)
           (askHttp (match (poolConfigFor a)
             ((some poolConfig) (effPoolHttp up.provider a.model up.url poolConfig request timeout))
-            ((none) (effHttp up.provider a.target cx.intent cx.role request timeout cx.profileName (httpDeadlines a))))
+            ((none) (effHttp up.provider a.target cx.intent cx.role request timeout cx.profileName (httpDeadlines cx a))))
             (fn [(r HttpReply)] -> ChatStep
               (match r
                 ((httpOk status headers body) (httpAnswered cx l a status headers body))
@@ -1974,9 +1980,15 @@ fn stallText v2: (Option c/GatewayEntry) api: String provider: String text: Stri
 fn raised cx: Ctx l: Loop a: Attempt timeout: Bool text0: String -> ChatStep
   (let [(text (stallText a.v2 a.api a.upstream.provider text0))
         (policy (retryPolicyFor cx a))]
-    (if (and (> policy.maxAttempts 0) (< a.retryUsed policy.maxAttempts) (u/retryableRaised? timeout text) (not (stringContains? text (u/stallDeadlinePrefix))))
-      (retryTransport cx l a timeout text policy)
-      (raisedFinal cx l a timeout text)))
+    (cond
+      ((and (stringContains? text (u/reasoningRunawayText)) (< l.emptyRetries policy.emptyLength))
+        (tellAll (list (effCaptureBody a.alias "reasoningRunaway" a.data) (usageNote a.upstream.provider a.alias "emptyLengthRetried")
+                       (effLog (str "[Gateway Retry] " a.model " spent its reasoning bound with no content. Retrying at once without reasoning effort...\n")))
+          (fn [] -> ChatStep (loopStep cx (with l :emptyRetries (+ l.emptyRetries 1))))))
+      ((stringContains? text (u/reasoningRunawayText)) (raisedFinal cx l a timeout text))
+      ((and (> policy.maxAttempts 0) (< a.retryUsed policy.maxAttempts) (u/retryableRaised? timeout text) (not (stringContains? text (u/stallDeadlinePrefix))))
+        (retryTransport cx l a timeout text policy))
+      (else (raisedFinal cx l a timeout text))))
 
 ; (:m :ref GW-SLOW-STREAM :do "an attempt the reactor failed for a silent connection keeps the timeout flag (so :retry and the cascade treat it as a timeout) but is noted firstByteTimeout in the usage ledger")
 fn raisedOutcome timeout: Bool text: String -> String
@@ -2255,6 +2267,17 @@ fn sseToChat body: String -> (Option String)
                                       (if (isObj? f.usage) (list (pair "usage" f.usage)) (list)))))]
         (some (pt/jsonDumps chat -1)))))
 
+; (:m :ref GW-EMPTY-FAST :do "what the complete SSE events of a partial chat stream show: runaway (reasoning, no content, no tool call), wait (nothing decisive yet, so the check is asked again), or settled (content or a tool call arrived, or the stream does not parse, so the bound is dropped and an odd stream is never cut); the trailing event may be cut mid-line so it is dropped")
+fn streamState partial: String -> String
+  (let [(events (stringSplit (stringReplace partial "\r\n" "\n") "\n\n"))
+        (whole (listReverse (optionOr (listTail (listReverse events)) (list))))
+        (f (fold sseStep (SseFold :ok true :id "" :model "" :content (list) :reasoning (list) :finish "" :usage (j/jnull) :calls (list)) (sseData (stringJoin whole "\n\n"))))]
+    (cond
+      ((not f.ok) "settled")
+      ((or (not (listEmpty? f.content)) (not (listEmpty? f.calls))) "settled")
+      ((listEmpty? f.reasoning) "wait")
+      (else "runaway")))
+
 (schema AnthropicFold
   (:f texts (List String))
   (:f calls (List j/Json))
@@ -2375,7 +2398,7 @@ fn lengthUsage a: Attempt resp: j/Json -> j/Json
 fn lengthStopped cx: Ctx l: Loop a: Attempt p: Projection -> ChatStep
   (let [(chars (stringLength (optionOr (reasoningFallbackText (firstMessage p.resp)) "")))
         (why (str "ERR_EMPTY_LENGTH: model " a.model " stopped at its max_tokens (finish_reason length) after " (stringFromInt64 chars) " reasoning chars and no content; raise :maxTokens or lower :effort on its row"))]
-    (tell (effUsageNote a.upstream.provider a.alias "emptyLength" (lengthUsage a p.resp))
+    (tellAll (list (effCaptureBody a.alias "emptyLength" a.data) (effUsageNote a.upstream.provider a.alias (if (< l.emptyRetries (retryPolicyFor cx a).emptyLength) "emptyLengthRetried" "emptyLength") (lengthUsage a p.resp)))
       (fn [] -> ChatStep
         (if (< l.emptyRetries (retryPolicyFor cx a).emptyLength)
           (tell (effLog (str "[Gateway Retry] " a.model " stopped at its max_tokens with no content. Retrying at once without reasoning effort...\n"))
@@ -2539,6 +2562,12 @@ fn concurrencyParked cx: Ctx l: Loop a: Attempt headers: (List (Pair String Stri
                         (fn [] -> ChatStep (askLimit cx l (with a :parkedMs (+ a.parkedMs poll)) (+ a.parkedMs poll))))))))))))
 
 fn httpFailedPlain cx: Ctx l: Loop a: Attempt status: Int64 reason: String headers: (List (Pair String String)) body: String -> ChatStep
+  (if (>= status 500)
+    (tell (effCaptureBody a.alias (str "http" (stringFromInt64 status)) a.data)
+      (fn [] -> ChatStep (httpFailedChecked cx l a status reason headers body)))
+    (httpFailedChecked cx l a status reason headers body))
+
+fn httpFailedChecked cx: Ctx l: Loop a: Attempt status: Int64 reason: String headers: (List (Pair String String)) body: String -> ChatStep
   (let [(policy (retryPolicyFor cx a))]
     ; (:m :ref CTX-PIN-RELAY :do "a pin profile relays an overflow like any other failure (GW-MODES); only route and judge hop to a larger window")
     (if (and (!= cx.mode "pin") (contextOverflowError? status body))
@@ -2699,6 +2728,7 @@ fn effectJson eff: ChatEffect -> j/Json
       ((effBreakerDownAll ps) (op "breakerDownAll" (list (pair "pools" (j/jarr (map (fn [(p String)] -> j/Json (j/jstr p)) ps))))))
       ((effBreakerEvent e p park) (op "breaker" (listAppend (list (pair "event" (j/jstr e)) (pair "pool" (j/jstr p))) (if (> park 0) (list (pair "parkSec" (j/jint park))) (list)))))
       ((effUsageNote p a o u) (op "usageNote" (list (pair "provider" (j/jstr p)) (pair "alias" (j/jstr a)) (pair "outcome" (j/jstr o)) (pair "usage" u))))
+      ((effCaptureBody a o d) (op "captureBody" (list (pair "alias" (j/jstr a)) (pair "outcome" (j/jstr o)) (pair "data" (j/jstr d)))))
       ((effConcurrency429 p a ms) (op "concurrency429" (list (pair "provider" (j/jstr p)) (pair "alias" (j/jstr a)) (pair "retryAfterMs" (j/jint ms)))))
       ((effLimit p a) (op "limit" (list (pair "provider" (j/jstr p)) (pair "alias" (j/jstr a)))))
       ((effUsageFallback p a) (op "usageFallback" (list (pair "provider" (j/jstr p)) (pair "alias" (j/jstr a)))))

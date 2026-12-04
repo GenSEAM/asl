@@ -1,5 +1,5 @@
 (module asl-gates/metaAudit
-  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! loadCtxMem! loadCtxStore! storeLedgerFiles! withoutKind fileLang scanText! scanFile! auditPaths! auditPathsAt! tally receipt baselineText parseBaseline parseViolationBaseline applyViolationBaseline seedViolationBaseline syncViolationBaseline violationCounts seedCaseReceipts main]
+  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! loadCtxMem! loadCtxStore! storeLedgerFiles! withoutKind fileLang scanText! scanFile! auditPaths! auditPathsAt! tally receipt baselineText parseBaseline parseViolationBaseline applyViolationBaseline precheck! repairBlankAfterMeta repairPaths! seedViolationBaseline syncViolationBaseline violationCounts seedCaseReceipts main]
   :i [(asl-parser/reader :a rd) (asl-parser/lexer :a lx) (asl-parser/ast :a ast)])
 
 (schema MetaSpec
@@ -765,3 +765,57 @@ fn ! main args: (List String) -> (Result Int64 String)
                                     (let [(audit (auditPaths! ctx rows paths))]
                                       (do (println (receipt audit))
                                           (ok (if (listEmpty? audit.violations) 0 1)))))))))))))))))))))
+
+; (:m :ref META-PRECHECK-WRITE :do "the meta audit of one worktree's touched files for the write stage, with the repo baselines and without the ledger refs it cannot resolve there: Ok (the violations, empty when clean), Err when a baseline does not read; a worktree with no meta spec checks nothing")
+fn ! precheck! root: String paths: (List String) -> (Result (List Violation) String)
+  (match (fileReadString (str root "/asl/grammar/meta.asn"))
+    ((err _) (ok (list)))
+    ((ok metaText)
+      (match (loadSpec metaText)
+        ((err e) (err e))
+        ((ok spec)
+          (let [(rowsR (match (fileReadString (str root "/scripts/audit/metaBaseline.asn")) ((ok t) (parseBaseline t)) ((err _) (ok (list)))))
+                (vrowsR (match (fileReadString (str root "/scripts/audit/metaViolationBaseline.asn")) ((ok t) (parseViolationBaseline t)) ((err _) (ok (mapEmpty)))))]
+            (match rowsR
+              ((err e) (err e))
+              ((ok rows)
+                (match vrowsR
+                  ((err e) (err e))
+                  ((ok vrows)
+                    (let [(raw (auditPathsAt! (loadCtx! root spec (list)) rows root paths))]
+                      (ok (listTake (applyViolationBaseline (withoutKind raw "refUnresolved") vrows).violations 50))))))))))))
+
+(schema Repair
+  (:f pending Bool)
+  (:f lines (List String))
+  (:f removed Int64))
+
+; (:m :ref META-BLANK-AFTER-M :do "a blank line between a (:m) comment and its definition is a mechanical defect (three conductor units refused at admit for it on 2026-12-04): the blank lines directly after a meta comment line are deleted, a missing definition or a plain comment there is left to the audit; pair of the repaired text and the number of blank lines removed, the text after the last newline never touched")
+fn repairBlankAfterMeta lang: String text: String -> (Pair String Int64)
+  (let [(parts (stringSplit text "\n"))
+        (last (optionOr (listLast parts) ""))
+        (body (listTake parts (- (listLength parts) 1)))
+        (m (marker lang))
+        (step (fn [(acc Repair) (line String)] -> Repair
+                (let [(t (stringTrim line))]
+                  (cond
+                    ((and (stringEmpty? t) acc.pending) (with acc :removed (+ acc.removed 1)))
+                    ((stringStartsWith? t m) (Repair :pending (isMetaBody (stripMarker t m)) :lines (cons line acc.lines) :removed acc.removed))
+                    (else (Repair :pending false :lines (cons line acc.lines) :removed acc.removed))))))
+        (r (fold step (Repair :pending false :lines (list) :removed 0) body))]
+    (pair (stringJoin (listReverse (cons last r.lines)) "\n") r.removed))
+
+; (:m :ref META-BLANK-AFTER-M :do "repairBlankAfterMeta over the named files of one tree, written in place: nothing in a tree with no meta spec or in a file of no known language; pair of the blank lines removed and the changed paths with their original text so a refused commit can put them back")
+fn ! repairPaths! root: String paths: (List String) -> (Pair Int64 (List (Pair String String)))
+  (if (not (fileExists? (str root "/asl/grammar/meta.asn"))) (pair 0 (list))
+    (fold (fn [(acc (Pair Int64 (List (Pair String String)))) (path String)] -> (Pair Int64 (List (Pair String String)))
+            (match (fileReadString (joinPath root path))
+              ((err _) acc)
+              ((ok text)
+                (let [(lang (fileLang path (firstLineOf text)))
+                      (r (if (stringEmpty? lang) (pair text 0) (repairBlankAfterMeta lang text)))]
+                  (if (= (pairSecond r) 0) acc
+                    (match (fileWrite (joinPath root path) (pairFirst r))
+                      ((err _) acc)
+                      ((ok _) (pair (+ (pairFirst acc) (pairSecond r)) (listAppend (pairSecond acc) (list (pair path text)))))))))))
+          (pair 0 (list)) paths))

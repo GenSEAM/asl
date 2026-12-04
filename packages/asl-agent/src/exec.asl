@@ -15,7 +15,8 @@
       (aslAgent/claims :a cl)
       (aslAgent/remoteOps :a rr)
       (asl-syntax/core/bytesText :a bt)
-      (aslAgent/grounding :a gr)])
+      (aslAgent/grounding :a gr)
+      (aslAgent/firstError :a fe)])
 
 enum Val
   (vStr text: String)
@@ -91,7 +92,7 @@ fn deliverables -> (List String)
   (list "findings" "patch" "plan" "verdict")
 
 fn gitOpNames -> (List String)
-  (list "gitDiff" "gitLog" "gitShow")
+  (list "gitDiff" "gitLog" "gitShow" "gitStatus")
 
 fn aslOpNames -> (List String)
   (list "write" "edit" "replaceDef" "read" "check" "diff" "flush" "discard" "query" "q" "know" "test" "tree" "fix" "tools" "help" "observe"
@@ -273,11 +274,26 @@ fn itemAt v: Val i: Int64 -> String
     ((vStrs xs) (optionOr (listGet xs i) "None"))
     (_ "None"))
 
+fn isStatsRow line: String -> Bool
+  (let [t (g/pyStrip line)]
+    (or (stringStartsWith? t "(:bench") (or (stringStartsWith? t "(:jobserver") (stringStartsWith? t "(:know"))))
+
+fn gateOutput gate: (List (Pair String Val)) -> String
+  (let [out (if (truthyField gate "stdout") (fieldStr gate "stdout" "") "")
+        errText (if (truthyField gate "stderr") (fieldStr gate "stderr" "") "")]
+    (str out "\n" errText))
+
+; (:m :ref LEON-TOOLS-SMALL :do "a failed gate receipt leads with :firstError, the first ERR_/FAIL/assertion line, and the tail drops trailing stats rows (:bench :jobserver :know) that pushed the error out of the last 20 lines")
+fn gateFirstError gate: (List (Pair String Val)) -> String
+  (match (fe/firstErrorLine (gateOutput gate))
+    ((some l) (str " :firstError \"" (c/escapeAsn l) "\""))
+    ((none) ""))
+
 fn gateTail gate: (List (Pair String Val)) -> String
   (let [out (if (truthyField gate "stdout") (fieldStr gate "stdout" "") "")
         errText (if (truthyField gate "stderr") (fieldStr gate "stderr" "") "")
         combined (g/pyStrip (str out "\n" errText))
-        ls (g/pySplitLines combined false)
+        ls (filter (fn [l] (not (isStatsRow l))) (g/pySplitLines combined false))
         n (listLength ls)
         last (optionOr (listSlice ls (max 0 (- n (gateTailLines))) n) (list))]
     (cpTail (stringJoin last "\n") (gateTailChars)))
@@ -291,6 +307,7 @@ fn formatGateRun gate: (List (Pair String Val)) -> String
   (let [n (if (notNone gate "n") (str ":n " (fieldStr gate "n" "") " ") "")]
     (str "(" n ":cmd \"" (escField gate "cmd") "\" " (gateOutcome gate)
       (if (truthyField gate "same") (str " :same true :since " (fieldStr gate "since" "0")) "")
+      (gateFirstError gate)
       " :tail \"" (c/escapeAsn (gateTail gate)) "\")"))
 
 fn capped s: String cap: Int64 cut: Int64 tail: String -> String
@@ -397,6 +414,7 @@ fn opShapes -> (List (Pair String String))
     (pair "gitDiff" "(:step :op \"gitDiff\" :path p :base rev [:start n :end m])")
     (pair "gitLog" "(:step :op \"gitLog\" :path p :limit n [:start n :end m])")
     (pair "gitShow" "(:step :op \"gitShow\" :rev rev :path p [:start n :end m])")
+    (pair "gitStatus" "(:step :op \"gitStatus\")")
     (pair "gate" "(:step :op \"gate\" [:n i] [:revert f [:rev r]])")
     (pair "run" "(:step :op \"run\" :argv \"cmd\")")
     (pair "delete" "(:step :op \"delete\" :file f)")

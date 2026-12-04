@@ -824,6 +824,10 @@ fn ! runEffect! srv: GatewayLoop eff: ch/ChatEffect -> (Pair GatewayLoop ch/Chat
     ((ch/effNoteIntent i)
       (do (logLine! (str "(:gateway :unknownIntent \"" (wire/asnEscape i) "\")")) (pair srv ch/outDone)))
     ((ch/effLog text) (do (logLine! (stringTrim text)) (pair srv ch/outDone)))
+    ((ch/effCaptureBody alias outcome data)
+      (match (ul/captureFailBody! srv.home alias outcome data (ul/failBodiesKeep))
+        ((ok _) (pair srv ch/outDone))
+        ((err e) (do (logLine! (str "(:gateway :failBodyError " "\"" (wire/asnEscape e) "\"" ")")) (pair srv ch/outDone)))))
     ; (:m :tags (retry) :do "unreachable from the reactor: drive! matches ch/effBucket itself and parks a connBucketWait instead of calling the blocking geminiAcquire! below; this fallback only serves a caller that invokes runEffect! directly outside drive! (e.g. a test), where there is no reactor turn to protect")
     ((ch/effBucket model rpm timeout)
       (let [(r (u/geminiAcquire! srv.buckets model rpm timeout))]
@@ -1457,6 +1461,7 @@ fn ! stepWriting! srv: GatewayLoop conn: GatewayConn data: String ready: (List (
           (if (stringEmpty? rest) (finishReq! srv conn false)
             (requeueWriting srv conn.fd rest))))))
 
+; (:m :ref GW-EMPTY-FAST :do "once the stream has spent its reasoning bound in bytes, one look at what arrived: reasoning with no content and no tool call is cut at once and the chat continuation retries it without effort; no decisive event yet asks again next pump; otherwise the bound is cleared and the call runs on")
 fn ! stepHttp! srv: GatewayLoop conn: GatewayConn tag: String call: u/UpstreamCall k: (fn [ch/ChatOutcome] -> ch/ChatStep) slot: String provider: String startMs: Int64 model: String intent: String params: ul/CallParams profile: String ready: (List (Pair Int64 Int64)) -> GatewayLoop
   ; (:m :ref TLE-2-PROVIDER-WAIT :do "bytes already in the pipe are read before the silence limits are judged, so a busy reactor never cuts a call that did answer in time")
   (match (u/upstreamCallPump! call ready)
@@ -1473,6 +1478,15 @@ fn ! stepHttp! srv: GatewayLoop conn: GatewayConn tag: String call: u/UpstreamCa
             (let [(f (u/transportFailure 28 (if (u/upstreamCallFirstByteExpired? next now) (u/firstByteDeadlineText) (u/idleDeadlineText))))]
               (do (u/upstreamCallAbort! next)
                 (drive! (settledFailure! srv slot provider intent model tag params startMs profile f) conn.fd tag (k (ch/outHttp (failureReply f)))))))
+          ((u/upstreamCallReasonCheckDue? next)
+            (let [(state (ch/streamState (stringJoin (listReverse next.pipe.out) "")))]
+              (cond
+                ((= state "runaway")
+                  (let [(f (u/transportFailure 28 (u/reasoningRunawayText)))]
+                    (do (u/upstreamCallAbort! next)
+                      (drive! (settledFailure! srv slot provider intent model tag params startMs profile f) conn.fd tag (k (ch/outHttp (failureReply f)))))))
+                ((= state "wait") (addConn srv conn.fd (connHttp next k slot provider startMs model intent tag params profile)))
+                (else (addConn srv conn.fd (connHttp (with next :reasonCapChars 0) k slot provider startMs model intent tag params profile))))))
           (else (addConn srv conn.fd (connHttp next k slot provider startMs model intent tag params profile)))))))
 
 ; (:m :tags (retry) :do "resumes once the wall clock passes deadlineMs, same as any other conn this turn; otherwise re-parks for the next poll, exactly like stepWarm!'s coldStart wait")

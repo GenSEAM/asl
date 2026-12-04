@@ -272,7 +272,7 @@ fn ! gatewayCliConvert! path: String -> (Result Int64 String)
   (match (fileReadString path)
     ((err e) (do (sys/sayErr! (str "Conversion error: " e)) (ok 1)))
     ((ok text)
-      (match (j/jsonParse text)
+      (match (j/jsonParseLenient text)
         ((err e) (do (sys/sayErr! (str "Conversion error: " e)) (ok 1)))
         ((ok value) (do (sys/say! (gatewayJsonAsnSourceAt value text 0)) (ok 0))))))
 
