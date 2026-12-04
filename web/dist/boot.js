@@ -59,28 +59,15 @@ function environment() {
   return BigInt((light ? 1 : 0) + (stored ? 2 : 0));
 }
 
-// Leon sits on the corner branch at the top left and stays there; the stylesheet swings him once
-// when he lands, then he breathes and blinks. Left-hand eggs leave before they reach him.
-const clamp = (x) => Math.min(1, Math.max(0, x)), ease = (x) => x * x * (3 - 2 * x);
+// Leon sits on the corner branch at the top left, positioned purely by CSS; he breathes and blinks.
+// The decorative eggs drift with the scroll.
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
-function spot() {
-  const narrow = innerWidth < 640, margin = $('main .shell')?.getBoundingClientRect().left ?? 0;
-  return { x: narrow ? 2 : 6, y: 60, w: narrow ? 56 : Math.min(120, Math.max(88, margin - 12)) };
-}
-
 function tick() {
-  const calm = still.matches, at = spot(), perch = $('#chameleon-perch');
-  if (perch) {
-    perch.style.transform = `translate3d(${at.x}px,${at.y}px,0)`;
-    perch.style.width = `${at.w.toFixed(1)}px`;
-    if (perch.dataset.rest !== 'branch') perch.dataset.rest = 'branch';
-  }
-  const leonY = at.y + at.w / 2, sy = window.scrollY || document.documentElement.scrollTop || 0, drift = calm ? 0 : sy * 0.65;
+  const calm = still.matches, sy = window.scrollY || document.documentElement.scrollTop || 0, drift = calm ? 0 : sy * 0.65;
   document.querySelectorAll('[data-egg]').forEach((el) => {
     const ey = Number(el.dataset.y), ex = Number(el.dataset.x), er = Number(el.dataset.r), vy = ((ey - drift) % 3120 + 3120) % 3120 - 160;
-    const near = clamp((leonY + 340 - vy) / 340), away = el.dataset.egg === 'L' ? (calm ? Math.round(near) : ease(near)) : 0;
-    el.setAttribute('transform', `translate(${(ex - away * 220).toFixed(1)},${vy.toFixed(1)}) rotate(${(er - away * 40).toFixed(1)})`); el.style.opacity = (0.82 * (1 - away * 0.96)).toFixed(2);
+    el.setAttribute('transform', `translate(${ex.toFixed(1)},${vy.toFixed(1)}) rotate(${er.toFixed(1)})`); el.style.opacity = '0.82';
   });
 }
 let queued = false;
@@ -89,7 +76,7 @@ function frame() { if (queued) return; queued = true; requestAnimationFrame(() =
 document.addEventListener('scroll', frame, { passive: true, capture: true });
 tick();
 
-const source = fetch('/site.wasm?v=3fc03f2d5f47');
+const source = fetch('/site.wasm?v=da631b2935ac');
 const { instance } = await (WebAssembly.instantiateStreaming
   ? WebAssembly.instantiateStreaming(source, imports)
   : source.then((r) => r.arrayBuffer()).then((b) => WebAssembly.instantiate(b, imports)));

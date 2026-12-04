@@ -34,17 +34,16 @@ fn leon -> h/Node
           (h/path [(h/cls "leon-lash") (h/attr "d" "M 786 330 Q 811 372 836 330")])])])])
 
 fn cyberLeaf tx: String ty: String rot: String -> h/Node
-  (h/g [(h/cls "vine-leaf") (h/attr "transform" (str "translate(" tx "," ty ") rotate(" rot ")" ))]
+  (h/g [(h/cls "branch-leaf") (h/attr "transform" (str "translate(" tx "," ty ") rotate(" rot ")" ))]
     [(h/path [(h/attr "d" "M 0 0 Q 13 -8 26 0 Q 13 8 0 0")])
      (h/line [(h/attr "x1" "0") (h/attr "y1" "0") (h/attr "x2" "26") (h/attr "y2" "0")])])
 
-fn leftVineNodes -> (List h/Node)
-  [(h/path [(h/cls "vine-trunk") (h/attr "d" "M 8 -40 C 14 40 20 120 16 189 C 12 300 4 420 10 560 C 16 700 6 860 10 1000")])
-   (h/path [(h/cls "vine-dash") (h/attr "d" "M 14 -40 C 20 40 26 120 22 189 C 18 300 10 420 16 560 C 22 700 12 860 16 1000")])
-   (cyberLeaf "15" "270" "24")
-   (cyberLeaf "8" "430" "-28")
-   (cyberLeaf "12" "620" "22")
-   (cyberLeaf "9" "820" "-25")]
+fn cornerBranch -> h/Node
+  (h/svg [(h/cls "corner-branch-svg") (h/attr "viewBox" "0 0 200 120") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
+    [(h/path [(h/cls "corner-branch") (h/attr "d" "M 0 14 C 25 24 45 42 65 56 C 90 66 120 70 145 78 C 147 80 148 83 148 86 C 147 83 146 80 145 81 C 120 74 90 69 65 61 C 45 48 25 30 0 22 Z")])
+     (cyberLeaf "50" "53" "-28")
+     (cyberLeaf "100" "68" "15")
+     (cyberLeaf "128" "75" "-20")])
 
 fn eggGroup side: String y: String x: String rot: String shapes: (List h/Node) -> h/Node
   (h/g [(h/cls "egg-item") (h/attr "data-egg" side) (h/attr "data-y" y) (h/attr "data-x" x) (h/attr "data-r" rot) (h/attr "transform" (str "translate(" x "," y ") rotate(" rot ")" ))]
@@ -80,11 +79,7 @@ fn leftCycle offset: Int64 -> (List h/Node)
       (h/circle [(h/cls "egg-dash") (h/attr "cx" "0") (h/attr "cy" "-4") (h/attr "r" "8")])])]
 
 fn leftEggs -> (List h/Node)
-  (listAppend
-    (leftVineNodes)
-    (cons
-      (h/path [(h/cls "egg-arc") (h/attr "d" "M 125 480 C 110 370 55 260 -80 160")])
-      (listAppend (leftCycle 0) (leftCycle 1560))))
+  (listAppend (leftCycle 0) (leftCycle 1560))
 
 fn rightCycle offset: Int64 -> (List h/Node)
   [(eggGroup "R" (stringFromInt64 (+ offset 180)) "118" "16"
@@ -122,7 +117,8 @@ fn rightEggs -> (List h/Node)
 fn easterBackdrop -> h/Node
   (h/div [(h/cls "cosmic-bg") (h/id "easter-layer") (h/attr "aria-hidden" "true")]
     [(h/a [(h/href "/") (h/cls "chameleon-perch") (h/id "chameleon-perch") (h/attr "title" "AgentSlang · Leon the chameleon")]
-       [(leon)])
+       [(cornerBranch)
+        (leon)])
      (h/svg [(h/cls "easter-stream left") (h/attr "viewBox" "0 0 180 1000") (h/attr "preserveAspectRatio" "xMinYMin slice") (h/attr "fill" "none")] (leftEggs))
      (h/svg [(h/cls "easter-stream right") (h/attr "viewBox" "0 0 180 1000") (h/attr "preserveAspectRatio" "xMinYMin slice") (h/attr "fill" "none")] (rightEggs))])
 
