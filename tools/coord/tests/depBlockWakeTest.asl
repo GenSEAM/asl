@@ -127,7 +127,7 @@ fn ! testLaneParked root: String -> Bool
         (_ (laneFiles! home lanes (gwText false)))
         (args (list "--repo" root "--home" home "--lanes" lanes))
         (ctx (cd/realCtx args dir (cd/realCfg args dir)))
-        (_ (fileWrite (str dir "/restart") "(:restart :at 1 :untilMs 99999999999999)\n"))
+        (_ (fileWrite (str dir "/providerWait.asn") "(:pw :unit \"PK\" :n 1 :until 99999999999999)\n(:pw :unit \"LV\" :n 1 :until 99999999999999)\n"))
         (_ (seed! dir (with (pf/unitIn "PK" "true") :channel "strong") (with (pf/cuIn "PK" "ready" "" "") :lane "strong" :since 1)))
         (_ (seed! dir (pf/unitIn "LV" "true") (with (pf/cuIn "LV" "ready" "" "") :since 1)))
         (_ (seed! dir (with (pf/unitIn "HD" "true") :owns (list "hd/x.asl")) (with (pf/cuIn "HD" "merging" "" "") :since 1)))

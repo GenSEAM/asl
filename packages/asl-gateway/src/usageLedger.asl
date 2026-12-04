@@ -517,15 +517,19 @@ fn completeLines text: String -> (List String)
   (let [(parts (stringSplit text "\n"))]
     (filter (fn [(l String)] -> Bool (not (stringEmpty? (stringTrim l)))) (listTake parts (max 0 (- (listLength parts) 1)))))
 
-fn parseRowsLoop lines: (List String) acc: (List CallRow) -> (Result (List CallRow) String)
+; (:m :ref LEON-ZONE-FIX :do "a rotated generation is immutable history that a gateway of an older build may have torn (two writers interleaved before the append lock), so it can never be repaired and must not stop every reader for good: with strict false a row that does not parse is skipped and one (:gwLedger :status :callRowsSkipped :file F :count N :firstRow L) row is printed per read, never silently; the live file stays strict so a fresh corruption still fails loudly")
+fn parseRowsLoop file: String lines: (List String) acc: (List CallRow) strict: Bool idx: Int64 skipped: Int64 firstBad: Int64 -> (Result (List CallRow) String)
   (match (listHead lines)
-    ((none) (ok (listReverse acc)))
+    ((none)
+     (do (if (> skipped 0) (eprintln (str "(:gwLedger :status :callRowsSkipped :file " (asnStr file) " :count " (stringFromInt64 skipped) " :firstRow " (stringFromInt64 firstBad) ")")) ())
+         (ok (listReverse acc))))
     ((some l)
-     (match (callRowParse l)
-       ((err e) (err e))
-       ((ok row) (parseRowsLoop (optionOr (listTail lines) (list)) (cons row acc))))))
+     (let [(rest (optionOr (listTail lines) (list)))]
+       (match (callRowParse l)
+         ((err e) (if strict (err e) (parseRowsLoop file rest acc strict (+ idx 1) (+ skipped 1) (if (= skipped 0) idx firstBad))))
+         ((ok row) (parseRowsLoop file rest (cons row acc) strict (+ idx 1) skipped firstBad))))))
 
-fn ! fileRows! file: String -> (Result (List CallRow) String)
+fn ! fileRows! file: String strict: Bool -> (Result (List CallRow) String)
   (match (fileStat file)
     ((err _) (ok (list)))
     ((ok st)
@@ -533,12 +537,13 @@ fn ! fileRows! file: String -> (Result (List CallRow) String)
        (err (str file " is a directory"))
        (match (fileReadString file)
          ((err e) (err (str "read " file ": " e)))
-         ((ok raw) (parseRowsLoop (completeLines raw) (list)))))))
+         ((ok raw) (parseRowsLoop file (completeLines raw) (list) strict 1 0 0))))))
+
 
 ; (:m :ref GW-LEDGER-ROTATION-WINDOW :do "the live file read between two listings of the generations: when a rotation renamed it in between, the read repeats, so a row is never counted both in the live text and in the generation it moved to")
 fn ! liveSnapshot! path: String tries: Int64 -> (Result (Pair (List Int64) (List CallRow)) String)
   (let [(before (generations! path))
-        (live (fileRows! path))
+        (live (fileRows! path true))
         (after (generations! path))]
     (if (and (not (= before after)) (> tries 0))
       (liveSnapshot! path (- tries 1))
@@ -554,7 +559,7 @@ fn ! olderUntil! path: String newestFirst: (List Int64) sinceMs: Int64 files: (L
      (if (reachesBack? rows sinceMs)
        (ok (pair files rows))
        (let [(file (str path "." (stringFromInt64 k)))]
-         (match (fileRows! file)
+         (match (fileRows! file false)
            ((err e) (err e))
            ((ok older) (olderUntil! path (optionOr (listTail newestFirst) (list)) sinceMs (listAppend files (list file)) (listAppend older rows))))))))
 
@@ -571,7 +576,7 @@ fn ! newestNonEmpty! path: String gens: (List Int64) files: (List String) rows: 
   (if (or (not (listEmpty? rows)) (listEmpty? gens))
     (ok (pair gens (pair files rows)))
     (let [(file (str path "." (stringFromInt64 (optionOr (listHead gens) 0))))]
-      (match (fileRows! file)
+      (match (fileRows! file false)
         ((err e) (err e))
         ((ok older) (newestNonEmpty! path (optionOr (listTail gens) (list)) (listAppend files (list file)) older)))))
 

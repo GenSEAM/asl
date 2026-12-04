@@ -1,5 +1,5 @@
 (module asl-tools/coord/brief
-  :x [moduleOfPath ownedFact sizeAdviceFree briefFor outlineLines outlineRows outlineFor outlineFor! namedPaths bodiesFor readOffer]
+  :x [moduleOfPath ownedFact sizeAdviceFree briefFor outlineLines outlineRows outlineFor outlineFor! namedPaths bodiesFor readOffer taskNames absentNote]
   :i [(asl-forms/symbol :a sy)])
 
 ; (:m :ref COND-TASK-SPEC :do "the facts a writer needs about its owned paths, added to the task text at claim and never written back to the store: each path is exists (N lines) or missing with the instruction to create it with one write, and the module name derived from the path, so no turn is spent reading a file that does not exist yet or guessing asl-text for a unit in asl-utils")
@@ -162,6 +162,28 @@ fn readOffer task: String sources: (List (Pair String String)) carried: (List (P
     (if (listEmpty? rows) "" (str "(:offer :reads (" (stringJoin rows " ") "))")))
 
 ; (:m :ref TP-3-READ-BATCH :do "outline block for a write brief: owned files that exist, then files the task text names that are not owned, read from the unit worktree, directories and missing files skipped; the bodies of symbols the task names in owned files ride beside the outlines, then the offer of the remaining named reads closes the brief")
+; (:m :ref LEON-EFFICIENCY :do "a word of the task that reads as a code name: 5 or more chars, a lowercase first char and an inner capital or a trailing ? or !")
+fn codeName? w: String -> Bool
+  (and (>= (stringLength w) 5)
+       (and (stringContains? "abcdefghijklmnopqrstuvwxyz" (optionOr (stringSlice w 0 1) "-"))
+            (or (listAny? isUpperChar (stringChars w)) (or (stringEndsWith? w "?") (stringEndsWith? w "!")))))
+
+; (:m :ref LEON-EFFICIENCY :do "the code names a task text uses, first use first, at most 12; a path or qualified name splits at / and . so fc/keyIn gives keyIn")
+fn taskNames task: String -> (List String)
+  (let [(st (fold (fn [(acc (Pair (List String) String)) (ch String)] -> (Pair (List String) String)
+                    (if (or (isAlnumChar ch) (or (= ch "?") (= ch "!")))
+                      (pair (pairFirst acc) (str (pairSecond acc) ch))
+                      (pair (cons (pairSecond acc) (pairFirst acc)) "")))
+                  (pair (list) "") (stringChars task)))
+        (words (filter codeName? (listReverse (cons (pairSecond st) (pairFirst st)))))]
+    (listTake (fold (fn [(acc (List String)) (w String)] -> (List String) (if (listContains? acc w) acc (listAppend acc (list w)))) (list) words) 12))
+
+; (:m :ref LEON-EFFICIENCY :do "the brief line for task names the tree does not hold: on node2 2026-12-03 readStreak writers spent 12 turns querying names that were either new (familyOf) or lost by a rebase (gateGreenRefusal), and a retry brief said the latter existed")
+fn absentNote names: (List String) -> String
+  (if (listEmpty? names) ""
+    (str "\n\n(:absentNames :names (" (stringJoin (map (fn [(s String)] -> String (str "\"" s "\"")) names) " ")
+         ") :do \"these names of the task occur nowhere in the tree: one the task asks you to add is new, write it; one the task says exists is a false premise, do not search for it, stop with an escalation that names it\")"))
+
 fn ! outlineFor! wt: String owns: (List String) task: String -> String
   (let [(ownFiles (filter (fn [(p String)] -> Bool (not (stringEndsWith? p "/"))) owns))
         (ownedSrcs (listFlatMap (fn [(p String)] -> (List (Pair String String)) (sourceOf! wt p)) ownFiles))

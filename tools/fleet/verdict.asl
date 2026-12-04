@@ -4,8 +4,12 @@
 
 ; (:m :ref VERDICT-ONE-MODEL :do "the verdict model on the asl side so asl/tools and tools/fleet share one key, one classifier and one store without asl/ importing tools/: it knows facts, outcomes, rows, leases and a key from an already computed closure digest; graphs and suite classes stay with the fleet tools")
 ; (:m :ref VERDICT-ONE-MODEL :do "the key of a run from its parts: CLS pure|spawn|tree|check, CLOSURE the digest of what the run read, RUNNER R, CLI the CLI closure digest; pure and check key on R, spawn and tree on R and CLI")
+; (:m :ref SPAWN-CLASS-CLI :do "C joins only a cli or tree key: a spawn suite starts other programs, not the CLI, so a CLI source change keeps its key; it keys on R and its own marker so it never shares a pure key")
 fn keyFrom cls: String suite: String closure: String runner: String cli: String -> String
-  (let [(by (if (or (= cls "pure") (= cls "check")) runner (str runner "+" cli)))]
+  (let [(by (cond ((or (= cls "pure") (= cls "check")) runner)
+                  ((= cls "spawn") (str runner "+spawn"))
+                  (else (str runner "+" cli))))]
+
     (bytesSha256 (stringToBytes (str "v1\n" (if (= cls "check") "check" "suite") "\n" suite "\n" closure "\n" by))))
 
 fn ! cacheDir -> String
@@ -542,18 +546,48 @@ fn ! runnerDigest! root: String -> (Result String String)
 
 ; (:m :ref VERDICT-ONE-MODEL :do "pure: no closure file can start a process; spawn: one can, so the CLI closure joins the key; tree: the suite judges the whole tree; an unreadable .asl counts as spawning")
 fn ! classOf! root: String g: gr/Graph suite: String -> String
-  (optionOr (mapGet (classesOf! root g (list suite)) suite) "spawn")
+  (optionOr (mapGet (classesOf! root g (list suite)) suite) "cli")
+
+; (:m :ref SPAWN-CLASS-CLI :do "1425 of 2011 suites carried C because a text match of spawn atoms anywhere in the closure made them spawn, only 326 name bin/asl; a class now comes from call sites: an atom right after an open paren or an alias slash, so a name in a table or a string is no call; the CLI helpers' home asl/tools/fleet/run.asl is not scanned, since importing it is not calling the CLI")
+fn cliHelpers -> (List String)
+  (list "nativeCli!" "nativeCliPath!" "nativeCliFor" "builtBinary!")
+
+fn cliHome -> String
+  "asl/tools/fleet/run.asl"
+
+fn callsAtom? text: String a: String -> Bool
+  (listAny? (fn [(p String)] -> Bool (stringContains? text p))
+            (list (str "(" a " ") (str "(" a ")") (str "(" a "\n") (str "/" a " ") (str "/" a ")") (str "/" a "\n")))
+
+fn callsCli? path: String text: String -> Bool
+  (and (!= path (cliHome))
+       (or (listAny? (fn [(a String)] -> Bool (callsAtom? text a)) (cliHelpers))
+           (listAny? (fn [(h String)] -> Bool (stringContains? text h)) (cliHeads))))
+
+; (:m :ref SPAWN-CLASS-CLI :do "the CLI path as an argv head or command head; spelled in pieces so this file does not hold the patterns it scans for")
+fn cliHeads -> (List String)
+  (let [(q "\"") (cli (str "bin" "/asl"))]
+    (list (str q "./" cli q) (str q cli q) (str q "./" cli " ") (str q cli " ") (str q "/" cli q)))
+
+fn callsSpawn? text: String -> Bool
+
+  (listAny? (fn [(a String)] -> Bool (callsAtom? text a)) (spawnAtoms))
+
+fn fileClass path: String text: String -> String
+  (cond ((callsCli? path text) "cli") ((callsSpawn? text) "spawn") (else "pure"))
+
 
 ; (:m :ref VERDICT-ONE-MODEL :do "classOf! for many suites with one scan of the union of their closures, so a train classifies 1500 suites by reading each closure file once")
 fn ! classesOf! root: String g: gr/Graph suites: (List String) -> (Map String String)
-  (let [(spawn (fold (fn [(m (Map String Bool)) (p String)] -> (Map String Bool)
-                       (mapSet m p (match (fileReadString (str root "/" p)) ((ok t) (spawnsText? t)) ((err _) (stringEndsWith? p ".asl")))))
-                     (mapEmpty) (gr/closureUnion g suites)))
+  (let [(byFile (fold (fn [(m (Map String String)) (p String)] -> (Map String String)
+                        (mapSet m p (match (fileReadString (str root "/" p)) ((ok t) (fileClass p t)) ((err _) (if (stringEndsWith? p ".asl") "cli" "pure")))))
+                      (mapEmpty) (gr/closureUnion g suites)))
         (tree (fn [(s String)] -> Bool (or (listContains? (list "tools/tests/noSelfHostTest.asl" "asl/packages/asl-gates/tests/docLedgerTest.asl") s)
                                            (stringContains? (resultOr (fileReadString (str root "/" s)) "") "fn suiteReadsTree"))))]
     (fold (fn [(m (Map String String)) (s String)] -> (Map String String)
             (mapSet m s (cond ((tree s) "tree")
-                              ((listAny? (fn [(p String)] -> Bool (optionOr (mapGet spawn p) true)) (gr/closureFiles g s)) "spawn")
+                              ((listAny? (fn [(p String)] -> Bool (= (optionOr (mapGet byFile p) "cli") "cli")) (gr/closureFiles g s)) "cli")
+                              ((listAny? (fn [(p String)] -> Bool (= (optionOr (mapGet byFile p) "cli") "spawn")) (gr/closureFiles g s)) "spawn")
                               (else "pure"))))
           (mapEmpty) suites))
 

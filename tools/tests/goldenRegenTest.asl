@@ -72,7 +72,15 @@ fn ! testRepo -> Bool
         (assert (ok? gone) "the temp repo is removed")
         true))
 
+; (:m :ref BASE-REDS :do "a clean tree has no closure-count drift: the count is lowerCorpusTest expectedModules, not a literal the test no longer has (0b5e6abe5 made want -1 and every goldenRegen run exit 2)")
+fn ! testCorpusClean -> Bool
+  (let [(t (gr/corpusTarget! "." false false))]
+    (do (refute t.drift (str "the compiler closure matches lowerCorpusTest expectedModules on a clean tree: " t.row))
+        (refute t.untraced "a clean tree has nothing untraced")
+        true))
+
 fn ! runTests -> Bool
   (do (assert (testPure) "testPure")
       (assert (testRepo) "testRepo")
+      (assert (testCorpusClean) "testCorpusClean")
       true)

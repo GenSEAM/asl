@@ -1,8 +1,8 @@
 (module asl-tools/coord/conductor
-  :x [originRedPath originOk! satisfiedSig satisfiedSig? satisfiedSigWith! satisfiedRes satisfiedSweep! satisfiedRecheck! satisfiedRecheckPath satisfiedClose! emptyWriteSig? batchVerdictsOwned tagChunks! bisectChunks zipPairs bisectAwait? heldAwait? retryVerdict? bisectTag soloConvert! docAutodrop! docAutodropAt! docAutodropOnce! preexistingOf trainPreexisting! admissionMaxParallelOf admitFull? admitLimitOf scaledEstimateS admitEstimateS! admitLimitFor! stageSecFor! killedReds admitResWith admitSweep! admissionCounts failRes admissionRowOf admissionErrors admissionOn? admissionJobsOf admitScratchOf admitArgv admitLogPath admitRedPath admitRedNote! admissionLine admitResOf admitNote admitRounds! admitRedFix! admitFinish! admitDied! admitDeaths! admitDiedMax admitStage lanesIgnored! branchFiles! moveA! checkBaseFor! depBaseIn! holdDrain! holdUnit! holdUnitAt! repeatPark! repeatReset! releaseUnit! held? repeatCap! repeatRun repeatKeyOf repeatCapN ownFile? ownChanged? repeatCapReturn! requestHold! requestRelease! holdPath holdPendingPath holdPendingOf holdPendingAdd! holdPendingDrop! holdPendingUnits holdPendingApply! stopMerge! dedupeFamilies reviewFamiliesOf writeBaseGuard! devRepoProblems cardsGenGate dropShBase! ownBase? ownsHeldByActive? ownsFreeFirst! sharedHeld! sharedLeases! closeStoreDone! deadlineRetryPath requeueIdsOf requeueCmd! pinnedTargets! headSha! ridingLeader? closeNow? closable? closeUnit! cherryApplied? admitSupersede! baseConfirmEach reviewCountable? reviewReasonKey vacuousMarkPath vacuousKey! vacuousMark! vacuousSeen? baseRedPaths baseRedFlaky! baseFlakyMax baseFlakyPath baseFlaky! docOwns ownsPackages cardOf docOwnsNote cardsRegen! needsReviewGreen? needsReviewUnavailable? graderUnavailableWriteSig withUnitTask formAfter pkgRootOf gateRunRetry! handoffFail! handoffPick! handoffTaskText cacheFault? blockVerdict docRowsCheckAt! docRowsCheckStepsAt! ledgerFindingsAt! workFixOwed? gatesFailureAt! failDebt! failHeadSave! failHeadPath infraGateSig? writerGates fixRoundTask repoHead! writeStopKey writeRepeatKey writeKept? writeCounts? poolLostSig? utf8Clip verdictSig spawnFailedSig repoClip mergeHoldWhy mergeVerdictRes! mergeCheckOpts mergeTimeoutOnly? mergeRetryOnce! receiptHead unverifiedItems timeoutItem? mergeRetryPath timeoutRes? porcelainPaths unquoteGit hubGuard! leonGuard! staleSig? staleField staleWake! unitHead! cdErrors repoPath gradeCommitsPath gradeCommitRecorded? ledgerForged! settleWt! worktreeValid? ownedStates! briefTask! writeResWith pinExtra leonReceiptSave! repoBrokenPath repoErr! repoGate! ledgerState! ledgerSig! seedGradeCommits! ledgerGuard receiptRowOf fail! finish! launch! step! stepAll! priorNote! providerRequeue! worktreesPath wtBase servedField servedAliasOf servedModel journalA! wipSave! gradeLand! staleOwnsFor! CUnit Res Pace Ctx RealCfg
+  :x [originRedPath originOk! satisfiedSig satisfiedSig? satisfiedSigWith! satisfiedRes satisfiedSweep! satisfiedRecheck! satisfiedRecheckPath satisfiedClose! emptyWriteSig? batchVerdictsOwned tagChunks! bisectChunks zipPairs bisectAwait? heldAwait? retryVerdict? bisectTag soloConvert! docAutodrop! docAutodropAt! docAutodropOnce! preexistingOf trainPreexisting! admissionMaxParallelOf admitFull? admitLimitOf scaledEstimateS admitEstimateS! admitLimitFor! admitArgvFor! stageSecFor! killedReds admitResWith admitSweep! admissionCounts failRes admissionRowOf admissionErrors admissionOn? admissionJobsOf admitScratchOf admitArgv admitLogPath admitRedPath admitRedNote! admissionLine admitResOf admitNote admitRounds! admitRedFix! admitFinish! admitDied! admitDeaths! admitDiedMax admitStage lanesIgnored! branchFiles! moveA! checkBaseFor! depBaseIn! holdDrain! holdUnit! holdUnitAt! repeatPark! repeatReset! releaseUnit! held? repeatCap! repeatRun repeatKeyOf repeatCapN ownFile? ownChanged? repeatCapReturn! requestHold! requestRelease! holdPath holdPendingPath holdPendingOf holdPendingAdd! holdPendingDrop! holdPendingUnits holdPendingApply! stopMerge! dedupeFamilies reviewFamiliesOf writeBaseGuard! devRepoProblems cardsGenGate dropShBase! ownBase? ownsHeldByActive? ownsFreeFirst! sharedHeld! sharedLeases! closeStoreDone! deadlineRetryPath requeueIdsOf requeueCmd! pinnedTargets! headSha! ridingLeader? closeNow? closable? closeUnit! cherryApplied? admitSupersede! baseConfirmEach reviewCountable? reviewReasonKey vacuousMarkPath vacuousKey! vacuousMark! vacuousSeen? baseRedPaths baseRedFlaky! baseFlakyMax baseFlakyPath baseFlaky! docOwns ownsPackages cardOf docOwnsNote cardsRegen! needsReviewGreen? needsReviewUnavailable? graderUnavailableWriteSig withUnitTask formAfter pkgRootOf gateRunRetry! handoffFail! handoffPick! handoffTaskText cacheFault? blockVerdict docRowsCheckAt! docRowsCheckStepsAt! ledgerFindingsAt! workFixOwed? gatesFailureAt! failDebt! failHeadSave! failHeadPath infraGateSig? writerGates fixRoundTask repoHead! writeStopKey writeRepeatKey writeKept? writeCounts? poolLostSig? utf8Clip verdictSig spawnFailedSig repoClip mergeHoldWhy mergeVerdictRes! mergeCheckOpts mergeTimeoutOnly? mergeRetryOnce! receiptHead unverifiedItems timeoutItem? mergeRetryPath timeoutRes? porcelainPaths unquoteGit hubGuard! leonGuard! staleSig? staleField staleWake! unitHead! cdErrors repoPath gradeCommitsPath gradeCommitRecorded? ledgerForged! settleWt! worktreeValid? ownedStates! briefTask! writeResWith pinExtra leonReceiptSave! repoBrokenPath repoErr! repoGate! ledgerState! ledgerSig! seedGradeCommits! ledgerGuard receiptRowOf fail! finish! launch! step! stepAll! priorNote! providerRequeue! worktreesPath wtBase servedField servedAliasOf servedModel journalA! wipSave! gradeLand! staleOwnsFor! CUnit Res Pace Ctx RealCfg
       cuDir cuPath journalPath escalationsPath runsDir runPath runRow renderCUnit parseCUnit readCUnits! writeCUnit! costText renderRes parseRes
       allowanceUnlimited fixedPace jobserverPace gateSig tickRepo! trainLimitFitOf checkBudgetFitOf checkBudgetFit trainLimitFit! trainSig stillRunning heavyPending deadlineSig? deadlineLeftS tierTotal deadlinePath deadlineLeftPath deadlineFresh? deadlineForget! trainDeadline! deadlineWake! prePlanAttempt? newestAttemptText! trainTimeoutSig? trainTimeoutWhy trainTimesRow trainTimeout! trainTimeoutPath trainTimeoutWake! mergeYield! mergeCountIn redWakeMax mergeFair! mergingCount runningCount mergeSigKey mergeFail! mergeFailsAfter mergeRedRoundsMax mergeRedRowOf mergeRedErrors mergeRedRounds mergeRedSuitesMax mergeRedErrMax MergeRed mergeRedOf mergeRedNote mergeRedPath mergeRedNote! withMergeRed mergeRedHistory newestTrainOut! mergeRedOrFail! redSameSig? mergeBasePath redTrainPath redSamePath redTrainRow! redTrainField! redSameNow! redSame! redSameBlock! redWake! redSuitesText mergeRedFixing? progressed? bpErrors bpMaxOf mergeHeld? bpHeldPath bpHeldText bpNote! ladderProblems startupProblemsIn stillRunning trainErrors trainArgv trainArgvAll admittedArgs admittedLogs! trainBatchOf batchable? batchableNow! batchPick batchGroup mainNames! additive! branchText! pkgDirOf additiveFiles? trainBatchAdditiveOf trainMergeWipOf wipHeld? wipHeldPath wipNote! mergeShared? rdRowOf rdErrors rdWaitS rdArbiter arbiterRung deferMarkPath arbiterMarkPath markAt! reviewDeferClear! deferMark! deferredRungIn legacyMark! reviewDeferBlock! reviewArbiter! reviewDeferSweep! batchPath passPath batchPlan! batchVerdicts batchRes checkBudgetLeft passRow passOf passengersOf! mergeBatchWith mergeBatchClocked monoSec! applyPassengers! baseRedSig? mergeCheckStepS baseHeld? baseHold! devRepoPath trainHead! trainKeepDefault trainKeepOf trainsDir dropTrains! closeOne! attemptFiles keepTrain! mergeBusy? surfaceReads! storeReadError! quarantinedIds quarantineRow! realCtx trainLimitSec writerNiced stageArgv! estimateSOf trainLimitOf trainEstimateS! trainLimitFor! stageSecDefault clampMergeCheckSec renamePairs ownsRemap! releaseQuarantined! unparseableIds! quarantineDir mergeRes mergeResWith mergeVerdictRes! mergeCheckWhy realMergeCheck! rulingVerdict baseRedLine baseRedReceiptPath baseRedNote! outsideOf mainRedPath mainRedLoadPath mainRedRow mainRedNote! aloneGreen! mainRedAfter!
-      requestClose! requestCloseAs! closeOutcomes closeOutcomeOk? ended? unmergedClose? closeOneAs! closeDrain! admitJobsFor admitArgvJobs admitJobsNow! violationForms admitResOf failT! staleStateSweep! closePath depsMerged? depStalled? depBlockWhy ladderDupProblems configAlarm! configWatch! degradedPath configRejectedPath degradedText preflightSig preflightSig? preflightGateWhy preflightNative! preflightWrite! armOf writeArm armExtra withToolRoot! vacuousWrite? vacuousSig vacuousSig? requestRebrief! rebriefDrain! rebriefOne! rebriefPath requestRemodel! remodelRefusal remodelAliasKnown? landedSweep! triageOrder triageSkips? headFirst p0Unit? derivedPath? rebaseDerived! holdSelfLock! rawHeld? lastMergeAt fastlandCore! fastlandRun! requestBatchLand! batchLandDrain! batchLandPath FastlandRes chainHeadAlarm! operatorFixPath requestOperatorFix! annotationOnly? operatorFixOne! operatorFixDrain! remodelProfilePath remodelProfileOf remodelProfileKnown? requestRemodelP! remodelDrain! remodelOne! remodelAliasOf remodelAliasPath remodelCfg inFlightState? ownedChanges! commitWrite! noEdits? blankSlate? vacuousAround! aheadGreen! baseGreen! baseGreenPath baseGreenNoteN gateInOwns? harnessPath? pinDrop! aheadRedPath reviewFailedSinceWriter? onBaseRun! onBaseEnter! onBaseHeal! attachOrAddIn! outsideOwned! writerOf! baseRef moveA! resolved! depBase! repoBase! aheadMarked? commitsPast? checkOne! gateTimeoutSig gateRowOf gateErrors gateCheckS gateTimeoutSig? gateDoneRes move! waitMore! parkedOf gateTimeoutRequeue! wakeRowsOf wakeErrors freeWake! blockSig reuseWt! baseNote! promoteDev! dispatchedModel unknownWriterFor reviewWriterOf! pickWriteProfile pickWriteProfileH pickWriteProfileX writeProfileFor stalledProfilesOf stalledProfilePath schedPace lightSlotsAt! rungCap hopsSince pfDefaultPatterns pfRowOf pfPatterns pfBackoffS pfMaxInRow pfErrors pfCfg providerFailSig? noCommits? providerHit? providerWaiting? pwLast offerBacklog! leadBacklogCap leadFresh? leadTtlMs nextRung! priorNote! tick! wake! status! drain! stopAll! gitOut gatesRes gatesResN docRowsCheck! redBaseRow redBaseHit redCached! redBefore! redBeforeRefusal refuseRes redOverlayPaths testPath? loadUnit! writeRes! realRes realLaunch attachOrAdd parkedRows! needRows! importCycle! ledgerPath offerStrong! lastTiers tiersOfRows offeredRung! offerPath freshBase! leonTokens leonCost dropRemotes! mergeEnv realPace      settled? realCfg sigKey laneSnapshot refreshWake! availWake! availNames starvedAwait? AwaitScan AvailPlan awaitScan availPlan allowanceOf staggered wakeUpTo! availWakeSpent! deadAwait? startupProblemsFor stopPath requestStop! restartPath draining? requestRestart! restartUntil! flyingIds! restart! loopOnce! runLoop! gatesStage
+      requestClose! requestCloseAs! closeOutcomes closeOutcomeOk? ended? unmergedClose? closeOneAs! closeDrain! admitJobsFor admitArgvJobs admitJobsNow! violationForms admitResOf failT! staleStateSweep! closePath depsMerged? depStalled? depBlockWhy ladderDupProblems configAlarm! configWatch! degradedPath configRejectedPath degradedText preflightSig preflightSig? preflightGateWhy preflightNative! preflightWrite! armOf writeArm armExtra withToolRoot! vacuousWrite? vacuousSig vacuousSig? requestRebrief! rebriefDrain! rebriefOne! rebriefPath requestRemodel! remodelRefusal remodelAliasKnown? landedSweep! triageOrder triageSkips? headFirst chainHeadAlarm! operatorFixPath requestOperatorFix! annotationOnly? operatorFixOne! operatorFixDrain! remodelProfilePath remodelProfileOf remodelProfileKnown? requestRemodelP! remodelDrain! remodelOne! remodelAliasOf remodelAliasPath remodelCfg inFlightState? ownedChanges! commitWrite! noEdits? blankSlate? vacuousAround! aheadGreen! baseGreen! baseGreenPath baseGreenNoteN gateInOwns? harnessPath? pinDrop! aheadRedPath reviewFailedSinceWriter? onBaseRun! onBaseEnter! onBaseHeal! attachOrAddIn! outsideOwned! writerOf! baseRef moveA! resolved! depBase! repoBase! aheadMarked? commitsPast? checkOne! gateTimeoutSig gateRowOf gateErrors gateCheckS gateTimeoutSig? gateDoneRes move! waitMore! parkedOf gateTimeoutRequeue! wakeRowsOf wakeErrors freeWake! blockSig reuseWt! baseNote! promoteDev! dispatchedModel unknownWriterFor reviewWriterOf! pickWriteProfile pickWriteProfileH pickWriteProfileX writeProfileFor stalledProfilesOf stalledProfilePath schedPace lightSlotsAt! rungCap hopsSince pfDefaultPatterns pfRowOf pfPatterns pfBackoffS pfMaxInRow pfErrors pfCfg providerFailSig? noCommits? providerHit? providerWaiting? pwLast offerBacklog! leadBacklogCap leadFresh? leadTtlMs nextRung! priorNote! tick! wake! status! drain! stopAll! gitOut gatesRes gatesResN docRowsCheck! redBaseRow redBaseHit redCached! redBefore! redBeforeRefusal refuseRes redOverlayPaths testPath? loadUnit! writeRes! realRes realLaunch attachOrAdd parkedRows! needRows! importCycle! ledgerPath offerStrong! lastTiers tiersOfRows offeredRung! offerPath freshBase! leonTokens leonCost dropRemotes! mergeEnv realPace      settled? realCfg sigKey laneSnapshot refreshWake! availWake! availNames starvedAwait? AwaitScan AvailPlan awaitScan availPlan allowanceOf staggered wakeUpTo! availWakeSpent! deadAwait? startupProblemsFor stopPath requestStop! restartPath draining? requestRestart! drainWait? restartUntil! flyingIds! restart! loopOnce! runLoop! gatesStage p0Unit? derivedPath? rebaseDerived! holdSelfLock! rawHeld? lastMergeAt fastlandCore! fastlandRun! requestBatchLand! batchLandDrain! batchLandPath FastlandRes
       stallProbes stallHooks stallStays? stallParked stallStreak stallParkSig stallKept stallResetRow? stallRunOf providerWaitTail? stallInfraWhy stallInfra! aheadRes aheadWriterOf servedAliasIn aheadWriter! reapLeases! leaseDead? holderPid laneDeadRows skipDead rememberDeadLanes! laneDeadPath laneDeadLive laneCause tickBeat! tickBeatPath deployHeld? cuOf launchNow! runPath stopOf modelEscalatedSig modelEscalatedSig? writeFailSig parkModelEscalated! starvedOut? starvedRows starvedCap trimSlashes conductorLeaseSig? conductorStallSig? ladderHopSig? ladderHop! blockedStageIn impossibleWhy! impossibleRecheck! baseHead! impossibleSig? handoffBranches gateFiles retryBlocked! ladderHop! transientWhy! blockedRetryMax retryBackoffS claimFreed? claimHolderGone? retryLast! retriesPath stallRequeue! stallElapsedMs starvedHeld? availPlanAt starvedWakeMin unitOfRow requeuePath requestRequeue! requeueDrain! depWake! wrRowOf wrCfg wrErrors wrMinFreeMb admitWriter? warmWait! writerHeld? slotHolder? freeSlots wrNeedToken? wrIdleMin writerHoldOf warmStill? warmHeldNow? writerWhy! readyWhy! holdNames readyHoldCounts! topHold! readyHoldText! idlePath idleNote! firstCallSeen? warmPath
       attemptsRowOf attemptsErrors attemptsMax writeCounted! fixCredit fixRoundsMax fixCounted! fixBoundSig writeBoundSig lastStopOf tokenCapSig tokensMax writeBound! stageInfraSig? infraCause? infraStreak infraOwnAfter cdFlag! retryWaitMs ownsGone! needsPlanWhy! needsPlanSweep! planWait newStamped reloadArchive! archiveName! archiveFailed! unbranched mergeRedFix! requeueOne! reloadPath requestReload! reloadOne! reloadDrain! unitDigest! countersReset! depWaitSig? depWaiting? depRootsOf waitsOn rootCounts rootsText rootsAll rootsFor rootCountsIn rootsTextIn rootRelease! flowStages flowRowOf flowErrors flowOn? flowOrderOf flowIdle? fixRound? flowClass flowClassOf flowHeldBy ownsHeldIds! fixOwed? flowNarrow? cleaned written flowHeldIn flowHeldPath flowHeldText fixOwed flowNote! flowStep! dwellStates ageS whyOf oldestOf stateRows dwellRowOf dwellErrors dwellBound dwellMarkPath dwellNote! claimWaitWhy! claimWaitIoSig? claimWaitMark! laneWake! readyDwellWhy! laneParkedSig? tierLiveIn? laneLive! laneAlwaysLive writerProfilesOf
       healEventOf healResume! healReseed! noMergeEvents healEvents! healSweep! healCheck! healEffect! staleCheck! dxRowIn doctorStage! unblockSweep! unblockOne! stateOf ledgersOfRow! rebriefLedger! ledgerDups! graderRetriesPath graderClear! graderUnavailableSig? graderRetries graderWaiting? graderRetry! limitCycleN failSigOf limitCycleRun limitCycleSweep! backlogCount backlogCap backlogHeld? backlogNote! stageTokensFree stageNoToken?
@@ -15,7 +15,7 @@
 ; (:m :do "states: queued ready writing gating awaitReview reviewing admitting merging merged blocked failed")
 (schema CUnit
   (:f id String) (:f st String) (:f lane String) (:f fails Int64) (:f sig String) (:f waited Int64) (:f parked Int64)
-  (:f epoch Int64) (:f branch String) (:f wt String) (:f model String) (:f tokens Int64) (:f costMicro Int64) (:f esc Int64) (:f launched Int64) (:f await String) (:f since Int64 :default 0) (:f writes Int64 :default 0) (:f fixes Int64 :default 0) (:f owed Int64 :default 0))
+  (:f epoch Int64) (:f branch String) (:f wt String) (:f model String) (:f tokens Int64) (:f costMicro Int64) (:f esc Int64) (:f launched Int64) (:f await String) (:f since Int64 :default 0) (:f writes Int64 :default 0) (:f fixes Int64 :default 0) (:f owed Int64 :default 0) (:f failedWrites Int64 :default 0) (:f staleRebases Int64 :default 0))
 
 ; (:m :ref CONDUCTOR :do "a stage runs as a detached child process and leaves one Res row at <store>/runs/UNIT-STAGE.asn; fields are the union of the four stages: write sets ok wt branch model tokens costMicro claimedGreen sig, gates sets exit asserts sig, review sets verdict pass|fail|defer|block model tokens costMicro sig, merge sets ok sig; defer parks the unit until wake(lane), block escalates")
 (schema Res
@@ -54,7 +54,7 @@ fn n i: Int64 -> String
 fn renderCUnit c: CUnit -> String
   (str "(:cu :id " (st/q c.id) " :st " c.st " :lane " (st/q c.lane) " :fails " (n c.fails) " :sig " (st/q c.sig) " :waited " (n c.waited)
        " :parked " (n c.parked) " :epoch " (n c.epoch) " :branch " (st/q c.branch) " :wt " (st/q c.wt) " :model " (st/q c.model)
-       " :tokens " (n c.tokens) " :costMicro " (n c.costMicro) " :esc " (n c.esc) " :launched " (n c.launched) " :await " (st/q c.await) " :since " (n c.since) (if (> c.writes 0) (str " :writes " (n c.writes)) "") (if (> c.fixes 0) (str " :fixes " (n c.fixes)) "") (if (> c.owed 0) " :owed 1" "") ")")
+       " :tokens " (n c.tokens) " :costMicro " (n c.costMicro) " :esc " (n c.esc) " :launched " (n c.launched) " :await " (st/q c.await) " :since " (n c.since) (if (> c.writes 0) (str " :writes " (n c.writes)) "") (if (> c.fixes 0) (str " :fixes " (n c.fixes)) "") (if (> c.owed 0) " :owed 1" "") (if (> c.failedWrites 0) (str " :failedWrites " (n c.failedWrites)) "") (if (> c.staleRebases 0) (str " :staleRebases " (n c.staleRebases)) "") ")")
 
 fn parseCUnit raw: String -> (Result CUnit String)
   (match (st/rowFields raw "cu")
@@ -63,7 +63,7 @@ fn parseCUnit raw: String -> (Result CUnit String)
       (ok (CUnit :id (st/textField fs "id") :st (st/textField fs "st") :lane (st/textField fs "lane") :fails (st/intField fs "fails")
                  :sig (st/textField fs "sig") :waited (st/intField fs "waited") :parked (st/intField fs "parked") :epoch (st/intField fs "epoch")
                  :branch (st/textField fs "branch") :wt (st/textField fs "wt") :model (st/textField fs "model")
-                 :tokens (st/intField fs "tokens") :costMicro (st/intField fs "costMicro") :esc (st/intField fs "esc") :launched (st/intField fs "launched") :await (st/textField fs "await") :since (st/intField fs "since") :writes (st/intField fs "writes") :fixes (st/intField fs "fixes") :owed (st/intField fs "owed")))))
+                 :tokens (st/intField fs "tokens") :costMicro (st/intField fs "costMicro") :esc (st/intField fs "esc") :launched (st/intField fs "launched") :await (st/textField fs "await") :since (st/intField fs "since") :writes (st/intField fs "writes") :fixes (st/intField fs "fixes") :owed (st/intField fs "owed") :failedWrites (st/intField fs "failedWrites") :staleRebases (st/intField fs "staleRebases")))))
 
 fn newCUnit u: st/Task -> CUnit
   (CUnit :id u.id :st "queued" :lane u.channel :fails 0 :sig "" :waited 0 :parked 0 :epoch 0 :branch "" :wt "" :model u.model :tokens 0 :costMicro 0 :esc 0 :launched 0 :await "")
@@ -408,8 +408,9 @@ fn writeRepeatKey sig: String -> String
   (let [(key (writeStopKey sig))]
     (if (and (or (stringStartsWith? key "stop gateIntegrity ") (stringStartsWith? key "stop gateVacuous ")) (stringContains? (str key " ") " step :turn 1 ")) key ""))
 
-fn ! failT! ctx: Ctx c: CUnit stage: String model: String sig: String ms: Int64 tk: Int64 co: Int64 -> CUnit
+fn ! failT! ctx: Ctx c0: CUnit stage: String model: String sig: String ms: Int64 tk: Int64 co: Int64 -> CUnit
   (let [(counts (and (= stage "write") (not (writeKept? stage sig))))
+        (c (if counts (with c0 :failedWrites (+ c0.failedWrites 1)) c0))
         (key (if counts (writeRepeatKey sig) ""))
         (_ (if (and counts (stringEmpty? key)) (repeatReset! ctx c.id "write") false))]
     (if (and (not (stringEmpty? key)) (repeatCap! ctx c "write" key))
@@ -714,8 +715,12 @@ fn ! baseMoved! ctx: Ctx u: st/Task c: CUnit -> Bool
         (now (trainHead! ctx u))]
     (and (not (stringEmpty? ran)) (and (not (stringEmpty? now)) (!= ran now))))
 
+; (:m :ref LEON-EFFICIENCY :do "stale-base rebases of one unit, adopted 3: a stale-base retry spends no failure count, so on a dev head that moves faster than the train a red unit retried without end; past the cap the red is judged as a red on the current head")
+fn staleRebaseCap -> Int64
+  3
+
 fn ! staleBaseRetry! ctx: Ctx u: st/Task c: CUnit sig: String ms: Int64 -> CUnit
-  (let [(c1 (move! ctx (with c :await "") "merging" "merge" "" 0 0 (str "staleBase rebase: " (verdictSig sig)) ms))
+  (let [(c1 (move! ctx (with c :await "" :staleRebases (+ c.staleRebases 1)) "merging" "merge" "" 0 0 (str "staleBase rebase: " (verdictSig sig)) ms))
         (_ (launch! ctx u c1))]
     c1)
 
@@ -741,8 +746,9 @@ fn ! stageNoToken? dir: String c: CUnit -> Bool
         (<= (stageTokensFree (js/tokenCount jdir) (js/heldCount jdir) (listLength (filter (fn [(x CUnit)] -> Bool (and (!= x.id c.id) (and (listContains? (list "admitting" "merging") x.st) (!= x.launched 0)))) (readCUnits! dir)))) 0)))
     false)
 
+; (:m :ref DEPLOY-DRAIN-CLAIMS :do "a drain holds every stage but the write: a writer is a detached child the restarted loop resumes from its rows, while a merge or an admission cannot resume; on node2 2026-12-03 10:12-10:33 the 1200 s deploy grace started zero writers")
 fn ! launchNow! ctx: Ctx u: st/Task c: CUnit -> CUnit
-  (if (or (draining? ctx.dir) (or (deployHeld? ctx.dir c) (or (and ctx.hold (listContains? (list "gating" "reviewing" "admitting") c.st)) (or (baseHeld? ctx u c) (or (or (stageNoToken? ctx.dir c) (and (= c.st "admitting") (admitFull? ctx.dir c.id))) (and (= c.st "merging") (or (mergeBusy? ctx.dir c.id) (mergeYield! ctx c)))))))) (let [(c0 (with c :launched 0)) (_ (writeCUnit! ctx.dir c0))] c0)
+  (if (or (and (draining? ctx.dir) (!= c.st "writing")) (or (deployHeld? ctx.dir c) (or (and ctx.hold (listContains? (list "gating" "reviewing" "admitting") c.st)) (or (baseHeld? ctx u c) (or (or (stageNoToken? ctx.dir c) (and (= c.st "admitting") (admitFull? ctx.dir c.id))) (and (= c.st "merging") (or (mergeBusy? ctx.dir c.id) (mergeYield! ctx c)))))))) (let [(c0 (with c :launched 0)) (_ (writeCUnit! ctx.dir c0))] c0)
   (let [(stage (stageName c.st))
         (argv (stageArgv! ctx stage u c))
         (_ (dirCreate (runsDir ctx.dir)))
@@ -1497,7 +1503,7 @@ fn ! parkModelEscalated! ctx: Ctx c: CUnit res: Res -> Unit
         (_ (ls/emitAt! (dirOf ctx.dir) (nowMs) "conductor" "act" "modelEscalated" c.id c.id res.sig))]
     (if capped
       (let [(_ (repeatPark! ctx c "write" res.model res.sig res.ms res.tokens res.costMicro "the model asked for help the same way 3 times in a row"))] ())
-      (let [(c1 (escalate! ctx (with c :sig res.sig :epoch 0) res.sig "the model asked for help: no ladder rung answers a model escalation"))
+      (let [(c1 (escalate! ctx (with c :sig res.sig :epoch 0 :failedWrites (+ c.failedWrites 1)) res.sig "the model asked for help: no ladder rung answers a model escalation"))
             (_ (move! ctx c1 "blocked" "write" res.model res.tokens res.costMicro (str "escalated: " (verdictSig res.sig)) res.ms))]
         ())))
 
@@ -1541,7 +1547,7 @@ fn ! finish! ctx: Ctx u0: st/Task c: CUnit res0: Res -> Unit
       ((= c.st "writing")
         (if (providerHit? ctx u c res) (providerRequeue! ctx c res) (let [(_ (pwReset! ctx.dir c.id))] (if (= res.ok 1)
           (let [(_ (repeatReset! ctx c.id "write"))
-                (c1 (moveA! ctx (with (written c res.wt res.branch) :owed 0) "gating" "write" res.model res.alias res.tokens res.costMicro (if (= res.claimedGreen 1) "claimedGreen" "written") res.ms))
+                (c1 (moveA! ctx (with (written c res.wt res.branch) :owed 0 :failedWrites 0) "gating" "write" res.model res.alias res.tokens res.costMicro (if (= res.claimedGreen 1) "claimedGreen" "written") res.ms))
                 (_ (launch! ctx u c1))]
             ())
           (if (staleSig? res.sig)
@@ -1639,7 +1645,7 @@ fn ! finish! ctx: Ctx u0: st/Task c: CUnit res0: Res -> Unit
           (match (st/commit! ctx.dir c.id c.epoch c.branch)
             ((ok _) (let [(_ (dropTrains! ctx.dir c.id)) (_ (ok? (pathRemove (baseFlakyPath ctx.dir c.id)))) (_ (pathRemove (mergeRetryPath ctx.dir c.id))) (_ (move! ctx (with (noEpoch c) :await (if (heldAwait? c.await) "" c.await)) "merged" "merge" "" 0 0 "merged" res.ms))] ()))
             ((err e) (let [(_ (mergeFail! ctx u c e res.ms))] ())))
-          (if (and (or (baseRedSig? res.sig) (redSameSig? res.sig)) (baseMoved! ctx u c))
+          (if (and (or (baseRedSig? res.sig) (redSameSig? res.sig)) (and (< c.staleRebases (staleRebaseCap)) (baseMoved! ctx u c)))
             (let [(_ (staleBaseRetry! ctx u c res.sig res.ms))] ())
             (if (and (baseRedSig? res.sig) (not (stringEmpty? (trainHead! ctx u))))
               (let [(_ (baseHold! ctx u c res.sig res.ms))] ())
@@ -1723,9 +1729,30 @@ fn ! ownsFreeFirst! ctx: Ctx units: (List st/Task) -> (List st/Task)
         (listAppend (filter (fn [(u st/Task)] -> Bool (not (blocked u))) units)
                     (filter blocked units)))))
 
+; (:m :ref LEON-EFFICIENCY :do "a package root of an owned path: asl/packages/P for any path under it, empty otherwise")
+fn packageDirOf path: String -> String
+  (let [(parts (stringSplit path "/"))]
+    (if (and (>= (listLength parts) 4) (and (= (optionOr (listGet parts 0) "") "asl") (= (optionOr (listGet parts 1) "") "packages")))
+      (str "asl/packages/" (optionOr (listGet parts 2) ""))
+      ""))
+
+; (:m :ref LEON-EFFICIENCY :do "a unit owning paths in a package whose manifest.asn the repo tree lacks waits on every other unit that owns that manifest, as if it were on its :after: on node2 2026-12-03 cards-D-17 (:after ()) was admitted while cards-D-01, which creates asl-cards, sat in review, and 7 writers each found the package absent")
+fn ! implicitAfter! ctx: Ctx u: st/Task -> st/Task
+  (let [(repo (stringTrim (readOr (repoPath ctx.dir))))
+        (owned (entryFiles u.owns))
+        (roots (if (stringEmpty? repo) (list)
+                 (uniq (filter (fn [(r String)] -> Bool (and (not (stringEmpty? r)) (and (not (listContains? owned (str r "/manifest.asn"))) (not (fileExists? (str repo "/" r "/manifest.asn"))))))
+                               (map packageDirOf owned)))))]
+    (if (listEmpty? roots) u
+      (let [(makers (filter (fn [(t st/Task)] -> Bool (and (!= t.id u.id) (listAny? (fn [(r String)] -> Bool (listContains? (entryFiles t.owns) (str r "/manifest.asn"))) roots)))
+                            (resultOr (st/readUnits! ctx.dir) (list))))
+            (extra (filter (fn [(id String)] -> Bool (not (listContains? u.after id))) (map (fn [(t st/Task)] -> String t.id) makers)))]
+        (if (listEmpty? extra) u (with u :after (listAppend u.after extra))))))
+
 ; (:m :do "returns the in-flight capacity left for the rest of this tick")
-fn ! step! ctx0: Ctx u: st/Task cap: Int64 -> Int64
-  (let [(ctx (with ctx0 :hold (or ctx0.hold (= (sc/levelRead! ctx0.dir) "stop"))))
+fn ! step! ctx0: Ctx u0: st/Task cap: Int64 -> Int64
+  (let [(u (implicitAfter! ctx0 u0))
+        (ctx (with ctx0 :hold (or ctx0.hold (= (sc/levelRead! ctx0.dir) "stop"))))
         (cus (readCUnits! ctx.dir))
         (c (optionOr (cuOf cus u.id) (newStamped u (/ (nowNs) 1000000))))
         (held (and (none? (cuOf cus u.id)) (or (fileExists? (cuPath ctx.dir u.id)) (listContains? (quarantinedIds ctx.dir) u.id))))]
@@ -1738,6 +1765,8 @@ fn ! step! ctx0: Ctx u: st/Task cap: Int64 -> Int64
             ((depStalled? u cus) (let [(_ (waitMore! ctx c (depBlockWhy u cus)))] cap))
             ((none? (cuOf cus u.id)) (let [(_ (writeCUnit! ctx.dir c))] cap))
             (else cap))))
+      ((and (= c.st "ready") (and (> (listLength u.after) (listLength u0.after)) (not (depsMerged? u cus))))
+        (let [(_ (move! ctx c "queued" "deps" "" 0 0 (str "implicitDeps: " (depBlockWhy u cus)) 0))] cap))
       ((= c.st "ready")
         (if (not (stringEmpty? (readyWhy! ctx cus c cap true)))
             cap
@@ -2493,7 +2522,7 @@ fn ! requestRequeue! dir: String ids: (List String) -> Bool
     (ok? (fileAppend (requeuePath dir) (str (stringJoin (map (fn [(id String)] -> String (str "(:requeue :unit " (st/q id) ")")) ids) "\n") "\n"))))
 
 fn cleaned c: CUnit lane: String -> CUnit
-  (with c :lane lane :fails 0 :sig "" :waited 0 :parked 0 :epoch 0 :esc 0 :await "" :writes 0 :fixes 0 :owed 0)
+  (with c :lane lane :fails 0 :sig "" :waited 0 :parked 0 :epoch 0 :esc 0 :await "" :writes 0 :fixes 0 :owed 0 :failedWrites 0 :staleRebases 0)
 
 ; (:m :ref V7-REPEAT :do "the hold: one park state, a blocked unit with await hold and a sig hold: BY: WHY, BY being operator (verb conductor hold UNIT --why TEXT, freed only by conductor release UNIT) or repeatCap (written by repeatCap!, freed by release or when the head of the conductor repository moves); a held unit is blocked with an await no wake names, so it is never admitted, written, reoffered or retried")
 fn holdPath dir: String -> String
@@ -3757,10 +3786,11 @@ fn ! transientWhy! ctx: Ctx u: st/Task c: CUnit leases: (List st/Lease) now: Int
 fn blockedStageIn lines: (List String) id: String -> String
   (sp/tokAfter (optionOr (listLast (filter (fn [(x String)] -> Bool (and (stringStartsWith? x (str "(:t :unit " (st/q id) " ")) (stringContains? x " :to blocked "))) lines)) "") ":stage")
 
+; (:m :ref LEON-EFFICIENCY :do "a model escalation is no rung failure (COND-MODEL-ESCALATE): on node2 2026-12-03 cards-D-17 hopped free->paid->strong on deps absent and paid 7 writers, 681k tokens")
 fn ladderHopSig? sig: String -> Bool
   (not (or (stringEmpty? sig)
         (listAny? (fn [(p String)] -> Bool (stringStartsWith? sig p))
-                  (list "waitedOut: " "preflight: " "review" "impossible: " "vacuousGate" "STALE" "LEDGER_FORGED" "ERR_REPO_GIT" "worktree attach" "stage run row lost" "leaseLost" "merge" "train" "pool unreachable" "pool restarted" "repeatCap: "))))
+                  (list "waitedOut: " "preflight: " "review" "impossible: " "vacuousGate" "STALE" "LEDGER_FORGED" "ERR_REPO_GIT" "worktree attach" "stage run row lost" "leaseLost" "merge" "train" "pool unreachable" "pool restarted" "repeatCap: " "modelEscalated: "))))
 
 fn ! ladderHop! ctx: Ctx c: CUnit now: Int64 jr: (List String) -> Bool
   (if (and (and (= c.st "blocked") (stringEmpty? c.await)) (and (= c.esc 1) (and (listContains? (list "free" "paid" "strong") c.lane) (and (ladderHopSig? c.sig) (= (blockedStageIn jr c.id) "write")))))
@@ -3861,7 +3891,11 @@ fn ! attemptsRowOf dir: String -> String
 
 fn attemptsErrors row: String -> (List String)
   (let [(keys (filter (fn [(t String)] -> Bool (and (stringStartsWith? t ":") (!= t ":attempts"))) (map (fn [(t String)] -> String (stringReplace t "(" "")) (stringSplit (stringTrim row) " "))))
-        (bad (filter (fn [(k String)] -> Bool (not (listContains? (list ":maxWrites" ":maxFixRounds" ":maxTokens") k))) keys))
+        (bad (filter (fn [(k String)] -> Bool (not (listContains? (list ":maxWrites" ":maxFixRounds" ":maxTokens" ":maxFailedWrites") k))) keys))
+        (failed (if (not (listContains? keys ":maxFailedWrites")) (list)
+                  (match (stringToInt64 (stringReplace (sp/tokAfter row ":maxFailedWrites") ")" ""))
+                    ((none) (list ":maxFailedWrites not a whole number"))
+                    ((some v) (if (or (< v 1) (> v 1000)) (list (str ":maxFailedWrites " (n v) " outside 1..1000")) (list))))))
         (toks (if (not (listContains? keys ":maxTokens")) (list)
                 (match (stringToInt64 (stringReplace (sp/tokAfter row ":maxTokens") ")" ""))
                   ((none) (list ":maxTokens not a whole number"))
@@ -3871,10 +3905,10 @@ fn attemptsErrors row: String -> (List String)
                    ((none) (list ":maxFixRounds not a whole number"))
                    ((some v) (if (or (< v 1) (> v 1000)) (list (str ":maxFixRounds " (n v) " outside 1..1000")) (list))))))]
     (listAppend (map (fn [(k String)] -> String (str "unknown key " k)) bad)
-      (listAppend toks (listAppend fixes
+      (listAppend failed (listAppend toks (listAppend fixes
         (match (stringToInt64 (stringReplace (sp/tokAfter row ":maxWrites") ")" ""))
           ((none) (list ":maxWrites missing or not a whole number"))
-          ((some v) (if (or (< v 1) (> v 1000)) (list (str ":maxWrites " (n v) " outside 1..1000")) (list))))))))
+          ((some v) (if (or (< v 1) (> v 1000)) (list (str ":maxWrites " (n v) " outside 1..1000")) (list)))))))))
 
 ; (:m :ref FLOW-DRAIN :do "the fix-round bound of the attempts row, -1 (off) when the row or the key is absent or the row is rejected")
 fn fixRoundsMax row: String -> Int64
@@ -3887,6 +3921,14 @@ fn ! fixCounted! ctx: Ctx c: CUnit -> CUnit
 
 fn fixBoundSig m: Int64 -> String
   (str "fixBound: " (n m) " rounds")
+
+; (:m :ref LEON-EFFICIENCY :do "the failed-write bound of the attempts row, -1 (off) when the row or the key is absent or the row is rejected: on node2 2026-12-03 9 of 26 units held 58 of 87 failed writes, because a tier hop resets the per-rung count and :maxWrites 8 counts every write")
+fn failedWritesMax row: String -> Int64
+  (if (or (stringEmpty? row) (or (not (listEmpty? (attemptsErrors row))) (not (listContains? (map (fn [(t String)] -> String (stringReplace t "(" "")) (stringSplit (stringTrim row) " ")) ":maxFailedWrites")))) -1
+    (optionOr (stringToInt64 (stringReplace (sp/tokAfter row ":maxFailedWrites") ")" "")) -1))
+
+fn failCapSig count: Int64 last: String -> String
+  (str "failCap: " (n count) " failed writes, last stop " (lastStopOf last))
 
 fn attemptsMax row: String -> Int64
   (if (or (stringEmpty? row) (not (listEmpty? (attemptsErrors row)))) -1
@@ -3929,6 +3971,11 @@ fn ! writeBound! ctx: Ctx c: CUnit -> Bool
       ((and (> (tokensMax row) 0) (>= c.tokens (tokensMax row)))
         (let [(sig (tokenCapSig c.tokens c.sig))
               (c1 (escalate! ctx (with c :sig sig :epoch 0 :await "") sig (str "spent " (n c.tokens) " tokens over its attempts, the :maxTokens cap of the attempts row")))
+              (_ (move! ctx c1 "blocked" "bound" "" 0 0 (str "parked: " sig) 0))]
+          true))
+      ((and (> (failedWritesMax row) 0) (>= c.failedWrites (failedWritesMax row)))
+        (let [(sig (failCapSig c.failedWrites c.sig))
+              (c1 (escalate! ctx (with c :sig sig :epoch 0 :await "") sig (str "failed " (n c.failedWrites) " writes in a row across lanes and tier hops since its last write that reached gating, the :maxFailedWrites bound of the attempts row: re-plan or split the unit")))
               (_ (move! ctx c1 "blocked" "bound" "" 0 0 (str "parked: " sig) 0))]
           true))
       ((<= max 0) false)
@@ -4186,7 +4233,6 @@ fn ! readyWhy! ctx: Ctx cus: (List CUnit) c: CUnit cap: Int64 commit: Bool -> St
     (cond
       ((<= cap 0) "cap")
       ((>= (laneWriters cus c.lane) (allowOf c.lane)) "lane")
-      ((draining? ctx.dir) "draining")
       ((providerWaiting? ctx.dir c.id (/ (nowNs) 1000000)) "provider")
       ((mergeHeld? (bpMaxOf (bpRowOf ctx.dir)) cus) "merge")
       ((and (not (fixOwed? c)) (backlogHeld? ctx cus)) "backlog")
@@ -4909,6 +4955,10 @@ fn admitArgv devRepo: String branch: String scratch: String row: String -> (List
 fn admitArgvJobs devRepo: String branch: String scratch: String jobs: Int64 -> (List String)
   (list (str devRepo "/bin/asl") "train" branch "--onto" "HEAD" "--repo" devRepo "--scratch" scratch "--admit" "--class" "writer" "-j" (n jobs))
 
+; (:m :ref MERGE-SPEED :do "the admission argv carries the conductor kill limit as --limit-s, so the train plans its phase deadlines inside the limit that really kills it instead of its own tier limit (5400..10800 s)")
+fn ! admitArgvFor! dir: String devRepo: String branch: String scratch: String id: String row: String -> (List String)
+  (listAppend (admitArgvJobs devRepo branch scratch (admitJobsNow! dir id row)) (list "--limit-s" (n (admitLimitFor! dir id))))
+
 ; (:m :ref COND-TRACK :do "ADMIT-CLOSURE-PARALLEL: the closure suites of an admission run as many at once as the jobserver has free tokens (pool minus the larger of held and started stages), 1 to 16, instead of the ladder's fixed :admission :jobs (node2: a 225-suite closure took 81 min at -j 2); without a (:writers :jobserver DIR) row, or when no token is free, the ladder's value stays")
 fn admitJobsFor free: Int64 hasPool: Bool rowJobs: Int64 -> Int64
   (if (and hasPool (> free 0)) (min 16 free) rowJobs)
@@ -5133,7 +5183,7 @@ fn ! admitStage rc: RealCfg store: String u: st/Task c: CUnit -> Res
         (known (listAppend (trn/knownRedPaths (readOr (str rc.devRepo "/.asl/mem/knownRed.asn"))) (trainPreexisting! store)))
         (_ (dirCreate (str store "/admit")))]
     (if (!= fetched.exit 0) (with (failRes (str "admitInfra: fetch " (verdictSig fetched.out))) :verdict "unverified")
-      (let [(d (fr/runOneLimited (fr/job (admitArgvJobs rc.devRepo c.branch scratch (admitJobsNow! store u.id row)) rc.devRepo (mergeEnv)) (fr/limits (admitLimitFor! store u.id) 200)))
+      (let [(d (fr/runOneLimited (fr/job (admitArgvFor! store rc.devRepo c.branch scratch u.id row) rc.devRepo (mergeEnv)) (fr/limits (admitLimitFor! store u.id) 200)))
             (_ (dirCreate (runsDir store)))
             (_ (fileWrite (admitLogPath store u.id) d.out))
             (res (admitSupersede! rc.devRepo c.branch (admitResWith d.exit d.out d.ms known)))
@@ -6767,9 +6817,19 @@ fn ! ownedStates! wt: String owns: (List String) -> (List (Pair String Int64))
        (filter (fn [(p String)] -> Bool (not (stringEndsWith? p "/"))) owns))
 
 ; (:m :ref COND-TASK-SPEC :do "the brief the writer gets: the stored task text (never rewritten in the store) with the owned paths' states at claim added, then the prior note when there is one")
+; (:m :ref LEON-EFFICIENCY :do "the task names the writer's tree does not hold, one git grep -q -F -w per name; a grep that neither finds nor misses is one journal row and no note, never a guess")
+fn ! absentNames! dir: String wt: String names: (List String) -> (List String)
+  (fold (fn [(acc (List String)) (s String)] -> (List String)
+          (let [(r (gitOut wt (list "grep" "-q" "-F" "-w" "-I" "-e" s "--" ".")))]
+            (cond
+              ((= r.exit 0) acc)
+              ((= r.exit 1) (listAppend acc (list s)))
+              (else (let [(_ (cj/appendRow! (journalPath dir) (str "(:briefAbsentErr :wt " (st/q wt) " :name " (st/q s) " :exit " (n r.exit) " :at " (n (nowMs)) ")\n")))] acc)))))
+        (list) names)
+
 fn ! briefTask! wt: String dir: String u: st/Task prior: String -> String
   (let [(raw (taskText dir u))
-        (text (str (bf/briefFor raw (ownedStates! wt (entryFiles u.owns))) (bf/outlineFor! wt (entryFiles u.owns) raw)))]
+        (text (str (bf/briefFor raw (ownedStates! wt (entryFiles u.owns))) (bf/outlineFor! wt (entryFiles u.owns) raw) (bf/absentNote (absentNames! dir wt (bf/taskNames raw)))))]
     (if (stringEmpty? prior) text (str text "\n\n" prior)))
 
 ; (:m :ref COND-MODEL-ESCALATE :do "the :stop of Leon's receipt: read from the final receipt row, and from the (:agentReceipt ...) form nested in an (:agent ... :receipt ...) wrapper when the row is the wrapper")
@@ -6803,12 +6863,12 @@ fn fixRoundTask task: String gfail: String -> String
 fn cardsGenGate -> String
   "./bin/asl run asl/packages/asl-know/src/know.asl gen ."
 
+; (:m :ref LEON-EFFICIENCY :do "no docRows gate on a first attempt: on node2 2026-12-02/03 it was lost or red at baseline in 54 of 87 writer sessions and timed out 45 of 218 runs, burning the unit wall on a check the conductor repeats at gating, where a refused row is dropped (DOC-RULE-AUTODROP)")
 fn ! writerGates rc: RealCfg p: String u: st/Task gfail: String -> (List String)
   (let [(base (if (stringEmpty? u.gate) (list) (list u.gate)))
         (_ (stringLength (str rc.repo p)))]
-    (if (or (stringContains? gfail "docRows:") (not (listEmpty? (ownsPackages u.owns))))
-      (listAppend (if (listEmpty? (ownsPackages u.owns)) (list) (list (cardsGenGate))) (listAppend base (list (str "./bin/asl run asl/tools/coord/docRowsGate.asl . " (baseRef u) " --writer"))))
-      base))
+    (listAppend (if (listEmpty? (ownsPackages u.owns)) (list) (list (cardsGenGate)))
+                (listAppend base (if (stringContains? gfail "docRows:") (list (str "./bin/asl run asl/tools/coord/docRowsGate.asl . " (baseRef u) " --writer")) (list)))))
 
 ; (:m :ref COND-OWNS-DOC :do "what the writer is told at once, not only after a refusal: for each package whose src it owns, the writer is told to add no doc row (rule C, DOC-RULE-AUTODROP: a refused row is dropped before merging); the asl-know card is the conductor's to regenerate")
 fn ! docOwnsNote p: String u: st/Task -> String
@@ -7970,8 +8030,12 @@ fn reviewCountable? res: Res -> Bool
         (not (or (stringStartsWith? sig "ladder:") (or (stageInfraSig? sig) (or (conductorLeaseSig? sig) (or (poolLostSig? sig) (conductorStallSig? sig)))))))))
 
 
+; (:m :ref DEPLOY-DRAIN-CLAIMS :do "the stages a drain waits for: every launched one but a write, which survives the restart")
+fn drainWait? c: CUnit -> Bool
+  (and (inFlight? c) (!= c.st "writing"))
+
 fn ! flyingIds! dir: String -> (List String)
-  (map (fn [(c CUnit)] -> String c.id) (filter inFlight? (readCUnits! dir)))
+  (map (fn [(c CUnit)] -> String c.id) (filter drainWait? (readCUnits! dir)))
 
 fn ! restartDrain! ctx: Ctx until: Int64 sliceMs: Int64 -> (List String)
   (let [(_ (tick! ctx))

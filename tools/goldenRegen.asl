@@ -175,28 +175,22 @@ fn ! irTargets! root: String go: Bool force: Bool -> (List Target)
   (let [(testPath "asl/packages/asl-ir/tests/quadGoldenTest.asl")]
     (map (fn [(p (Pair String String))] -> Target (digestTarget! root go force testPath (pairFirst p) (pairSecond p))) (iq/goldenDigests)))
 
-; (:m :do "the closure size asserted by lowerCorpusTest: recomputed from the compiler entry's link closure; on drift the new units are the closure files added after the pin, and applying rewrites the count in the assert and its message and names each new unit with its adding commit before the got text")
+; (:m :ref BASE-REDS :do "the compiler closure size against lowerCorpusTest expectedModules, which pins the module set itself since 0b5e6abe5; drift is reported with the closure units added since the test last changed and never applied: a new module goes into expectedModules by hand with its reason")
 fn ! corpusTarget! root: String go: Bool force: Bool -> Target
   (let [(testPath "asl/packages/asl-ir/tests/lowerCorpusTest.asl")
         (units (resultOr (lk/loadClosure! (lct/entryPath)) (list)))
         (got (listLength units))
-        (src (resultOr (fileReadString testPath) ""))
-        (want (numberAfter src "(= (listLength units) "))]
+        (want (listLength (lct/expectedModules)))]
     (if (= got want) (quiet testPath ":unchanged")
-      (let [(pin (pinOfText! root testPath (str "(= (listLength units) " want ")")))
+      (let [(pin (pinOf! root testPath))
             (fresh (filter (fn [(p (Pair String String))] -> Bool (not (stringEmpty? (pairSecond p))))
                            (map (fn [(u lk/LinkUnit)] -> (Pair String String) (pair u.name (stringJoin (addedIn! root pin u.path) " "))) units)))
-            (prose (stringJoin (map (fn [(p (Pair String String))] -> String (str ", and " (pairFirst p) " since " (optionOr (listHead (stringSplit (pairSecond p) " ")) ""))) fresh) ""))
-            (bad (or (< want 0) (and (> got want) (listEmpty? fresh))))
-            (s1 (stringReplace src (str "(= (listLength units) " want ")") (str "(= (listLength units) " got ")")))
-            (s2 (stringReplace s1 (str "the closure loads " want " modules") (str "the closure loads " got " modules")))
-            (oneGot (= (listLength (stringSplit s2 "), got ")) 2))
-            (s3 (if oneGot (stringReplace s2 "), got " (str prose "), got ")) s2))
-            (done (if (and go (or force (not bad))) (ok? (fileWrite testPath s3)) false))]
-        (Target :row (str "(:count :file " (q testPath) " :status " (if done ":applied" ":drift") " :pin " (q pin) " :want " want " :got " got
+            (bad (or (= want 0) (and (> got want) (listEmpty? fresh))))]
+        (Target :row (str "(:count :file " (q testPath) " :status :drift :pin " (q pin) " :want " want " :got " got
                           " :newUnits (" (stringJoin (map (fn [(p (Pair String String))] -> String (str "(" (q (pairFirst p)) " " (q (pairSecond p)) ")")) fresh) " ") ")"
+                          (if (or go force) " :apply \"refused: edit expectedModules in the test with each module reason\"" "")
                           (if bad " :untraced (\"no unit added since the pin explains the count\")" "") ")")
-                :drift true :applied done :untraced bad))))
+                :drift true :applied false :untraced bad))))
 
 fn ! main args: (List String) -> (Result Int64 String)
   (let [(go (listContains? args "--apply"))

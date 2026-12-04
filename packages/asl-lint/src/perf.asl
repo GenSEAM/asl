@@ -218,13 +218,20 @@ fn accHits text: String def: FnDef nodes: (List tr/Node) selfCalls: (List tr/Nod
                           (symArgs text n))))]
     (map (fn [(n tr/Node)] -> PerfHit (mkHit rule n.start def.name why fix)) (filter hit? cands)))
 
+fn sliceAccHit? text: String n: tr/Node heads: (List String) acc: String -> Bool
+  (and (listContains? heads (headOf text n))
+       (listAny? (fn [(c tr/Node)] -> Bool
+                   (and (listContains? (list "stringSlice" "slice") (headOf text c))
+                        (listContains? (symArgs text c) acc)))
+                 (listsIn n)))
+
 fn lamAccHits text: String def: FnDef lam: Lam heads: (List String) rule: String why: String fix: String -> (List PerfHit)
   (match (listHead lam.params)
     ((none) (list))
     ((some p)
       (let [(acc (pairFirst p))]
         (map (fn [(n tr/Node)] -> PerfHit (mkHit rule n.start def.name why fix))
-             (filter (fn [(n tr/Node)] -> Bool (and (listContains? heads (headOf text n)) (listContains? (symArgs text n) acc)))
+             (filter (fn [(n tr/Node)] -> Bool (or (and (listContains? heads (headOf text n)) (listContains? (symArgs text n) acc)) (sliceAccHit? text n heads acc)))
                      (listsIn lam.node))))))
 
 ; (:m :ref PERF-LINT :do "a param passed unchanged by every self call is loop invariant")

@@ -28,6 +28,12 @@ fn strRecLet -> String
 fn strRecLetNeg -> String
   "fn joinAll xs: (List String) acc: String -> String\n  (match (listHead xs)\n    ((none) acc)\n    ((some x) (let [(unused (str acc x)) (next (stringTrim x))] (joinAll (listDrop xs 1) next))))\n"
 
+fn strFoldSlice -> String
+  "fn applyEdits text: String edits: (List Edit) -> String\n  (fold (fn [(t String) (e Edit)] -> String (str (slice t 0 e.start) e.with (slice t e.end (stringLength t)))) text edits)\n"
+
+fn strFoldSliceNeg -> String
+  "fn applyEdits text: String edits: (List Edit) -> String\n  (fold (fn [(t String) (e Edit)] -> String (str (slice s 0 e.start) e.with (slice s e.end (stringLength s)))) text edits)\n"
+
 fn strRecNeg -> String
   "fn walk dir: String names: (List String) -> Int64\n  (match (listHead names)\n    ((none) 0)\n    ((some n) (+ (stringLength (str dir \"/\" n)) (walk dir (listDrop names 1)))))\n"
 
@@ -89,6 +95,8 @@ fn ! testStr -> Bool
       (assert (= (countRule (strLam) "strAccInLoop") 1) "strAccInLoop fires on a fold lambda that str-concatenates its accumulator")
       (assert (= (countRule (strMapNeg) "strAccInLoop") 0) "strAccInLoop ignores the element parameter of a map lambda")
       (assert (= (countRule (strLamNeg) "strAccInLoop") 0) "strAccInLoop is silent when the lambda never reads its accumulator in str")
+      (assert (= (countRule (strFoldSlice) "strAccInLoop") 1) "strAccInLoop fires on a fold lambda that rebuilds the accumulator through slices")
+      (assert (= (countRule (strFoldSliceNeg) "strAccInLoop") 0) "strAccInLoop is silent when the slices read a different variable")
       true)
 
 fn ! testAppend -> Bool
