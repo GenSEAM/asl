@@ -209,7 +209,7 @@ fn prose -> (List c/Rule)
    (r ".toc a:hover" [(d "color" "#0b080d") (d "border-color" (v "signal")) (d "background" (v "signal"))])]
 
 fn curlPeak depth: Int64 -> Int64
-  (optionOr (listGet [0 -35 -60 -90 -110 -130 -140] (- depth 1)) 0)
+  (optionOr (listGet [0 -38 -44 -50 -56 -63 -70 -78 -86] (- depth 1)) 0)
 
 fn curlKeyframes depth: Int64 -> c/Rule
   (c/keyframes (str "leon-curl-" (stringFromInt64 depth))
@@ -219,7 +219,7 @@ fn curlKeyframes depth: Int64 -> c/Rule
 fn curlRule depth: Int64 -> c/Rule
   (r (str ".tail-seg-" (stringFromInt64 depth))
     [(d "animation" (str "leon-curl-" (stringFromInt64 depth) " 14s ease-in-out infinite"))
-     (d "animation-delay" (str "-" (stringFromInt64 (* depth 350)) "ms"))])
+     (d "animation-delay" (str "-" (stringFromInt64 (* (- depth 1) 350)) "ms"))])
 
 fn mascot -> (List c/Rule)
   (listAppend
@@ -258,7 +258,7 @@ fn mascot -> (List c/Rule)
    (r ".cham .pupil" [(d "fill" (v "signal")) (d "stroke" "none")])
    (r ".cham.small" [(d "width" "28px") (d "height" "28px")])
    (r ".cham.large" [(d "width" "100%") (d "max-width" "320px") (d "height" "auto") (d "object-fit" "contain") (d "margin" "0 auto") (d "filter" (str "drop-shadow(0 14px 32px " (v "signal-glow") ")"))])]
-    (listAppend (map curlKeyframes (range 2 8)) (map curlRule (range 2 8))))
+    (listAppend (map curlKeyframes (range 2 10)) (map curlRule (range 2 10))))
 
 fn sheet -> (List c/Rule)
   (listAppend (tokenRules) (listAppend (base) (listAppend (layout) (listAppend (chrome) (listAppend (type) (listAppend (hero) (listAppend (panels) (listAppend (prose) (mascot)))))))))

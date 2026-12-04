@@ -30,13 +30,13 @@ fn fmt x: Float64 -> String
     (if (stringEndsWith? s ".0") (optionOr (stringSlice s 0 (- (stringLength s) 2)) s) s))
 
 fn segLength depth: Int64 -> Float64
-  (optionOr (listGet [70.0 60.0 55.0 50.0 45.0 40.0 35.0] (- depth 1)) 0.0)
+  (optionOr (listGet [78.0 72.0 66.0 60.0 54.0 48.0 42.0 36.0 30.0] (- depth 1)) 0.0)
 
 fn segW1 depth: Int64 -> Float64
-  (optionOr (listGet [37.0 32.0 26.0 20.0 14.0 9.0 5.0] (- depth 1)) 0.0)
+  (optionOr (listGet [37.0 34.0 31.0 27.0 23.0 19.0 15.0 11.0 7.0] (- depth 1)) 0.0)
 
 fn segW2 depth: Int64 -> Float64
-  (optionOr (listGet [32.0 26.0 20.0 14.0 9.0 5.0 3.0] (- depth 1)) 0.0)
+  (optionOr (listGet [34.0 31.0 27.0 23.0 19.0 15.0 11.0 7.0 4.0] (- depth 1)) 0.0)
 
 fn tailFillShape length: Float64 w1: Float64 w2: Float64 -> String
   (str "M -3 " (fmt (- 0.0 w1))
@@ -78,10 +78,10 @@ fn tailSegment depth: Int64 -> h/Node
         [(h/path [(h/cls "tail-fill") (h/attr "d" (tailFillShape (+ length 4.0) w1 w2)) (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
          (h/path [(h/cls "tail-line") (h/attr "d" (tailLineShape (+ length 4.0) w1 w2)) (h/attr "fill" "none") (h/attr "stroke" "#682044") (h/attr "stroke-width" (if (>= depth 6) "4" "5")) (h/attr "stroke-linecap" "round") (h/attr "stroke-linejoin" "round")])]
         (listAppend
-          (if (and (>= depth 2) (<= depth 5))
+          (if (and (>= depth 2) (<= depth 6))
             [(h/path [(h/cls "tail-mark") (h/attr "d" (tailMarkArc length w1 w2)) (h/attr "stroke" "#F49ABB") (h/attr "stroke-width" "3") (h/attr "fill" "none")])]
             [])
-          (if (< depth 7)
+          (if (< depth 9)
             [(h/g [(h/attr "transform" (str "translate(" (fmt length) ",0)"))]
                [(tailSegment (+ depth 1))])]
             [])))))

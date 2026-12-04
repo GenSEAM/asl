@@ -76,7 +76,7 @@ function frame() { if (queued) return; queued = true; requestAnimationFrame(() =
 document.addEventListener('scroll', frame, { passive: true, capture: true });
 tick();
 
-const source = fetch('/site.wasm?v=cb7ee5dcd6ea');
+const source = fetch('/site.wasm?v=8e0ab0e2a696');
 const { instance } = await (WebAssembly.instantiateStreaming
   ? WebAssembly.instantiateStreaming(source, imports)
   : source.then((r) => r.arrayBuffer()).then((b) => WebAssembly.instantiate(b, imports)));
