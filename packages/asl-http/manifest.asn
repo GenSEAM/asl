@@ -5,6 +5,7 @@
  :aslFirst true
  :modules [
    "asl-http/http11"
+   "asl-http/server"
    "asl-http/http2"
    "asl-http/wsProtocol"
    "asl-http/download"

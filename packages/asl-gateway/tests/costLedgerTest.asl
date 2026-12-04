@@ -17,7 +17,7 @@ fn rowAt alias: String inTok: Int64 cachedTok: Int64 outTok: Int64 -> ul/CallRow
 fn scope -> c/LimitScope
   (c/LimitScope :groups (list) :bases (list (pair "nim" "http://x"))
                 :prices (list (pair "a1" (pair 1.0 2.0)) (pair "a2" (pair 1.0 2.0)))
-                :cachedPrices (list (pair "a1" 0.1)))
+                :cachedPrices (list (pair "a1" 0.1)) :flatBilling (list "flat1"))
 
 fn usdCap cap: Float64 -> c/GatewayLimit
   (c/GatewayLimit :provider "nim" :scope "account" :model "" :window "hour" :calls 0 :tokens 0 :usd cap)
@@ -53,5 +53,25 @@ fn testUnpriced -> Bool
       (assert (none? free) "a calls-only limit does not need prices")
       true))
 
+fn priceTable -> String
+  "(:gateway :v 2 :providers ((:provider :id test :kind openai :base \"https://example.test/v1\" :keyEnv \"TEST_KEY\")) :models ((:model :id m1 :provider test :name \"a\" :billing flat :priceInPerM 1.0 :priceCachedPerM 0.1 :priceOutPerM 2.0 :priceRefInPerM 1.0 :priceRefOutPerM 4.0 :priceOverageInPerM 2.0 :priceOverageCachedPerM 0.2 :priceOverageOutPerM 8.0 :priceSrc \"vendor page\" :priceAt \"2026-12-01\") (:model :id m2 :provider test :name \"b\" :priceInPerM 1.0 :priceCachedPerM 0.1 :priceOutPerM 2.0 :priceSrc \"vendor page\" :priceAt \"2026-12-01\")) :profiles ((:profile :id p1 :routes ((:intent any :chain (m1))))) :uses ((:use :for default :profile p1)))"
+
+; (:m :do "the price table keys are accepted by the config check; :billing flat reads as costUsd 0 and is never unpriced under a usd cap, a metered model keeps its price, an unknown cached price falls back to the input price")
+fn testPriceTable -> Bool
+  (let [(parsed (c/gatewayConfigParse! (priceTable) "test" "/tmp/absent.asn"))
+        (sc (c/gatewayLimitScopeFromText (priceTable)))
+        (rows (list (rowAt "m1" 1000000 0 1000000)))
+        (flatCap (lim/decideIn sc (list (usdCap 0.5)) rows "test" "m1" (nowMs)))]
+    (do
+      (assert (ok? parsed) "the full price key set passes the config check")
+      (assert (lim/flat? sc "m1") "m1 is flat")
+      (assert (not (lim/flat? sc "m2")) "m2 is metered")
+      (assert (near (lim/costUsd sc "m1" 1000000 0 1000000) 0.0) "a flat model costs 0")
+      (assert (lim/priced? (scope) "flat1") "a flat model with no price at all counts as priced")
+      (assert (lim/priced? sc "m1") "a flat model with price 0 counts as priced")
+      (assert (none? flatCap) "a usd cap never refuses or stops a flat model")
+      (assert (near (lim/costUsd sc "m2" 1000000 500000 1000000) 2.55) "metered: 500k at 1 + 500k at 0.1 + 1M at 2 = 2.55")
+      true))
+
 fn ! runTests -> Bool
-  (do (testCost) (testCap) (testUnpriced) true)
+  (do (testCost) (testCap) (testUnpriced) (testPriceTable) true)

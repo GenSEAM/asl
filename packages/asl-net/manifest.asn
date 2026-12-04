@@ -8,6 +8,7 @@
    "asl-net/unix"
    "asl-net/handoff"
    "asl-net/reactor"
+   "asl-net/httpServer"
    "asl-net/proxy"
  ]
  :dependencies ["asl-http"])

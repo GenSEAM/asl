@@ -85,7 +85,7 @@ fn debtKey row: String -> String
 fn countOf text: String -> Int64
   (intOf (headOf text) "count")
 
-; (:m :ref SPEED-LOCKS :do "the checks of audit deps over a baseline text, the dep files and the edges: cliDepSet (a path not in the baseline is named), cliDepCount (not above the baseline count) and cliCoreDag (every core to tool package edge recorded as debt); a baseline without its head row fails")
+; (:m :ref SPEED-LOCKS :do "the checks of audit deps over a baseline text, the dep files and the edges: cliDepSet (a path not in the baseline is named), cliDepCount (not above the baseline count, and the count equals the :dep rows) and cliCoreDag (every core to tool package edge recorded as debt); a baseline without its head row fails")
 fn depsChecks baseline: String files: (List String) edges: (List String) -> (List ag/Check)
   (let [(head (headOf baseline))
         (knownList (map (fn [(l String)] -> String (al/rowText l "path")) (rowsOf baseline ":dep")))
@@ -107,7 +107,9 @@ fn depsChecks baseline: String files: (List String) edges: (List String) -> (Lis
         (listAppend (ag/perItem "cliDepSet" fresh "ERR_CLI_DEP_NEW" (some (listLength files)))
                     (if (> (listLength files) (countOf baseline))
                       (list (ag/failCheck "cliDepCount" "ERR_CLI_DEP_COUNT" (str (ag/itos (listLength files)) " deps, baseline " (ag/itos (countOf baseline))) (none) (none)))
-                      (list (ag/passCheck "cliDepCount" (some (listLength files)) (none)))))
+                      (if (!= (listLength knownList) (countOf baseline))
+                        (list (ag/failCheck "cliDepCount" "ERR_CLI_DEP_ROWS" (str (ag/itos (listLength knownList)) " :dep rows, baseline :count " (ag/itos (countOf baseline))) (none) (none)))
+                        (list (ag/passCheck "cliDepCount" (some (listLength files)) (none))))))
         (listAppend (ag/perItem "cliCoreDag" bad "ERR_CORE_IMPORTS_TOOL" (some (listLength all)))
                     (listAppend (ag/perItem "cliDepStale" staleDeps "ERR_CLI_DEP_STALE" (some (listLength knownList)))
                                 (ag/perItem "cliDebtStale" staleDebt "ERR_CLI_DEBT_STALE" (some (listLength debtList))))))))
