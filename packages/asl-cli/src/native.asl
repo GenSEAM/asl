@@ -244,8 +244,22 @@ fn ! mirrorCopies! copies: (List (Pair String String)) -> (Result Unit String)
 fn ! writeMirrorConfig! root: String mirrorDir: String -> (Result Unit String)
   (let [(origText (resultOr (fileReadString (str root "/.asl.config.asn")) ""))
         (ws (workspaceNameOf origText))
-        (synth (str "(:asl-config :workspace \"" ws "\" :root true)\n"))]
-    (writeAtomic! (str mirrorDir "/.asl.config.asn") (stringToBytes synth)))
+        (synth (str "(:asl-config :workspace \"" ws "\" :root true)\n"))
+        (dest (str mirrorDir "/.asl.config.asn"))]
+    (if (= (resultOr (fileReadString dest) "") synth)
+      (ok ())
+      (writeAtomic! dest (stringToBytes synth))))
+
+fn ! withoutRootConfig root: String files: (List String) -> (List String)
+  (filter (fn [(f String)] -> Bool (!= f (str root "/.asl.config.asn"))) files)
+
+; (:m :ref LINK-DUP-MODULE-RACE :do "the mirror root config is what stops an importer climb at the mirror; copying the package own config over it opened a window at every restage where the mirror was no root, so a concurrent run of the same digest resolved asl-json/json to the release asl/packages as well as to its mirror copy (ERR_LINK_DUPLICATE_MODULE): the synthesized config is written first, never overwritten by the package own, and left alone when equal")
+fn ! mirrorPackage! root: String pkgDir: String files: (List String) -> (Result Unit String)
+  (match (ensureDir! pkgDir)
+    ((err e) (err (str "cannot create " pkgDir ": " e)))
+    ((ok _) (match (writeMirrorConfig! root pkgDir)
+              ((err e) (err (str "cannot write " pkgDir "/.asl.config.asn: " e)))
+              ((ok _) (mirrorFiles! root pkgDir (withoutRootConfig root files))))))
 
 ; (:m :ref NATIVETEST-OUTSIDE-CLOSURE-20261020 :do "a test opens data files (parquet fixtures, .asn contracts) by paths relative to the package, so the mirror carries every tracked and untracked-but-not-ignored file of the package as bytes, listed by git; a package that is not a git work tree falls back to every file outside dot-directories plus the .asl files under .asl/mem that the index walk skips")
 fn ! gitFiles! root: String -> (Option (List String))
@@ -444,7 +458,7 @@ fn ! stagePackageFiles! ctx: sys/Context root: String files: (List String) diges
         (match (mirrorFiles! root mirrorDir files)
           ((err e) (err e))
           ((ok _)
-            (match (mirrorFiles! root pkgDir files)
+            (match (mirrorPackage! root pkgDir files)
               ((err e) (err e))
               ((ok _)
                 (match (mirrorFiles! ctx.root pkgDir (firstPartyFiles! ctx.root files))
