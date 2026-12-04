@@ -946,8 +946,8 @@ fn ! releaseLock! cacheDir: String owner: String -> Bool
 
 ; (:m :ref BIN-ASL-ASL :do "buildCode! is the build half of main (no lock release), shared by the locked entry and by refresh")
 ; (:m :ref BUILD-CONCURRENCY-CAP :do "one native build at a time per node by default: the slot of kind cold (asl-tools/fleet/buildCap, limit from buildCap.asn, 1 when absent) is held for the whole build and released on the way out, whatever the outcome; a build that waits past its window fails loud with the holder named, never runs without the slot. A pool that cannot be written (a jail with a read-only home) prints a note and builds: its builds are bounded by the shared-store adoption, not by this cap, because a jail's pid namespace cannot see the holders of another namespace")
-fn ! underBuildCap! kind: String label: String run: (fn [] -> Int64) -> Int64
-  (let [(c (bcap/takeBuild! "" kind label (bcap/waitMs "")))]
+fn ! underBuildCap! kind: String label: String cls: String run: (fn [] -> Int64) -> Int64
+  (let [(c (bcap/takeBuildAs! "" kind label (if (stringEmpty? cls) (bcap/classOf "" label) (bcap/capClassOk cls)) (bcap/waitMs "")))]
     (if (= c.state "expired")
       (do (say! (str "asl: native build failed: " c.why)) 1)
       (let [(code (run))
@@ -955,7 +955,11 @@ fn ! underBuildCap! kind: String label: String run: (fn [] -> Int64) -> Int64
         code)))
 
 fn ! buildCode! root: String cacheDir: String owner: String -> Int64
-  (underBuildCap! "cold" root (fn [] -> Int64 (buildCodeUncapped! root cacheDir owner)))
+  (buildCodeAs! root cacheDir owner "")
+
+; (:m :ref COLD-LOCK-MERGE-FIRST :do "cls is the queue class of the cold slot: the --cap-class flag of a direct caller (train, writer or background), else the class of the tree from the :trainRoots row of buildCap.asn, else writer; never an environment variable")
+fn ! buildCodeAs! root: String cacheDir: String owner: String cls: String -> Int64
+  (underBuildCap! "cold" root cls (fn [] -> Int64 (buildCodeUncapped! root cacheDir owner)))
 
 fn ! buildCodeUncapped! root: String cacheDir: String owner: String -> Int64
   (let [(pid (stringFromInt64 (procSelf)))
@@ -985,11 +989,11 @@ fn ! main args: (List String) -> (Result Int64 String)
       ((= root "refresh") (ok (nr/refresh! (optionOr (listGet args 1) "") (optionOr (listGet args 2) (nc/cacheDir!)) (if (= (optionOr (listGet args 3) "") "--") (listDrop args 4) (list)) (fn [r c] (lookup! r c)) (fn [r c] (coldCode! r c)))))
       ((= root "key") (let [(found (lookup! (optionOr (listGet args 1) "") (optionOr (listGet args 2) (nc/cacheDir!))))]
                         (do (println (str "(:nativeKey :hit \"" (pairFirst found) "\" :lock \"" (pairSecond found) "\")")) (ok 0))))
-      ((stringEmpty? root) (do (say! "usage: nativeBuild ROOT [CACHE] [--if-cold] [--lock-owner PID]") (ok 2)))
+      ((stringEmpty? root) (do (say! "usage: nativeBuild ROOT [CACHE] [--if-cold] [--lock-owner PID] [--cap-class train|writer|background]") (ok 2)))
       ((and (listContains? args "--if-cold") (let [(head (stringTrim (resultOr (fileReadString (nc/headPath cacheDir root)) "")))] (and (nc/fresh? root head) (nc/probe? root head)))) (ok 0))
       ((and (not (stringEmpty? owner)) (or (<= (optionOr (stringToInt64 owner) 0) 1) (not (nc/alive? (optionOr (stringToInt64 owner) 0))))) (do (releaseLock! cacheDir owner) (ok 1)))
       (else
-        (let [(code (buildCode! root cacheDir owner))
+        (let [(code (buildCodeAs! root cacheDir owner (optionOr (flagValue args "--cap-class") "")))
               (_ (releaseLock! cacheDir owner))
               (_ (if (= code 0) (pathRemove (nr/failMark cacheDir root)) (fileWrite (nr/failMark cacheDir root) "failed\n")))]
           (do (say! (str "asl: native build pid " pid " exit " (stringFromInt64 code)))

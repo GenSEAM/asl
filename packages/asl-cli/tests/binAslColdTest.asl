@@ -12,10 +12,14 @@ fn ! sh! root: String argv: (List String) -> run/Done
   (run/runOneLimited (run/job argv root (run/childEnv (list))) (run/limits 30 4))
 
 fn ! cleanup! root: String cache: String -> Bool
-  (let [(pid (optionOr (stringToInt64 (stringTrim (resultOr (fileReadString (str cache "/build.lockd/holder")) ""))) 0))
+  (let [(pid (optionOr (stringToInt64 (stringTrim (optionOr (listHead (map (fn [(n String)] -> String (resultOr (fileReadString (str cache "/" n "/holder")) "")) (lockNames cache))) ""))) 0))
         (killed (if (> pid 1) (sh! root (list "/bin/kill" "-9" (str "-" (stringFromInt64 pid)))) (sh! root (list "/usr/bin/true"))))
         (removed (sh! root (list "/bin/rm" "-rf" cache)))]
     (= removed.exit 0))
+
+; (:m :ref COLD-LOCK-MERGE-FIRST :do "the cold lock dir is build.lockd.KEY, keyed by the OUT it builds, so the test finds it by prefix")
+fn ! lockNames cache: String -> (List String)
+  (filter (fn [(n String)] -> Bool (stringStartsWith? n "build.lockd")) (resultOr (dirList cache) (list)))
 
 fn headNamed? name: String -> Bool
   (stringStartsWith? name "head")
@@ -25,7 +29,7 @@ fn ! runTests -> Bool
         (cache (str root "/.asl/cache/binAslCold/" (stringFromInt64 (procSelf))))
         (fresh (sh! root (list "/bin/rm" "-rf" cache)))
         (cold (binAsl! root (list "test" "asl/packages/asl-cli/tests/fixtures/sweep/passTest.asl") (envFor cache (list))))
-        (lockHeld (fileExists? (str cache "/build.lockd")))
+        (lockHeld (not (listEmpty? (lockNames cache))))
         (heads (filter headNamed? (resultOr (dirList cache) (list))))
         (served (binAsl! root (list "test" "asl/packages/asl-cli/tests/fixtures/servedBy/servedProbe.asl") (envFor cache (list))))
         (cleaned (cleanup! root cache))]

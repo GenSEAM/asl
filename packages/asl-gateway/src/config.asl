@@ -275,10 +275,11 @@ fn judgeDefault -> JudgeRules
 (schema RetryPolicy
   (:f maxAttempts Int64)
   (:f baseMs Int64)
-  (:f capMs Int64))
+  (:f capMs Int64)
+  (:f emptyLength Int64))
 
 fn noRetryPolicy -> RetryPolicy
-  (RetryPolicy :maxAttempts 0 :baseMs 1000 :capMs 20000)
+  (RetryPolicy :maxAttempts 0 :baseMs 1000 :capMs 20000 :emptyLength 1)
 
 (schema GatewayUpstream
   (:f provider String)
@@ -1607,7 +1608,15 @@ fn retryOptionalPosInt props: (Map String rd/SExpr) key: String fallback: Int64 
         ((scalarInt n) (if (> n 0) (ok n) (err (str what ": :retry :" key " must be a positive integer"))))
         (_ (err (str what ": :retry :" key " must be a positive integer"))))))
 
-; (:m :tags (retry) :do "(:retry (:max N :baseMs N :capMs N)): :max is the extra attempts after the first (0 keeps today's no-retry behaviour); :baseMs/:capMs default to 1000/20000 and bound the exponential backoff")
+fn retryOptionalNonNegInt props: (Map String rd/SExpr) key: String fallback: Int64 what: String -> (Result Int64 String)
+  (match (mapGet props key)
+    ((none) (ok fallback))
+    ((some expr)
+      (match (asnScalar expr)
+        ((scalarInt n) (if (>= n 0) (ok n) (err (str what ": :retry :" key " must be a nonnegative integer"))))
+        (_ (err (str what ": :retry :" key " must be a nonnegative integer"))))))
+
+; (:m :tags (retry) :do "(:retry (:max N :baseMs N :capMs N :emptyLength N)): :emptyLength is the same-model retries after an empty length-stop reply (default 1, 0 off), sent without reasoning effort; :max is the extra attempts after the first (0 keeps today's no-retry behaviour); :baseMs/:capMs default to 1000/20000 and bound the exponential backoff")
 fn parseRetryPolicy expr: rd/SExpr what: String -> (Result RetryPolicy String)
   (match (asnProps expr (none))
     ((err e) (err (str what ": invalid :retry: " e)))
@@ -1621,9 +1630,12 @@ fn parseRetryPolicy expr: rd/SExpr what: String -> (Result RetryPolicy String)
               (match (retryOptionalPosInt props "capMs" 20000 what)
                 ((err e) (err e))
                 ((ok capMs)
-                  (if (< capMs baseMs)
-                    (err (str what ": :retry :capMs must be >= :baseMs"))
-                    (ok (RetryPolicy :maxAttempts maxN :baseMs baseMs :capMs capMs)))))))))))
+                  (match (retryOptionalNonNegInt props "emptyLength" 1 what)
+                    ((err e) (err e))
+                    ((ok emptyLength)
+                      (if (< capMs baseMs)
+                        (err (str what ": :retry :capMs must be >= :baseMs"))
+                        (ok (RetryPolicy :maxAttempts maxN :baseMs baseMs :capMs capMs :emptyLength emptyLength)))))))))))))
 
 fn applyOneProvider provs: (Map String GatewayProvider) curErrs: (List String) p: (Map String rd/SExpr) -> (Pair (Map String GatewayProvider) (List String))
   (match (mapGet p "id")

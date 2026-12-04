@@ -1,5 +1,5 @@
 (module asl-tools/coord/mergeCheck
-  :x [gateWord cachePaths auditArgv auditArgvIn vcsCacheDir! auditEnvWith ownCliRoot! checkSideAll! failedRows quotedEnd unquote normEv evDelta rowKey classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
+  :x [gateWord cachePaths auditArgv auditArgvIn vcsCacheDir! auditEnvWith ownCliRoot! checkSideAll! auditJobOf auditParse runAuditJobs! headHitOf headFinish! baseFinish! doneFor stepMs failedRows quotedEnd unquote normEv evDelta rowKey classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
   :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/gateWiden :a gw) (asl-text/string :a ts)])
 
 ; (:m :ref MERGE-CHECK :do "asl run asl/tools/coord/mergeCheck.asl --base REF --head REF [--repo DIR] [--ledger FILE] [--cli PATH] [--deadline S] [--step S] [--max-suites N] [--only SUITE,..] [--reuse-head]: one merge-time audit that blocks only on what the change introduces; structure of base..head, asl audit consistency and gates (no suites) on both sides compared by check id and normalised :ev, then the suites of the touched packages at head against base; pre-existing reds never block, they print as plan rows and --ledger appends the missing ones; steps the deadline cut off are listed unverified, never passed; exit 0 pass, 1 block, 2 bad invocation")
@@ -31,6 +31,7 @@
   (:f extraEnv (List String) :default (list))
   (:f target String :default "")
   (:f reuseHead Bool :default false)
+  (:f jobs Int64 :default 3)
   (:f nativeCache String :default ""))
 
 fn q s: String -> String
@@ -258,11 +259,7 @@ fn ! ownCliRoot! -> String
 fn ! checkSideAll! side: String cli: String sub: String deadlineNs: Int64 stepS: Int64 env: (List String) -> (Result (Pair (List (Pair String String)) Bool) String)
   (let [(s (leftS deadlineNs stepS))]
     (if (<= s 0) (err "deadline")
-      (let [(d (fr/runOneLimited (fr/job (auditArgvIn (cliOf side cli) sub side (vcsCacheDir!)) side (auditEnvWith (ownCliRoot!) env)) (fr/limits s 64)))]
-        (cond
-          ((or (= d.verdict "timeout") (= d.verdict "runaway")) (err (str "timeout " sub)))
-          ((not (stringContains? d.out "(:audit ")) (err (str "no receipt " sub " exit " (n d.exit))))
-          (else (ok (pair (failedRows d.out) (and (= d.exit 0) (stringContains? d.out (str "(:audit :sub " sub " :status :passed"))))))))))
+      (auditParse sub (fr/runOneLimited (auditJobOf side cli sub env) (fr/limits s 64)))))
 
 ; (:m :do "NAME=value tokens whose NAME looks like a credential lose the value: a suite's output is echoed into the receipt")
 fn redactWhy s: String -> String
@@ -676,6 +673,54 @@ fn ! headReceipt! repo: String base: String head: String cli: String cache: Stri
         (ident (if (or (stringEmpty? tool) (or (stringEmpty? baseSha) (stringEmpty? headSha))) "" (headIdent! repo tool baseSha headSha "consistency")))]
     (if (stringEmpty? ident) (none) (headLoad! (headPath (cacheDirOf o) ident) ident)))
 
+; (:m :ref MERGECHECK-PARALLEL :do "the audit child of one side as a pool job: the argv, cwd and env checkSideAll! runs, so the head consistency audit, the head gates audit and the base misses can start together")
+fn ! auditJobOf side: String cli: String sub: String env: (List String) -> fr/Job
+  (fr/job (auditArgvIn (cliOf side cli) sub side (vcsCacheDir!)) side (auditEnvWith (ownCliRoot!) env))
+
+; (:m :ref MERGECHECK-PARALLEL :do "an audit child's result as checkSideAll! reads it: deadline (no time left when it was to start), timeout or runaway, no receipt, else the failed rows and whether the audit passed")
+fn auditParse sub: String d: fr/Done -> (Result (Pair (List (Pair String String)) Bool) String)
+  (cond
+    ((= d.verdict "deadline") (err "deadline"))
+    ((or (= d.verdict "timeout") (= d.verdict "runaway")) (err (str "timeout " sub)))
+    ((not (stringContains? d.out "(:audit ")) (err (str "no receipt " sub " exit " (n d.exit))))
+    (else (ok (pair (failedRows d.out) (and (= d.exit 0) (stringContains? d.out (str "(:audit :sub " sub " :status :passed")))))))
+
+; (:m :ref MERGECHECK-PARALLEL :do "the audit jobs run together in one pool of at most SLOTS children, each bounded by the step and the time left when the pool starts; with no time left every job is a deadline result without starting; results come back in job order")
+fn ! runAuditJobs! jobs: (List fr/Job) slots: Int64 stepS: Int64 deadlineNs: Int64 -> (List fr/Done)
+  (let [(s (leftS deadlineNs stepS))]
+    (cond
+      ((listEmpty? jobs) (list))
+      ((<= s 0) (map (fn [(j fr/Job)] -> fr/Done (fr/Done :idx 0 :exit 127 :out "" :ms 0 :verdict "deadline")) jobs))
+      (else (let [(ds (fr/runPoolLimited jobs slots (fr/limits s 64)))]
+              (map (fn [(i Int64)] -> fr/Done (optionOr (listFind (fn [(d fr/Done)] -> Bool (= d.idx i)) ds) (fr/Done :idx i :exit 127 :out "" :ms 0 :verdict "spawnFailed")))
+                   (range 0 (listLength jobs)))))))
+
+fn ! headHitOf o: Opts ident: String -> (Option (Pair (List (Pair String String)) Bool))
+  (if (and o.reuseHead (not (stringEmpty? ident))) (headLoad! (headPath (cacheDirOf o) ident) ident) (none))
+
+; (:m :ref MERGECHECK-PARALLEL :do "a head audit sub (consistency or gates) settled after its pool run: a sealed receipt of the same tool and identity answers it (reused), else the child's result, saved under that identity when the tool id is known and unchanged, as headAudit! saved the consistency rows; a red row stays red, nothing else is cached")
+fn ! headFinish! o: Opts tool: String ident: String sub: String hit: (Option (Pair (List (Pair String String)) Bool)) d: fr/Done -> (Pair (Result (List (Pair String String)) String) Bool)
+  (match hit
+    ((some rp) (pair (ok (pairFirst rp)) true))
+    ((none) (let [(r (auditParse sub d))
+                  (_ (match r ((ok rp) (if (and (not (stringEmpty? ident)) (= (toolIdOf! o) tool)) (cacheSave! (headPath (cacheDirOf o) ident) (str ident (passedWord (pairSecond rp))) (pairFirst rp)) false)) ((err _) false)))]
+              (pair (resultMap r (fn [(rp (Pair (List (Pair String String)) Bool))] -> (List (Pair String String)) (pairFirst rp))) false))))
+
+fn ! baseFinish! o: Opts save: Bool tool: String cid: String hdr: String sub: String sha: String cached: (Option (List (Pair String String))) d: fr/Done -> (Result (List (Pair String String)) String)
+  (match cached
+    ((some r) (ok r))
+    ((none) (let [(r (resultMap (auditParse sub d) (fn [(rp (Pair (List (Pair String String)) Bool))] -> (List (Pair String String)) (pairFirst rp))))
+                  (_ (match r ((ok rows) (if (and save (and (not (stringEmpty? cid)) (and (not (stringEmpty? tool)) (= (toolIdOf! o) tool)))) (cacheSave! (cachePath (cacheDirOf o) sha sub cid) hdr rows) false)) ((err _) false)))]
+              r)))
+
+fn doneFor ds: (List fr/Done) i: Int64 -> fr/Done
+  (optionOr (listGet ds i) (fr/Done :idx i :exit 127 :out "" :ms 0 :verdict "spawnFailed"))
+
+fn stepMs plan: (List String) ds: (List fr/Done) tag: String -> Int64
+  (match (listFind (fn [(i Int64)] -> Bool (= (optionOr (listGet plan i) "") tag)) (range 0 (listLength plan)))
+    ((some i) (let [(d (doneFor ds i))] d.ms))
+    ((none) 0))
+
 fn ! gateOutcome! o: Opts env: (List String) hd: String deadlineNs: Int64 -> String
   (if (stringEmpty? o.gate) ""
     (let [(s (leftS deadlineNs o.stepS))]
@@ -752,11 +797,24 @@ fn ! run! o: Opts -> (Pair Int64 String)
                 (_ (if baseOwn (dropSide! repo bd) false))
                 (_ (pathRemove tmp))]
             (pair 2 (str "(:mergeCheck :verdict block :error " (q "cannot check out base and head") ")")))
-          (let [(hcR (headAudit! o env tool ident hd deadlineNs))
+          (let [(gIdent (if (stringEmpty? tool) "" (headIdent! repo tool baseSha headSha "gates")))
+                (hcHit (headHitOf o ident))
+                (hgHit (headHitOf o gIdent))
+                (needBC (and needBase (not (listOk? cC))))
+                (needBG (and needBase (not (listOk? cG))))
+                (plan (listAppend (if (some? hcHit) (list) (list "hc")) (listAppend (if (some? hgHit) (list) (list "hg")) (listAppend (if needBC (list "bc") (list)) (if needBG (list "bg") (list))))))
+                (jobSub (fn [(t String)] -> fr/Job (if (= t "hc") (auditJobOf hd o.cli "consistency" env) (if (= t "hg") (auditJobOf hd o.cli "gates" env) (if (= t "bc") (auditJobOf bd o.cli "consistency" env) (auditJobOf bd o.cli "gates" env))))))
+                (tPool (monotonicNs))
+                (ds (runAuditJobs! (map jobSub plan) o.jobs o.stepS deadlineNs))
+                (poolMs (/ (- (monotonicNs) tPool) 1000000))
+                (dOf (fn [(t String)] -> fr/Done (doneFor ds (optionOr (listFind (fn [(i Int64)] -> Bool (= (optionOr (listGet plan i) "") t)) (range 0 (listLength plan))) 0))))
+                (hcR (headFinish! o tool ident "consistency" hcHit (dOf "hc")))
                 (hc (pairFirst hcR))
-                (hg (checkSide! hd o.cli "gates" deadlineNs o.stepS env))
-                (bc (if needBase (baseAudit! o env baseOwn tool cid hC bd "consistency" baseSha cC deadlineNs) (ok (optionOr cC (list)))))
-                (bg (if needBase (baseAudit! o env baseOwn tool cid hG bd "gates" baseSha cG deadlineNs) (ok (optionOr cG (list)))))
+                (hgR (headFinish! o tool gIdent "gates" hgHit (dOf "hg")))
+                (hg (pairFirst hgR))
+                (bc (if needBase (baseFinish! o baseOwn tool cid hC "consistency" baseSha cC (dOf "bc")) (ok (optionOr cC (list)))))
+                (bg (if needBase (baseFinish! o baseOwn tool cid hG "gates" baseSha cG (dOf "bg")) (ok (optionOr cG (list)))))
+                (stepsRow (str " :stepsMs (:headConsistency " (n (stepMs plan ds "hc")) " :headGates " (n (stepMs plan ds "hg")) " :baseConsistency " (n (stepMs plan ds "bc")) " :baseGates " (n (stepMs plan ds "bg")) " :poolMs " (n poolMs) " :poolJobs " (n (listLength plan)) " :slots " (n o.jobs) ") :headGatesReused " (if (pairSecond hgR) "1" "0")))
                 (cmp (fn [(h (Result (List (Pair String String)) String)) (b (Result (List (Pair String String)) String)) (nm String)]
                        -> (Pair (Pair (List (Pair String String)) (List (Pair String String))) (List String))
                        (match h
@@ -815,7 +873,7 @@ fn ! run! o: Opts -> (Pair Int64 String)
                               " :base " (q baseSha) (if (= baseSha baseReq) "" (str " :requestedBase " (q baseReq))) " :head " (q headSha)
                               " :complete " (cond ((not (listEmpty? unv)) "false") ((not full) "partial") (else "true")) " :suitesRun " (if full "true" "false")
                               " :headCheckout " (if headOwn "true" "false") " :baseCheckout " (if baseOwn "true" "false")
-                              " :baseCached " (n (+ (if (listOk? cC) 1 0) (if (listOk? cG) 1 0))) " :headReused " (if (pairSecond hcR) "1" "0")
+                              " :baseCached " (n (+ (if (listOk? cC) 1 0) (if (listOk? cG) 1 0))) " :headReused " (if (pairSecond hcR) "1" "0") stepsRow
                               " :structure (" (stringJoin (map q problems) " ") ")"
                               " :regressions (" (rows2s regs) (if (or (listEmpty? regs) (listEmpty? suiteRegs)) "" " ") (stringJoin (map pairSecond suiteRegs) " ") ")"
                               " :preExisting (" (rows2s preRows) ")"
@@ -840,5 +898,5 @@ fn ! main args: (List String) -> (Result Int64 String)
                            :cli (optionOr (flagArg args "--cli") "") :totalS (num "--deadline" 1500) :stepS (num "--step" 300) :maxSuites (num "--max-suites" 12)
                            :only (nonEmpty (map stringTrim (stringSplit (optionOr (flagArg args "--only") "") ",")))
                            :mode mode :gate (optionOr (flagArg args "--gate") "") :headDir (optionOr (flagArg args "--head-dir") "")
-                           :baseDir (optionOr (flagArg args "--base-dir") "") :cache (optionOr (flagArg args "--cache") "") :reuseHead (listContains? args "--reuse-head"))))]
+                           :baseDir (optionOr (flagArg args "--base-dir") "") :cache (optionOr (flagArg args "--cache") "") :reuseHead (listContains? args "--reuse-head") :jobs (num "--jobs" 3))))]
         (do (println (pairSecond r)) (ok (pairFirst r))))))

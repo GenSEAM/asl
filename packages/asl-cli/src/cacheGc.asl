@@ -247,7 +247,7 @@ fn ! hostsEntries! dir: String -> (List (Pair ncli/StoreEntry Bool))
   (let [(parts (fold (fn [(acc (List (Pair ncli/StoreEntry Bool))) (p String)] -> (List (Pair ncli/StoreEntry Bool)) (listAppend acc (flatEntries! (str dir "/" p)))) (list) (hostParts)))
         (poisoned (filter (fn [(n String)] -> Bool (stringContains? n ".poisoned-")) (resultOr (dirList dir) (list))))
         (all (listAppend parts (dead (map (fn [(n String)] -> ncli/StoreEntry (ncli/storeEntry! (list (str dir "/" n)) false)) poisoned))))]
-    (if (sys/isDir? (str dir "/build.lockd"))
+    (if (listAny? (fn [(n String)] -> Bool (stringStartsWith? n "build.lockd")) (resultOr (dirList dir) (list)))
       (map pinPair all)
       all))
 

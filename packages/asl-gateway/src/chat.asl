@@ -2371,16 +2371,19 @@ fn lengthUsage a: Attempt resp: j/Json -> j/Json
       (pt/jset (pt/jset (if (isObj? use) use (j/jobj (list))) "completion_tokens" (j/jint cap)) "usageEstimated" (j/jbool true))
       use))
 
-; (:m :ref GW-SYN-EMPTY-CONTENT :do "an empty reply whose finish_reason is length spent its max_tokens before any content (a reasoning model thinking past the cap): it is its own outcome emptyLength with a message naming the cap, never the blind same-model retry an empty reply gets; a cascade moves to the next member, a single member answers 502 ERR_EMPTY_LENGTH")
+; (:m :ref GW-SYN-EMPTY-CONTENT :do "an empty reply whose finish_reason is length spent its max_tokens before any content (a reasoning model thinking past the cap): it is its own outcome emptyLength (one ledger row per attempt) with a message naming the cap; first GW-ABSORB-GLITCH retries the same model at once, :retry :emptyLength times (default 1), the retry sending effort none; then a cascade moves to the next member, a single member answers 502 ERR_EMPTY_LENGTH")
 fn lengthStopped cx: Ctx l: Loop a: Attempt p: Projection -> ChatStep
   (let [(chars (stringLength (optionOr (reasoningFallbackText (firstMessage p.resp)) "")))
         (why (str "ERR_EMPTY_LENGTH: model " a.model " stopped at its max_tokens (finish_reason length) after " (stringFromInt64 chars) " reasoning chars and no content; raise :maxTokens or lower :effort on its row"))]
     (tell (effUsageNote a.upstream.provider a.alias "emptyLength" (lengthUsage a p.resp))
       (fn [] -> ChatStep
+        (if (< l.emptyRetries (retryPolicyFor cx a).emptyLength)
+          (tell (effLog (str "[Gateway Retry] " a.model " stopped at its max_tokens with no content. Retrying at once without reasoning effort...\n"))
+            (fn [] -> ChatStep (loopStep cx (with l :emptyRetries (+ l.emptyRetries 1)))))
         (if (> cx.cascadeLen 1)
           (tellAll (list (effUsageFallback a.upstream.provider a.alias) (effLog (str "[Gateway Cascade] " why ". Cascading to next...\n")))
             (fn [] -> ChatStep (loopStep cx (advance l l.body))))
-          (sendError cx l.head 502 why true)))))
+          (sendError cx l.head 502 why true))))))
 
 ; (:m :ref GW-SYN-EMPTY-CONTENT :do "an empty chat 200 (choices present) whose usage is absent or zero was cut upstream before any token was counted (Synthetic ends non-stream calls near 220 s this way); its ledger outcome upstreamCut and the row :ms say so, the retry stays")
 fn zeroUsage? resp: j/Json -> Bool

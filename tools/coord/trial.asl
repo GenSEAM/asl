@@ -1,7 +1,7 @@
 (module asl-tools/coord/trial
   :x [Spec clip Head Model TTask Cell emptySpec parseSpec specLines! taskChunks cellsOf cellId devBranchOf specProblems! headProblems! trialMainMoved! prodPathProblems! stageArgv recordText leonFacts runsPath trialDir
       check! run! collect! forgetAttempt! Setup Step setupOf setupSteps trialLanesText runSpecText setup! main]
-  :i [(asl-tools/coord/journal :a cj) (asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-syntax/asl/asn :a asn) (aslGateway/subPace :a sp) (asl-tools/vcs/git :a gv) (asl-text/string :a ts)])
+  :i [(asl-tools/coord/journal :a cj) (asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-syntax/asl/asn :a asn) (aslGateway/subPace :a sp) (asl-tools/vcs/git :a gv) (asl-text/string :a ts) (asl-tools/coord/worktree :a wtg)])
 
 ; (:m :ref LEON-TRIAL :do "TRIAL-DRIVER: N pinned writer models on the same tasks through the real stage CLI (conductor.asl stage write|gates|review|merge), one attempt per (task, model) cell, no ladder and no tick; each merge lands on its own scratch branch <devPrefix><cell> in a devRepo that is never main, and the production heads named in the spec are compared before and after so the trial never moves them")
 
@@ -397,6 +397,7 @@ fn ! seedBase! s: Spec c: Cell -> (Result String String)
     (if (= com.exit 0) (ok (cellBase s c)) (err (str "baseSeed: " (stringTrim com.out)))))
 
 ; (:m :do "a write cell gets its store row, task text and a writing cond row; a seeded cell gets branch sh/<id> from base with the corpus patch applied and committed through the vcs layer, in its own worktree, and a gating cond row")
+; (:m :ref BRANCH-RESET-GUARD :do "worktree add -B on sh/ID first pins an ahead head under refs/lost/discarded through wtg/saveDiscardedBranch!")
 fn ! seedCell! s: Spec c: Cell -> (Result String String)
   (let [(_ (dirCreate (str s.store "/tasks")))
         (stale (dropWorktree! s (wtOf s c.id)))
@@ -409,7 +410,9 @@ fn ! seedCell! s: Spec c: Cell -> (Result String String)
         (if (not c.task.skipWrite)
           (match (cd/writeCUnit! s.store (cuOf c.id "writing" "" "")) ((ok _) (ok "")) ((err e) (err e)))
           (let [(wt (wtOf s c.id))
-                (add (git s.repo (list "worktree" "add" "-q" "-B" (str "sh/" c.id) wt s.base)))
+                (add (match (wtg/saveDiscardedBranch! s.repo (str "sh/" c.id) "trial.cellWorktree")
+                       ((ok _) (git s.repo (list "worktree" "add" "-q" "-B" (str "sh/" c.id) wt s.base)))
+                       ((err e) (fr/Done :idx 0 :exit 1 :out e :ms 0 :verdict "exit"))))
                 (com (if (= add.exit 0) (applySeed! s wt c) (gv/Out :exit add.exit :out add.out)))]
             (if (!= com.exit 0) (err (str "seed: " (stringTrim com.out)))
               (match (cd/writeCUnit! s.store (cuOf c.id "gating" wt (str "sh/" c.id))) ((ok _) (ok wt)) ((err e) (err e)))))))))
@@ -555,6 +558,7 @@ fn safeCellId? id: String ids: (List String) -> Bool
 fn ownRunFile? f: String id: String -> Bool
   (and (stringStartsWith? f (str id "-")) (not (stringContains? (optionOr (stringSlice f (+ (stringLength id) 1) (stringLength f)) "") "-")))
 
+; (:m :ref BRANCH-RESET-GUARD :do "forgetting an attempt is a deliberate discard, but sh/ID is deleted only after wtg/saveDiscardedBranch! pinned an ahead head under refs/lost/discarded; a failed save keeps the branch")
 fn ! forgetAttempt! s: Spec id: String -> Int64
   (if (not (safeCellId? id (map (fn [(c Cell)] -> String c.id) (cellsOf s)))) -1
     (let [(dir (cd/runsDir s.store))
@@ -562,7 +566,9 @@ fn ! forgetAttempt! s: Spec id: String -> Int64
           (_ (map (fn [(f String)] -> Bool (ok? (pathRemove (str dir "/" f)))) mine))
           (_ (fr/runOneLimited (fr/job (list "rm" "-rf" (str (trialDir s) "/" id)) "." (fr/childEnv (list))) (fr/limits 60 4)))
           (_ (dropWorktree! s (wtOf s id)))
-          (_ (git s.repo (list "branch" "-D" (str "sh/" id))))]
+          (_ (match (wtg/saveDiscardedBranch! s.repo (str "sh/" id) "trial.forgetAttempt")
+               ((ok _) (git s.repo (list "branch" "-D" (str "sh/" id))))
+               ((err e) (fr/Done :idx 0 :exit 1 :out e :ms 0 :verdict "exit"))))]
       (listLength mine)))
 
 fn lookup ps: (List (Pair String cd/Res)) id: String -> (Option cd/Res)

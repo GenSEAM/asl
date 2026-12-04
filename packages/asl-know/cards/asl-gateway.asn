@@ -601,7 +601,7 @@
 (:sym "GatewayModel" :mod "aslGateway/config" :kind type :sig "(schema GatewayModel (:f id String) (:f provider String) (:f name String) (:f calibration (Option String)) (:f params GatewayParams) (:f shown (List (Pair String String))) (:f gone Bool))" :pit (record))
 (:sym "GatewayProvider" :mod "aslGateway/config" :kind type :sig "(schema GatewayProvider (:f id String) (:f kind String) (:f base String) (:f keyEnv String) (:f secret String) (:f promptCacheKey Bool) (:f sessionHeader String) (:f timeoutSec Float64) (:f firstByteSec Float64) (:f idleSec Float64 :default 0.0) (:f rpm Float64) ; (:m :ref GW-PROVIDER-BUCKET :do \"pr ..." :pit (record))
 (:sym "GatewayPool" :mod "aslGateway/config" :kind type :sig "(schema GatewayPool (:f config bp/PoolConfig) (:f batch Bool) (:f scaleDownPath String))" :pit (record))
-(:sym "RetryPolicy" :mod "aslGateway/config" :kind type :sig "(schema RetryPolicy (:f maxAttempts Int64) (:f baseMs Int64) (:f capMs Int64))" :pit (record))
+(:sym "RetryPolicy" :mod "aslGateway/config" :kind type :sig "(schema RetryPolicy (:f maxAttempts Int64) (:f baseMs Int64) (:f capMs Int64) (:f emptyLength Int64))" :pit (record))
 (:sym "noRetryPolicy" :mod "aslGateway/config" :sig "noRetryPolicy -> RetryPolicy")
 (:sym "mergedRetryPolicy" :mod "aslGateway/config" :sig "mergedRetryPolicy table: (Option GatewayTable) providerId: String entry: (Option GatewayEntry) -> RetryPolicy")
 (:sym "GatewayUpstream" :mod "aslGateway/config" :kind type :sig "(schema GatewayUpstream (:f provider String) (:f url String) (:f key String))" :pit (record))

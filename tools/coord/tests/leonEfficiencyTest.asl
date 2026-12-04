@@ -130,8 +130,9 @@ fn ! testDrainClaims root: String -> Bool
         (writing (with (pf/cuIn "W1" "writing" "" "sh/W1") :launched 1))]
     (do (assert (cd/draining? dir) "fixture: the store is draining")
         (assert (and (= r.st "writing") (!= r.launched 0)) (str "a draining store still claims a writer and launches its write: " r.st " launched " (stringFromInt64 r.launched)))
-        (assert (cd/drainWait? merging) "the drain waits for a running merge")
-        (assert (not (cd/drainWait? writing)) "the drain does not wait for a running write, the restarted loop resumes it")
+        (assert (not (cd/drainWait? merging)) "the restart does not wait for a running merge, the restarted loop polls it from its run row")
+        (assert (not (cd/drainWait? writing)) "the restart does not wait for a running write, the restarted loop resumes it")
+        (assert (not (cd/drainWait? (with merging :st "admitting"))) "nor for a running admission")
         true))
 
 ; (:m :ref LEON-EFFICIENCY :do "lever g: a stale-base train red (TRAIN-REBASE-CURRENT-HEAD) retries while the unit has had fewer than 3 stale rebases and counts each; at 3 the same red is judged on the current head, no fourth staleBase retry")

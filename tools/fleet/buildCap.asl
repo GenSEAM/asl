@@ -1,5 +1,5 @@
 (module asl-tools/fleet/buildCap
-  :x [Cap capLimit capPool takeBuild! releaseBuild! holderRows defaultLimit prepare! waitMs foreignHolders ancestorsOf]
+  :x [Cap capLimit capPool takeBuild! takeBuildAs! capClassOk classOfRoot classOf releaseBuild! holderRows defaultLimit prepare! waitMs foreignHolders ancestorsOf]
   :i [(asl-tools/fleet/jobserver :a js)])
 
 ; (:m :ref BUILD-CONCURRENCY-CAP :do "a node-wide cap on whole native builds, apart from the per-clang build pool: node2 ran 21 CLI builds a day at 1.6 to 1.8 GB each and a conductor run peaked at 10.6 GB RAM plus 6.3 GB swap with several builds at once. One pool per kind under <jobserver root>/cap-<kind>: cold (the native CLI, default 1) and obj (test objects, default 2), limits from the row (:buildCap :cold N :obj N) of <jobserver root>/buildCap.asn, each claimed with the jobserver tokens (exclusive file create, fair ticket queue, dead owner reclaimed). A waiter prints one row naming the live holders; past waitMs the take answers ok false and prints an (:err :code buildCapTimeout ...) row naming them, never proceeds without the slot")
@@ -80,8 +80,8 @@ fn ! waitRow! root: String kind: String key: String -> Bool
     true)
 
 ; (:m :ref BUILD-CONCURRENCY-CAP :do "the jobserver answers open when its ps snapshot failed, and then grants nothing: the e2e of two real cold builds on node2 (2026-12-03, in a systemd slice, a clang tree running) let the second build through while the first held the slot. An open answer waits for the live holders that are not ancestors (a process-liveness check, no spawn) and proceeds with a printed note only when there are none for 2 s, so the cap holds exactly when the machine is too loaded to run ps")
-fn ! waitLoop! root: String kind: String key: String waitMs: Int64 t0: Int64 said: Bool -> js/Grant
-  (let [(g (js/want (capPool root kind) "writer" key waitMs))
+fn ! waitLoop! root: String kind: String key: String cls: String waitMs: Int64 t0: Int64 said: Bool -> js/Grant
+  (let [(g (js/want (capPool root kind) cls key waitMs))
         (elapsed (/ (- (monotonicNs) t0) 1000000))
         (late (and (> waitMs 0) (> elapsed waitMs)))
         (foreign (if (= g.state "open") (foreignHolders root kind) (list)))]
@@ -92,19 +92,19 @@ fn ! waitLoop! root: String kind: String key: String waitMs: Int64 t0: Int64 sai
          (js/Grant :state "expired" :idxs (list) :startNs t0)
          (let [(_ (if (or said (listEmpty? foreign)) true (waitRow! root kind key)))
                (_ (sleepMs (if (listEmpty? foreign) 500 1000)))]
-           (waitLoop! root kind key waitMs t0 (or said (not (listEmpty? foreign)))))))
+           (waitLoop! root kind key cls waitMs t0 (or said (not (listEmpty? foreign)))))))
       ((!= g.state "wait") g)
       (late
-       (let [(_ (js/dropTicket (capPool root kind) "writer" key))] (js/Grant :state "expired" :idxs (list) :startNs t0)))
+       (let [(_ (js/dropTicket (capPool root kind) cls key))] (js/Grant :state "expired" :idxs (list) :startNs t0)))
       (else
        (let [(_ (if said true (waitRow! root kind key)))
              (_ (sleepMs (js/backoffMs t0)))]
-         (waitLoop! root kind key waitMs t0 true))))); (:m :ref BUILD-CONCURRENCY-CAP :do "ok true only with a slot (ready), under an ancestor that holds one (inherit: a nested build never queues behind its own parent) or after the jobserver itself said it cannot be used (open, printed by the jobserver); expired and an unwritable pool are ok false")
-fn ! takeBuild! root: String kind: String label: String waitMs: Int64 -> Cap
+         (waitLoop! root kind key cls waitMs t0 true))))); (:m :ref BUILD-CONCURRENCY-CAP :do "ok true only with a slot (ready), under an ancestor that holds one (inherit: a nested build never queues behind its own parent) or after the jobserver itself said it cannot be used (open, printed by the jobserver); expired and an unwritable pool are ok false")
+fn ! takeBuildAs! root: String kind: String label: String cls: String waitMs: Int64 -> Cap
   (if (not (prepare! root kind))
     (let [(_ (eprintln (str "(:buildCap :note poolUnwritable :kind \"" kind "\" :pool \"" (capPool root kind) "\" :proceeding true)")))]
       (Cap :ok false :state "unwritable" :idxs (list) :why "the cap pool is not writable"))
-    (let [(g (waitLoop! root kind label waitMs (monotonicNs) false))]
+    (let [(g (waitLoop! root kind label cls waitMs (monotonicNs) false))]
       (cond
         ((= g.state "expired")
          (let [(holders (stringJoin (holderRows root kind) " "))
@@ -121,3 +121,29 @@ fn ! releaseBuild! root: String kind: String c: Cap -> Bool
   (let [(_ (pathRemove (holderPath root kind)))
         (_ (js/releaseIdxs (capPool root kind) c.idxs))]
     true)
+
+
+fn ! takeBuild! root: String kind: String label: String waitMs: Int64 -> Cap
+  (takeBuildAs! root kind label "writer" waitMs)
+
+; (:m :ref COLD-LOCK-MERGE-FIRST :do "the queue class of a build waiting for its slot: train outranks writer in the jobserver ticket order, so the merge train and the admissions are served before the builds of writers and workers (a waiter is never preempted, a holder runs to its end). Only train, writer and background are classes; anything else is writer, so a typo never lifts a build above the rest")
+fn capClassOk cls: String -> String
+  (if (listContains? (list "train" "writer" "background") cls) cls "writer")
+
+; (:m :ref COLD-LOCK-MERGE-FIRST :do "the class of a tree from buildCap.asn, no environment: the row (:buildCap :trainRoots (\"/p\" ...)) names the trees whose builds are merge or admit work (the dev clone and its admission scratch dirs) and every build whose root is one of them or below one is class train; a root outside the list, an empty root and a missing row are writer. A path matches whole segments, so /a/b never claims /a/bc")
+fn classOfRoot text: String root: String -> String
+  (match (stringIndexOf text ":trainRoots")
+    ((none) "writer")
+    ((some i)
+      (let [(rest (optionOr (stringSlice text i (stringLength text)) ""))
+            (open (optionOr (stringIndexOf rest "(") (- 0 1)))
+            (close (optionOr (stringIndexOf rest ")") (- 0 1)))
+            (body (if (and (>= open 0) (> close open)) (optionOr (stringSlice rest (+ open 1) close) "") ""))
+            (roots (filter (fn [(p String)] -> Bool (not (stringEmpty? p))) (map (fn [(p String)] -> String (stringReplace (stringTrim p) "\"" "")) (stringSplit body " "))))]
+        (if (and (not (stringEmpty? root))
+                 (not (listEmpty? (filter (fn [(p String)] -> Bool (or (= root p) (stringStartsWith? root (str p "/")))) roots))))
+          "train"
+          "writer"))))
+
+fn ! classOf root: String tree: String -> String
+  (classOfRoot (resultOr (fileReadString (str (js/rootDir root) "/buildCap.asn")) "") tree)

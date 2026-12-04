@@ -1,6 +1,6 @@
 (module asl-tools/coord/worktree
-  :x [Cfg Wt Entry Act safeUnit? wtPath parseWorktrees listWt! addWt! rescueBranch! isWorktreeOf! secretUntracked! outsideUntracked! wipCommitOwned! wipCommitAt! wipCommit! pinFile removeWt! linkHit! pathBlock! protectedUnit? ageSec! gcWt! auditWt! main]
-  :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/egress :a eg)])
+  :x [Cfg Wt Entry Act safeUnit? wtPath parseWorktrees listWt! addWt! saveAheadBranch! saveDiscardedBranch! newestLost! aheadOf! rescueBranch! isWorktreeOf! secretUntracked! outsideUntracked! wipCommitOwned! wipCommitAt! wipCommit! pinFile removeWt! protectedUnit? ageSec! gcWt! auditWt! main linkHit! pathBlock!]
+  :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/egress :a eg) (asl-tools/vcs/git :a gv)])
 
 (schema Cfg
   (:f repo String)
@@ -123,7 +123,60 @@ fn ! findWt! cfg: Cfg unit: String -> (Result Wt String)
                    ((some w) (ok w))
                    ((none) (err (str "no worktree for unit " unit))))))))
 
-; (:m :ref FK-WORKTREE :do "add makes branch sh/UNIT at rev (default mainRef) in base/prefixUNIT; an existing path or branch is refused")
+; (:m :ref BRANCH-RESET-GUARD :do "true when head has a commit that neither refs/heads/dev, refs/heads/main nor any of extras holds; an unreadable answer counts as ahead, so the guard saves rather than loses")
+fn ! aheadOf! repo: String head: String extras: (List String) -> Bool
+  (let [(refs (filter (fn [(r String)] -> Bool (= (git! repo (list "rev-parse" "-q" "--verify" (str r "^{commit}"))).exit 0))
+                      (listAppend (list "refs/heads/dev" "refs/heads/main") extras)))
+        (g (git! repo (listAppend (list "rev-list" "-n" "1" head) (map (fn [(r String)] -> String (str "^" r)) refs))))]
+    (or (!= g.exit 0) (not (stringEmpty? (stringTrim g.out)))))
+
+; (:m :ref BRANCH-RESET-GUARD :do "the newest saved head of a unit: refs/lost/UNIT/<utc stamp> sorts by name, empty when none")
+fn ! newestLost! repo: String unit: String -> String
+  (let [(g (git! repo (list "for-each-ref" "--sort=-refname" "--count=1" "--format=%(objectname)" (str "refs/lost/" unit "/"))))]
+    (if (= g.exit 0) (stringTrim g.out) ""))
+
+fn ! lostStamp! secs: Bool -> String
+  (stringTrim (run! (list "date" "-u" (if secs "+%Y%m%d%H%M%S" "+%Y%m%d%H%M"))).out)
+
+fn ! lostRefFor! repo: String unit: String head: String ns: String -> String
+  (let [(plain (str "refs/lost/" ns unit "/" (lostStamp! false)))
+        (have (git! repo (list "rev-parse" "-q" "--verify" plain)))]
+    (if (or (!= have.exit 0) (= (stringTrim have.out) head)) plain (str "refs/lost/" ns unit "/" (lostStamp! true))))
+
+; (:m :ref BRANCH-RESET-GUARD :do "the one guard every path that moves or deletes a sh/ branch calls first: when the branch has commits not reachable from dev or main, its head is saved to refs/lost/UNIT/<UTC yyyymmddHHMM> and one row (:branchSaved :unit :head :ref :by) goes to branchSaved.asn in the repo's common git dir; ok is the saved ref, or empty when there was nothing to save; an err means the head is not safe and the caller must not move or delete the branch")
+fn ! saveAheadIn! repo: String branch: String by: String ns: String -> (Result String String)
+  (if (not (stringStartsWith? branch "sh/")) (ok "")
+    (let [(h (git! repo (list "rev-parse" "-q" "--verify" (str "refs/heads/" branch "^{commit}"))))
+          (head (stringTrim h.out))
+          (unit (optionOr (stringSlice branch 3 (stringLength branch)) branch))]
+      (cond
+        ((!= h.exit 0) (ok ""))
+        ((not (aheadOf! repo head (list))) (ok ""))
+        ((not (safeUnit? unit)) (err (str "branch guard: unsafe unit name in " branch)))
+        (else
+          (let [(ref (lostRefFor! repo unit head ns))
+                (pre (git! repo (list "rev-parse" "-q" "--verify" ref)))
+                (pinned (if (= (stringTrim pre.out) head) true (gv/pinRef! repo ref head)))
+                (cd (git! repo (list "rev-parse" "--path-format=absolute" "--git-common-dir")))]
+            (cond
+              ((not pinned) (err (str "branch guard: saving " branch " to " ref " failed")))
+              ((!= cd.exit 0) (err (str "branch guard: no git dir for " repo)))
+              ((= (stringTrim pre.out) head) (ok ref))
+              (else
+                (match (fileAppend (str (stringTrim cd.out) "/branchSaved.asn")
+                                   (stringToBytes (str "(:branchSaved :unit \"" unit "\" :head \"" head "\" :ref \"" ref "\" :by \"" by "\")\n")))
+                  ((ok _) (ok ref))
+                  ((err e) (err (str "branch guard: journal row not written: " e)))))))))))
+
+; (:m :ref BRANCH-RESET-GUARD :do "saveAheadBranch! for a move or delete a claim may undo: the head lands under refs/lost/UNIT/<stamp>, which addWt! re-attaches")
+fn ! saveAheadBranch! repo: String branch: String by: String -> (Result String String)
+  (saveAheadIn! repo branch by "")
+
+; (:m :ref BRANCH-RESET-GUARD :do "saveDiscardedBranch! for a deliberate discard (a trial forgetting an attempt): the head is still pinned and journalled, under refs/lost/discarded/UNIT/<stamp>, which the claim restore never reads")
+fn ! saveDiscardedBranch! repo: String branch: String by: String -> (Result String String)
+  (saveAheadIn! repo branch by "discarded/")
+
+; (:m :ref BRANCH-RESET-GUARD :do "add makes branch sh/UNIT at rev (default mainRef) in base/prefixUNIT; an existing path or branch is refused; when sh/UNIT is missing and the newest refs/lost/UNIT head is still ahead of rev, dev and main, the branch is re-attached at that head instead of at rev")
 fn ! addWt! cfg: Cfg unit: String rev: String -> (Result String String)
   (let [(path (wtPath cfg unit))
         (r (if (stringEmpty? rev) cfg.mainRef rev))]
@@ -132,7 +185,10 @@ fn ! addWt! cfg: Cfg unit: String rev: String -> (Result String String)
       ((fileExists? path) (err (str "the worktree path exists: " path)))
       (else
         (let [(m (dirCreate cfg.base))
-              (a (git! cfg.repo (list "worktree" "add" "-b" (str "sh/" unit) path r)))]
+              (has (git! cfg.repo (list "rev-parse" "-q" "--verify" (str "refs/heads/sh/" unit))))
+              (lost (if (= has.exit 0) "" (newestLost! cfg.repo unit)))
+              (start (if (and (not (stringEmpty? lost)) (aheadOf! cfg.repo lost (list r))) lost r))
+              (a (git! cfg.repo (list "worktree" "add" "-b" (str "sh/" unit) path start)))]
           (if (and (ok? m) (= a.exit 0)) (ok path) (err (str "worktree add failed: " (stringTrim a.out))))))))
 
 ; (:m :ref FK-WORKTREE :do "a detached head gets branch rescue/UNIT-short so its commits stay reachable; an existing rescue branch is reused only when it already points at the head")

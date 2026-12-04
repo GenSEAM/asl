@@ -8,7 +8,7 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 OUT=${ASL_HOST_OUT:-$HERE/out}
 mkdir -p "$OUT"
 
-# (:m :ref COLDSTART-WAIT-LIVE-HOLDER :why "--cold CACHE [WINDOW]: one cold-start build per node at a time, by the lock dir CACHE/build.lockd holding the holder's pid, out dir, ps start time and watcher pid. A waiter waits while the holder is alive (the pid runs, is no zombie and still has the recorded start time, so a reused pid after a SIGKILL reads as gone) and makes progress: CPU time of its tree grows, or files get newer under its out dir, the CACHE/tmp.PID dirs of its descendants or the build pool CACHE/../jobserver/build (a token wait); a gone holder is taken over at once; the waiter gives up only after WINDOW seconds with no progress (default .asl.config.asn :nativeCli :coldStallS, else 1800, the old fixed cap). The holder runs a --cold-watch child that stops the holder's tree and the holder itself (exit 75, lock released) after the same window without progress, so no waiter waits on a hung build. A fixed deadline used to fail every agent queued behind a slow but healthy cold build. --cold-probe takes the lock and exits; --cold-hold takes it and idles under the watcher")
+# (:m :ref COLDSTART-WAIT-LIVE-HOLDER :why "--cold CACHE [WINDOW]: one cold-start build per node at a time, by the lock dir CACHE/build.lockd.KEY (KEY = cksum of OUT, see --cold-name OUT) holding the holder's pid, out dir, ps start time and watcher pid. A waiter waits while the holder is alive (the pid runs, is no zombie and still has the recorded start time, so a reused pid after a SIGKILL reads as gone) and makes progress: CPU time of its tree grows, or files get newer under its out dir, the CACHE/tmp.PID dirs of its descendants or the build pool CACHE/../jobserver/build (a token wait); a gone holder is taken over at once; the waiter gives up only after WINDOW seconds with no progress (default .asl.config.asn :nativeCli :coldStallS, else 1800, the old fixed cap). The holder runs a --cold-watch child that stops the holder's tree and the holder itself (exit 75, lock released) after the same window without progress, so no waiter waits on a hung build. A fixed deadline used to fail every agent queued behind a slow but healthy cold build. --cold-probe takes the lock and exits; --cold-hold takes it and idles under the watcher")
 cold_window() {
   awk 'match($0, /:coldStallS[ \t]+[0-9]+/) { s = substr($0, RSTART, RLENGTH); sub(/:coldStallS[ \t]+/, "", s); print s; exit }' "$HERE/../../.asl.config.asn" 2>/dev/null || true
 }
@@ -36,8 +36,10 @@ cold_files() {
   done
   return 1
 }
+# (:m :ref COLD-LOCK-MERGE-FIRST :why "the lock dir is keyed by the OUT it builds (build.lockd.CKSUM): a build of another tree shares no file this lock protects (own OUT, content-keyed cli-KEY entries by tmp.PID and rename), so it never waits for a 40 min cold build of a neighbour; the same OUT still serialises. The node-wide cap on whole cold builds is asl-tools/fleet/buildCap")
+cold_key() { printf '%s' "$1" | cksum | awk '{print $1}'; }
 cold_lock() {
-  L=$1/build.lockd; win=$2; mkdir -p "$1"
+  L=$1/build.lockd.$(cold_key "$OUT"); win=$2; mkdir -p "$1"
   mark="$1/.coldWait.$$"; : > "$mark"; seen=$(date +%s); last=""; cpu0=""
   while ! mkdir "$L" 2>/dev/null; do
     pid=$(sed -n 1p "$L/holder" 2>/dev/null || true); dir=$(sed -n 2p "$L/holder" 2>/dev/null || true)
@@ -73,7 +75,7 @@ cold_release() {
   [ -z "${COLD_L:-}" ] || rm -rf "$COLD_L"
 }
 cold_watch() {
-  h=$1; own=${5:-0}; mark="$2/build.lockd/.self"; : > "$mark" 2>/dev/null || true; seen=$(date +%s); cpu0=""
+  h=$1; own=${5:-0}; mark="$2/build.lockd.$(cold_key "$4")/.self"; : > "$mark" 2>/dev/null || true; seen=$(date +%s); cpu0=""
   while kill -0 "$h" 2>/dev/null; do
     # (:m :why "BUILD-OWNER-WATCH: the caller that started the build (bin/asl, build.sh's parent) is its owner; once it is gone the whole tree of the build is stopped within a second, whatever stage it is in (a cli-stage asl1 emit or a link outlived the owner by minutes)")
     if [ "$own" -gt 1 ] 2>/dev/null && ! kill -0 "$own" 2>/dev/null; then
@@ -99,6 +101,7 @@ cold_watch() {
   rm -f "$mark" 2>/dev/null || true
 }
 case "${1:-}" in
+  --cold-name) cold_key "${2:?build.sh --cold-name needs an out dir}"; exit 0 ;;
   --cold-watch) trap "" PIPE; cold_watch "$2" "$3" "$4" "$5" "${6:-0}"; exit 0 ;;
   --cold|--cold-probe|--cold-hold)
     w=${3:-$(cold_window)}; case "$w" in ''|*[!0-9]*) w=1800 ;; esac

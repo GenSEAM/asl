@@ -96,10 +96,10 @@ fn ! runTests -> Bool
         (estimated (once! "estimated" "solo" (fn [(m String)] -> String (replyUsing m "" "length" "thinking" "{\"prompt_tokens\":9,\"completion_tokens\":0,\"total_tokens\":9}"))))
         (cutLength (once! "cutLength" "solo" (fn [(m String)] -> String (replyUsing m "" "length" "" "{\"prompt_tokens\":0,\"completion_tokens\":0,\"total_tokens\":0}"))))]
     (do (assert (= solo.end "done") (str "the single-member chat ends: " solo.end))
-        (assert (= solo.models (list "model-1")) (str "a length-empty reply is not retried on the same model, asked: " (stringJoin solo.models " ")))
+        (assert (= solo.models (list "model-1" "model-1")) (str "a length-empty reply is retried once on the same model (GW-ABSORB-GLITCH), asked: " (stringJoin solo.models " ")))
         (assert (and (= solo.status 502) (stringContains? solo.body "ERR_EMPTY_LENGTH") (stringContains? solo.body "finish_reason length") (stringContains? solo.body "26 reasoning chars"))
                 (str "a single member answers 502 ERR_EMPTY_LENGTH naming the cap and the reasoning spent: " (stringFromInt64 solo.status) " " solo.body))
-        (assert (and (= cascade.status 200) (= cascade.models (list "model-1" "model-2"))) (str "a cascade moves past a length-empty member to the next: " (stringFromInt64 cascade.status) " " (stringJoin cascade.models " ")))
+        (assert (and (= cascade.status 200) (= cascade.models (list "model-1" "model-1" "model-2"))) (str "a cascade retries a length-empty member once, then moves to the next: " (stringFromInt64 cascade.status) " " (stringJoin cascade.models " ")))
         (assert (and (= plain.models (list "model-1" "model-1")) (stringContains? plain.body "ERR_EMPTY_CONTENT")) (str "an empty reply that did not stop at length keeps its same-model retry: " (stringJoin plain.models " ") " " plain.body))
         (assert (and (= cut.models (list "model-1" "model-1")) (listContains? cut.notes "upstreamCut") (not (listContains? cut.notes "empty")))
                 (str "an empty 200 with zero usage is noted upstreamCut and keeps its retry: " (stringJoin cut.models " ") " notes " (stringJoin cut.notes " ")))

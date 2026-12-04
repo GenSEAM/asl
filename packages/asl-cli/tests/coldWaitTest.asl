@@ -9,15 +9,29 @@ fn ! removeAll! path: String -> (Result Unit String)
     (do (map (fn [(n String)] -> (Result Unit String) (removeAll! (str path "/" n))) (resultOr (dirList path) (list)))
         (pathRemove path)))
 
+; (:m :ref COLD-LOCK-MERGE-FIRST :do "the lock dir of a build is keyed by its OUT (build.sh --cold-name OUT prints the key); every fixture pins ASL_HOST_OUT to CACHE/out so the key is the same for the holder it writes and the waiter it starts")
+fn ! outEnv! out: String -> (List String)
+  (fr/childEnv (list (str "ASL_HOST_OUT=" out)))
+
+fn ! envOut cache: String -> (List String)
+  (outEnv! (str cache "/out"))
+
+fn ! lockAtOut! cache: String out: String -> String
+  (let [(r (fr/runGuarded (list "/bin/sh" (buildSh!) "--cold-name" out) "." (fr/childEnv (list)) (fr/limits 30 4)))]
+    (str cache "/build.lockd." (stringTrim r.stdout)))
+
+fn ! lockAt! cache: String -> String
+  (lockAtOut! cache (str cache "/out"))
+
 fn ! holderLockAt! cache: String pid: Int64 out: String start: String -> Bool
-  (and (ok? (dirCreate (str cache "/build.lockd")))
-       (ok? (fileWrite (str cache "/build.lockd/holder") (str pid "\n" out "\n" start "\n"))))
+  (and (ok? (dirCreate (lockAt! cache)))
+       (ok? (fileWrite (str (lockAt! cache) "/holder") (str pid "\n" out "\n" start "\n"))))
 
 fn ! holderLock! cache: String pid: Int64 out: String -> Bool
   (holderLockAt! cache pid out "")
 
 fn ! holderLines! cache: String t0: Int64 -> Int64
-  (let [(n (listLength (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (stringLines (resultOr (fileReadString (str cache "/build.lockd/holder")) "")))))]
+  (let [(n (listLength (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (stringLines (resultOr (fileReadString (str (lockAt! cache) "/holder")) "")))))]
     (if (or (>= n 4) (> (/ (- (monotonicNs) t0) 1000000) 15000)) n (do (sleepMs 100) (holderLines! cache t0))))
 
 ; (:m :do "the mutant gate points COLD_WAIT_BUILD_SH at a mu/mutantRun! copy's build.sh, so the tree under test is never edited")
@@ -25,7 +39,7 @@ fn ! buildSh! -> String
   (optionOr (envGet "COLD_WAIT_BUILD_SH") "asl/host/build.sh")
 
 fn ! probe! cache: String window: String -> fr/ProcOut
-  (fr/runGuarded (list "/bin/sh" (buildSh!) "--cold-probe" cache window) "." (fr/childEnv (list)) (fr/limits 60 16))
+  (fr/runGuarded (list "/bin/sh" (buildSh!) "--cold-probe" cache window) "." (envOut cache) (fr/limits 60 16))
 
 fn ! stopHolder! pid: Int64 -> Bool
   (do (procKill (- 0 pid) "SIGKILL") (procWaitPid pid false) true)
@@ -50,7 +64,7 @@ fn ! testProgressingHolder -> Bool
               (r (probe! cache "3"))
               (written (listLength (resultOr (dirList out) (list))))
               (_ (stopHolder! h.pid))
-              (released (not (fileExists? (str cache "/build.lockd"))))
+              (released (not (fileExists? (lockAt! cache))))
               (gone (removeAll! cache))]
           (do (assert locked "fixture: the holder's lock is written")
               (assert (stringContains? r.stdout "(:coldLock :got") (str "a waiter behind an alive holder that keeps writing past the window gets the lock once the holder ends: " r.exitCode " " r.stderr))
@@ -68,7 +82,7 @@ fn ! testStalledHolder -> Bool
               (_ (fdClose h.errFd))
               (locked (holderLock! cache h.pid (str cache "/out")))
               (r (probe! cache "2"))
-              (kept (resultOr (fileReadString (str cache "/build.lockd/holder")) ""))
+              (kept (resultOr (fileReadString (str (lockAt! cache) "/holder")) ""))
               (_ (stopHolder! h.pid))
               (gone (removeAll! cache))]
           (do (assert locked "fixture: the holder's lock is written")
@@ -88,9 +102,9 @@ fn ! testPartialHolder -> Bool
       ((ok h)
         (let [(_ (fdClose h.outFd))
               (_ (fdClose h.errFd))
-              (made (and (ok? (dirCreate (str cache "/build.lockd"))) (ok? (fileWrite (str cache "/build.lockd/holder") (str h.pid "\n")))))
+              (made (and (ok? (dirCreate (lockAt! cache))) (ok? (fileWrite (str (lockAt! cache) "/holder") (str h.pid "\n")))))
               (t0 (/ (monotonicNs) 1000000))
-              (r (fr/runGuarded (list "/bin/sh" "-c" "( sleep 3; printf '%s\\n%s\\n\\n' \"$1\" \"$2\" > \"$3/build.lockd/holder.new\" && mv \"$3/build.lockd/holder.new\" \"$3/build.lockd/holder\" ) & exec /bin/sh \"$4\" --cold-probe \"$3\" 6" "sh" (stringFromInt64 h.pid) out cache (buildSh!)) "." (fr/childEnv (list)) (fr/limits 60 16)))
+              (r (fr/runGuarded (list "/bin/sh" "-c" "( sleep 3; printf '%s\\n%s\\n\\n' \"$1\" \"$2\" > \"$5/holder.new\" && mv \"$5/holder.new\" \"$5/holder\" ) & exec /bin/sh \"$4\" --cold-probe \"$3\" 6" "sh" (stringFromInt64 h.pid) out cache (buildSh!) (lockAt! cache)) "." (envOut cache) (fr/limits 60 16)))
               (ms (- (/ (monotonicNs) 1000000) t0))
               (_ (stopHolder! h.pid))
               (gone (removeAll! cache))]
@@ -112,7 +126,7 @@ fn ! testDeadHolder -> Bool
               (_ (procWaitPid h.pid false))
               (locked (holderLock! cache h.pid (str cache "/out")))
               (r (probe! cache "20"))
-              (released (not (fileExists? (str cache "/build.lockd"))))
+              (released (not (fileExists? (lockAt! cache))))
               (gone (removeAll! cache))]
           (do (assert locked "fixture: the dead holder's lock is written")
               (assert (stringContains? r.stdout "(:coldLock :got") (str "a lock whose holder is gone is taken over: " r.exitCode " " r.stderr))
@@ -121,7 +135,8 @@ fn ! testDeadHolder -> Bool
               true)))))
 
 fn ! runTests -> Bool
-  (do (assert (testProgressingHolder) "an alive, progressing holder is waited on past the window")
+  (do (assert (testLockPerOut) "a build of another OUT is not held up by a holder of OUT A, the same OUT still waits")
+      (assert (testProgressingHolder) "an alive, progressing holder is waited on past the window")
       (assert (testStalledHolder) "an alive holder with no progress makes the waiter give up")
       (assert (testPartialHolder) "a holder whose line 2 arrives late is announced again with its out dir")
       (assert (testDeadHolder) "a gone holder is taken over")
@@ -170,14 +185,14 @@ fn ! testReusedPid -> Bool
 ; (:m :do "close the pipes only after the kill: the holder prints (:coldLock :holding) once it holds the lock, and on Darwin a closed read end fails that write and the holder exits, releasing the lock")
 fn ! testKilledHolder -> Bool
   (let [(cache (fresh! "killed"))]
-    (match (fr/spawnSep (list "/bin/sh" (buildSh!) "--cold-hold" cache "60") "." (fr/childEnv (list)))
+    (match (fr/spawnSep (list "/bin/sh" (buildSh!) "--cold-hold" cache "60") "." (envOut cache))
       ((err d) (do (assert false (str "holder spawn failed: " d.stderr)) false))
       ((ok h)
         (let [(lines (holderLines! cache (monotonicNs)))
               (_ (stopHolder! h.pid))
               (_ (fdClose h.outFd))
               (_ (fdClose h.errFd))
-              (left (fileExists? (str cache "/build.lockd")))
+              (left (fileExists? (lockAt! cache)))
               (r (probe! cache "20"))
               (gone (removeAll! cache))]
           (do (assert (= lines 4) (str "the real holder records pid, out dir, start time and watcher pid: " lines))
@@ -189,15 +204,15 @@ fn ! testKilledHolder -> Bool
 ; (:m :do "a caller that runs build.sh with stdout and stderr closed (asl ... >&- 2>&-, or a reader that went away) must not lose the cold lock: the holder's status echo fails (EBADF) and is non-fatal, so it still records four lines and holds")
 fn ! testClosedOutputHolder -> Bool
   (let [(cache (fresh! "closed"))]
-    (match (fr/spawnSep (list "/bin/sh" "-c" "exec /bin/sh \"$0\" --cold-hold \"$1\" 60 >&- 2>&-" (buildSh!) cache) "." (fr/childEnv (list)))
+    (match (fr/spawnSep (list "/bin/sh" "-c" "exec /bin/sh \"$0\" --cold-hold \"$1\" 60 >&- 2>&-" (buildSh!) cache) "." (envOut cache))
       ((err d) (do (assert false (str "holder spawn failed: " d.stderr)) false))
       ((ok h)
         (let [(_ (fdClose h.outFd))
               (_ (fdClose h.errFd))
               (lines (holderLines! cache (monotonicNs)))
               (_ (sleepMs 1500))
-              (held (fileExists? (str cache "/build.lockd")))
-              (named (optionOr (listHead (stringLines (resultOr (fileReadString (str cache "/build.lockd/holder")) ""))) ""))
+              (held (fileExists? (lockAt! cache)))
+              (named (optionOr (listHead (stringLines (resultOr (fileReadString (str (lockAt! cache) "/holder")) ""))) ""))
               (_ (stopHolder! h.pid))
               (gone (removeAll! cache))]
           (do (assert (= lines 4) (str "a holder with stdout and stderr closed still records four lines: " lines))
@@ -209,8 +224,8 @@ fn ! testClosedOutputHolder -> Bool
 ; (:m :do "the watcher's status echo is non-fatal too: with stdout and stderr closed a holder with no progress is still stopped (exit 75) and its lock released")
 fn ! testClosedOutputStops -> Bool
   (let [(cache (fresh! "closedSelf"))
-        (r (fr/runGuarded (list "/bin/sh" "-c" "exec /bin/sh \"$0\" --cold-hold \"$1\" 2 >&- 2>&-" (buildSh!) cache) "." (fr/childEnv (list)) (fr/limits 60 16)))
-        (released (not (fileExists? (str cache "/build.lockd"))))
+        (r (fr/runGuarded (list "/bin/sh" "-c" "exec /bin/sh \"$0\" --cold-hold \"$1\" 2 >&- 2>&-" (buildSh!) cache) "." (envOut cache) (fr/limits 60 16)))
+        (released (not (fileExists? (lockAt! cache))))
         (gone (removeAll! cache))]
     (do (assert (= r.exitCode 75) (str "a holder with closed output and no progress is still stopped with exit 75: " r.exitCode))
         (assert released "and releases the lock")
@@ -219,8 +234,8 @@ fn ! testClosedOutputStops -> Bool
 
 fn ! testHolderStopsItself -> Bool
   (let [(cache (fresh! "self"))
-        (r (fr/runGuarded (list "/bin/sh" (buildSh!) "--cold-hold" cache "2") "." (fr/childEnv (list)) (fr/limits 60 16)))
-        (released (not (fileExists? (str cache "/build.lockd"))))
+        (r (fr/runGuarded (list "/bin/sh" (buildSh!) "--cold-hold" cache "2") "." (envOut cache) (fr/limits 60 16)))
+        (released (not (fileExists? (lockAt! cache))))
         (gone (removeAll! cache))]
     (do (assert (stringContains? r.stdout "(:coldLock :holding") (str "the holder took the lock: " r.stdout))
         (assert (= r.exitCode 75) (str "a holder whose out dir makes no progress for the window stops itself with exit 75: " r.exitCode " " r.stderr))
@@ -228,3 +243,33 @@ fn ! testHolderStopsItself -> Bool
         (assert released "and releases the lock")
         (assert (ok? gone) "the fixture dir is removed")
         true))
+
+; (:m :ref COLD-LOCK-MERGE-FIRST :do "a cold build of another OUT takes its lock at once while a live holder of OUT A sits on its own, and a second build of the same OUT A still waits and gives up: the lock serialises one tree, never the node (a 40 min cold build of a writer once made a merge train's cold build wait 1800 s)")
+fn ! testLockPerOut -> Bool
+  (let [(cache (fresh! "perOut"))
+        (outA (str cache "/outA"))
+        (outB (str cache "/outB"))
+        (lockA (lockAtOut! cache outA))
+        (lockB (lockAtOut! cache outB))]
+    (match (fr/spawnSep (list "/bin/sh" "-c" "exec sleep 37") "." (fr/childEnv (list)))
+      ((err d) (do (assert false (str "holder spawn failed: " d.stderr)) false))
+      ((ok h)
+        (let [(_ (fdClose h.outFd))
+              (_ (fdClose h.errFd))
+              (made (and (ok? (dirCreate lockA)) (ok? (fileWrite (str lockA "/holder") (str h.pid "\n" outA "\n\n")))))
+              (t0 (/ (monotonicNs) 1000000))
+              (other (fr/runGuarded (list "/bin/sh" (buildSh!) "--cold-probe" cache "20") "." (outEnv! outB) (fr/limits 60 16)))
+              (msOther (- (/ (monotonicNs) 1000000) t0))
+              (same (fr/runGuarded (list "/bin/sh" (buildSh!) "--cold-probe" cache "2") "." (outEnv! outA) (fr/limits 60 16)))
+              (kept (resultOr (fileReadString (str lockA "/holder")) ""))
+              (_ (stopHolder! h.pid))
+              (gone (removeAll! cache))]
+          (do (assert made "fixture: the live holder of OUT A holds its lock")
+              (assert (not (= lockA lockB)) (str "two OUT dirs have two lock dirs: " lockA " " lockB))
+              (assert (stringContains? other.stdout "(:coldLock :got") (str "a build of another OUT gets its lock while OUT A is held: " (stringFromInt64 other.exitCode) " " other.stderr))
+              (assert (< msOther 8000) (str "and does not wait for the holder of OUT A (under 8 s): " (stringFromInt64 msOther) " ms"))
+              (assert (= same.exitCode 1) (str "a second build of the same OUT A waits and gives up: " (stringFromInt64 same.exitCode) " " same.stdout))
+              (assert (stringContains? same.stderr (str "held by pid " h.pid)) (str "naming the holder: " same.stderr))
+              (assert (stringStartsWith? kept (str h.pid "\n")) (str "the holder's lock is left alone: " kept))
+              (assert (ok? gone) "the fixture dir is removed")
+              true)))))

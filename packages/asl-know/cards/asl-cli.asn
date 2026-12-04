@@ -215,7 +215,7 @@
 (:sym "claimWaitFor!" :mod "asl-cli/nativeBuild" :kind fn! :sig "claimWaitFor! dir: String -> Int64" :pit (effect))
 (:sym "lockGraceFor!" :mod "asl-cli/nativeBuild" :kind fn! :sig "lockGraceFor! dir: String -> Int64" :pit (effect))
 (:sym "buildPoolFor!" :mod "asl-cli/nativeBuild" :kind fn! :sig "buildPoolFor! dir: String -> String" :pit (effect))
-(:sym "underBuildCap!" :mod "asl-cli/nativeBuild" :kind fn! :sig "underBuildCap! kind: String label: String run: (fn [] -> Int64) -> Int64" :pit (effect))
+(:sym "underBuildCap!" :mod "asl-cli/nativeBuild" :kind fn! :sig "underBuildCap! kind: String label: String cls: String run: (fn [] -> Int64) -> Int64" :pit (effect))
 (:sym "buildTokensValue" :mod "asl-cli/nativeBuild" :sig "buildTokensValue word: String -> (Option Int64)" :pit (option))
 (:sym "defaultBuildTokens" :mod "asl-cli/nativeBuild" :sig "defaultBuildTokens -> Int64")
 (:sym "claimWaitValue" :mod "asl-cli/nativeBuild" :sig "claimWaitValue word: String -> (Option Int64)" :pit (option))
