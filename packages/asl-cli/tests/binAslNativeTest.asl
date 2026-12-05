@@ -13,6 +13,10 @@ fn ! envWith extra: (List String) -> (List String)
 fn ! binAsl! root: String args: (List String) env: (List String) -> run/Done
   (run/runOneLimited (run/job (cons (str root "/bin/asl") args) root env) (run/limits 1500 64))
 
+; (:m :do "the job pool prints (:jobWait ...), (:reclaim ...) and (:buildCap :wait ...) rows to the stderr of whichever run waits for a slot, so they follow machine load and not the path under test; the stderr comparison drops them")
+fn withoutPoolRows text: String -> String
+  (stringJoin (filter (fn [(l String)] -> Bool (not (or (stringStartsWith? l "(:jobWait ") (or (stringStartsWith? l "(:reclaim ") (stringStartsWith? l "(:buildCap :wait "))))) (stringLines text)) "\n")
+
 fn ! binAslSplit! root: String args: (List String) env: (List String) errFile: String -> run/Done
   (run/runOneLimited (run/job (listAppend (list "/bin/sh" "-c" "exec \"$0\" \"$@\" 2>\"$BIN_ASL_ERR\"" (str root "/bin/asl")) args) root (cons (str "BIN_ASL_ERR=" errFile) env)) (run/limits 1500 64))
 
@@ -122,8 +126,8 @@ fn ! testQuiet root: String host: String -> Bool
         (hostErr (str dir "/host.err"))
         (native (binAslSplit! root (list "test" rel) (envWith (list)) nativeErr))
         (forced (binAslSplit! root (list "test" rel) (envWith (list (str "ASL_HOST=" host))) hostErr))
-        (nativeText (resultOr (fileReadString nativeErr) "unreadable"))
-        (hostText (resultOr (fileReadString hostErr) "unreadable"))
+        (nativeText (withoutPoolRows (resultOr (fileReadString nativeErr) "unreadable")))
+        (hostText (withoutPoolRows (resultOr (fileReadString hostErr) "unreadable")))
         (cleaned (run/runOneLimited (run/job (list "/bin/rm" "-rf" dir) root (run/childEnv (list))) (run/limits 30 4)))]
     (do (assert (ok? made) "the fresh suite was written")
         (assert (= native.exit 0) (str "the fresh suite passes natively: " native.out nativeText))

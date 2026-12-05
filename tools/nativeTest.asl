@@ -2193,11 +2193,13 @@ fn ! compileIn cDir: String path: String actualPath: String src: String slot: St
 fn ! linkMemoFile! cDir: String tool: String fp: String opt: String real: String -> String
   (str cDir "/linkMemo/" (bytesSha256 (stringToBytes (stringJoin (list "aslLinkMemo 1" tool fp opt real) "\n"))) ".memo")
 
+; (:m :ref BIN-NO-PERSIST-20261026 :do "transient text (-e, -, eval) and mutant copies are never link-memoized: each distinct text would file a memo in the store that nothing sweeps")
 fn ! linkMemoEligible? mode: String only: String ovr: (Map String String) path: String -> Bool
   (and (= mode "run")
+       (and (not (slotSource? path))
        (and (stringEmpty? only)
             (and (= (mapSize ovr) 0)
-                 (match (rcModeFor! path) ((ok rc) (= rc "0")) ((err _) false)))))
+                 (match (rcModeFor! path) ((ok rc) (= rc "0")) ((err _) false))))))
 
 fn ! linkMemoPrelude! cDir: String fp: String -> String
   (let [(darwin (hostDarwin? cDir fp))]
