@@ -3102,12 +3102,13 @@ fn ! limitCycleSweep! ctx: Ctx -> Int64
         (listLength hit))))
 
 
+; (:m :ref LEON-SELF-HEAL :do "a held unit keeps its hold through requeue (COND-UNIT-HOLD) except a repeatCap hold with an infra cause, which heal owns and unblocks; a closedUnmerged or superseded unit requeues (CLOSE-NOT-MERGED)")
 fn ! requeueOne! ctx: Ctx units: (List st/Task) id: String -> Bool
   (match (cuOf (readCUnits! ctx.dir) id)
     ((none) false)
     ((some c)
-      (if (held? c) (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:requeueRefused :unit " (st/q id) " :why held)\n")))] false)
-      (if (not (or (listContains? (list "blocked" "failed") c.st) (baseAwait? c))) false
+      (if (and (held? c) (not (= (hl/classOf c.st c.await c.sig) "hold:infra"))) (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:requeueRefused :unit " (st/q id) " :why held)\n")))] false)
+      (if (not (or (listContains? (list "blocked" "failed") c.st) (or (unmergedClose? c.st) (baseAwait? c)))) false
         (let [(lane (match (listFind (fn [(u st/Task)] -> Bool (= u.id id)) units) ((some u) u.channel) ((none) c.lane)))
               (_ (dropLease! ctx c))
               (_ (pwReset! ctx.dir c.id))
