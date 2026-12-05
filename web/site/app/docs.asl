@@ -62,6 +62,7 @@ fn body -> (List h/Node)
                 (listAppend
                   (topic "toolbelt" "The toolbelt"
                     [(para "asl '<form> <form> ...' runs file operations on the git repository that holds the working directory. The forms of one call run as one batch, and every form answers with an ASN receipt.")
+                     (para "The toolbelt is one space to navigate: a query returns a symbol's definitions and uses, a read returns the exact definition, and nothing loads into context unless it was asked for.")
                      (listing ["asl '(:tools)'" "asl '(:query \"handleRequest\")'" "asl '(:read :file \"src/app.asl\" :symbol \"greet\")'" "asl '(:edit :file \"src/app.asl\" :old \"a\" :new \"b\") (:diff)'" "asl '(:flush)'   # or (:discard)"])
                      (para "Edits are staged outside the working tree until (:flush) writes them atomically; (:txn :owns (...) ...) stages, gates and flushes in one call and restores every touched file when a step fails.")])
                   (listAppend (topic "wasm" "WebAssembly"
