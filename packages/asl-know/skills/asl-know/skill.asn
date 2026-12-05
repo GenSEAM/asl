@@ -1,0 +1,19 @@
+(:skill
+ :name "asl-know"
+ :guide "SKILL.md"
+ :desc "Usage notes for asl/packages/asl-know, the tiered knowledge surface for models: generated cards per package, symbol rows and an index, queried by intent within a token budget."
+ :use [
+   (:use :text "Ask for knowledge with know! root query budget: it returns the best matching cards and symbol rows that fit the token budget, not whole files."
+         :ref ["asl/packages/asl-know/src/know.asl#know!"])
+   (:use :text "Cards under asl/packages/asl-know/cards are generated; regenerate them with writeCards! and never edit them by hand, staleFiles! lists the cards that differ from the source."
+         :ref ["asl/packages/asl-know/src/know.asl#writeCards!" "asl/packages/asl-know/src/know.asl#staleFiles!"])
+ ]
+ :limit [
+   (:limit :text "A card is only as current as the last writeCards!; a merged change to a package signature leaves its card stale until the cards are regenerated."
+           :fails "staleFiles! returns the stale card paths and the cards test is red"
+           :ref ["asl/packages/asl-know/src/know.asl#staleFiles!"])
+ ]
+ :tools [
+   (:tool :name "asl-know-cards-test" :command "./bin/asl test asl/packages/asl-know/tests/knowCardsTest.asl" :purpose "Check that every card matches what writeCards! would generate")
+   (:tool :name "asl-know-pack-test" :command "./bin/asl test asl/packages/asl-know/tests/packTest.asl" :purpose "Run the knowledge pack predicate and budget fill suite")
+ ])

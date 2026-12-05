@@ -15,8 +15,12 @@ fn gates -> String
 fn lookup replies: (List (Pair String String)) alias: String -> String
   (optionOr (listHead (map pairSecond (filter (fn [(p (Pair String String))] -> Bool (= (pairFirst p) alias)) replies))) "no reply")
 
+; (:m :do "these fixtures ask two reviewers explicitly, as a lane file does with a minFamilies row; the single-reviewer default (2ac54600e) is covered by ladderTest")
+fn twoTable -> String
+  (stringReplace (l/familyTableAsn) "(:families " "(:families (:review :minFamilies 2) ")
+
 fn ruled u: l/ReviewUnit lanes: (List l/Lane) replies: (List (Pair String String)) -> l/Ruling
-  (match (l/review u "+ a\n- b" (gates) lanes (fn [(a String) (p String)] -> (Result String String) (ok (lookup replies a))))
+  (match (l/reviewWith (twoTable) u "+ a\n- b" (gates) lanes (fn [(a String) (p String)] -> (Result String String) (ok (lookup replies a))))
     ((ok r) r)
     ((err e) (l/Ruling :action "error" :rung "" :defects (list) :awaitLane "" :rows (list) :verdicts (list) :why e)))
 
