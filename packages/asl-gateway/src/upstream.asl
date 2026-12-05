@@ -126,6 +126,9 @@
       upstreamCallPump!
       upstreamCallFinish!
       upstreamCallAbort!
+      PipeState
+      pumpReady!
+      pumpReadyFds!
       firstByteCapSec
       upstreamCallLoop!
       callUpstream!
@@ -1285,12 +1288,12 @@ fn pipeWith st: PipeState pending: String inOpen: Bool outOpen: Bool errOpen: Bo
 fn readyFd? ready: (List (Pair Int64 Int64)) fd: Int64 -> Bool
   (listAny? (fn [(p (Pair Int64 Int64))] -> Bool (= (pairFirst p) fd)) ready)
 
-fn ! pumpStdin! sp: SpawnedProc st: PipeState -> (Result PipeState String)
+fn ! pumpStdin! stdinFd: Int64 st: PipeState -> (Result PipeState String)
   (if (stringEmpty? st.pending)
-    (match (fdClose sp.stdin)
+    (match (fdClose stdinFd)
       ((ok _) (ok (pipeWith st "" false st.outOpen st.errOpen st.out st.errText)))
       ((err e) (err (str "curl stdin close: " e))))
-    (match (fdWrite sp.stdin st.pending)
+    (match (fdWrite stdinFd st.pending)
       ((ok k) (ok (pipeWith st (slice st.pending k (stringLength st.pending)) true st.outOpen st.errOpen st.out st.errText)))
       ((err e) (if (= e "wouldBlock") (ok st) (err (str "curl stdin write: " e))))))
 
@@ -1298,7 +1301,7 @@ fn ! pumpRead! fd: Int64 -> (Result (Option String) String)
   (match (fdRead fd 1048576)
     ((ok chunk)
      (if (stringEmpty? chunk)
-       (match (fdClose fd) ((ok _) (ok none)) ((err e) (err e)))
+       (match (fdClose fd) ((ok _) (ok none)) ((err e) (err (str "fdClose: " e))))
        (ok (some chunk))))
     ((err e) (if (= e "wouldBlock") (ok (some "")) (err e))))
 
@@ -1317,24 +1320,31 @@ fn watchSet sp: SpawnedProc st: PipeState -> (List (Pair Int64 Int64))
               (listAppend (if st.outOpen (list (pair sp.stdout 1)) (list))
                           (if st.errOpen (list (pair sp.stderr 1)) (list))))
 
-fn ! pumpReady! sp: SpawnedProc st: PipeState ready: (List (Pair Int64 Int64)) -> (Result PipeState String)
-  (match (if (and st.inOpen (readyFd? ready sp.stdin)) (pumpStdin! sp st) (ok st))
-    ((err e) (err e))
+; (:m :ref HUB-HANG-AFTER-CUT :do "the pipe state after the pump together with the error if one stopped it: a step that fails after an earlier step closed its end still reports that end closed, and a failed close counts as closed, so the abort that follows never closes a number twice")
+fn closeFailed? e: String -> Bool
+  (or (stringContains? e "close:") (stringContains? e "fdClose:"))
+
+fn ! pumpReadyFds! stdinFd: Int64 stdoutFd: Int64 stderrFd: Int64 st: PipeState ready: (List (Pair Int64 Int64)) -> (Pair PipeState (Option String))
+  (match (if (and st.inOpen (readyFd? ready stdinFd)) (pumpStdin! stdinFd st) (ok st))
+    ((err e) (pair (if (closeFailed? e) (pipeWith st st.pending false st.outOpen st.errOpen st.out st.errText) st) (some e)))
     ((ok s1)
-     (match (if (and s1.outOpen (readyFd? ready sp.stdout)) (pumpRead! sp.stdout) (ok (some "")))
-       ((err e) (err (str "curl stdout read: " e)))
+     (match (if (and s1.outOpen (readyFd? ready stdoutFd)) (pumpRead! stdoutFd) (ok (some "")))
+       ((err e) (pair (if (closeFailed? e) (pipeWith s1 s1.pending s1.inOpen false s1.errOpen s1.out s1.errText) s1) (some (str "curl stdout read: " e))))
        ((ok o)
         (let [(s2 (absorbOut s1 o))]
-          (match (if (and s2.errOpen (readyFd? ready sp.stderr)) (pumpRead! sp.stderr) (ok (some "")))
-            ((err e) (err (str "curl stderr read: " e)))
-            ((ok r) (ok (absorbErr s2 r)))))))))
+          (match (if (and s2.errOpen (readyFd? ready stderrFd)) (pumpRead! stderrFd) (ok (some "")))
+            ((err e) (pair (if (closeFailed? e) (pipeWith s2 s2.pending s2.inOpen s2.outOpen false s2.out s2.errText) s2) (some (str "curl stderr read: " e))))
+            ((ok r) (pair (absorbErr s2 r) none))))))))
 
+fn ! pumpReady! sp: SpawnedProc st: PipeState ready: (List (Pair Int64 Int64)) -> (Pair PipeState (Option String))
+  (pumpReadyFds! sp.stdin sp.stdout sp.stderr st ready)
 
-fn ! closeOpen! sp: SpawnedProc -> Bool
+; (:m :ref HUB-HANG-AFTER-CUT :do "closes only the pipe ends the call's PipeState still holds open: pumpStdin! and pumpRead! already closed the others, and closing such a number again closes whatever concurrent call was handed it meanwhile, so one cut call broke its neighbours' stdin (curl stdin write/close badFd, curl exit 2 no URL) and left the reactor unable to finish them")
+fn ! closeOpen! sp: SpawnedProc st: PipeState -> Bool
   (do
-    (fdClose sp.stdin)
-    (fdClose sp.stdout)
-    (fdClose sp.stderr)
+    (if st.inOpen (ok? (fdClose sp.stdin)) true)
+    (if st.outOpen (ok? (fdClose sp.stdout)) true)
+    (if st.errOpen (ok? (fdClose sp.stderr)) true)
     true)
 
 fn curlOutcome code: Int64 out: String errText: String -> (Result UpstreamResponse UpstreamFailure)
@@ -1448,15 +1458,16 @@ fn upstreamCallOpen? call: UpstreamCall -> Bool
 fn ! upstreamCallAbort! call: UpstreamCall -> Bool
   (let [(sp call.process)]
     (do
-      (closeOpen! sp)
+      (closeOpen! sp call.pipe)
       (procKill (- 0 sp.pid) "SIGKILL")
       (procWaitPid sp.pid false)
       true))
 
 fn ! upstreamCallPump! call: UpstreamCall ready: (List (Pair Int64 Int64)) -> (Result UpstreamCall UpstreamFailure)
-  (match (pumpReady! call.process call.pipe ready)
-    ((err e) (do (upstreamCallAbort! call) (err (protocolFailure e))))
-    ((ok st) (ok (with call :pipe st))))
+  (let [(r (pumpReady! call.process call.pipe ready))]
+    (match (pairSecond r)
+      ((some e) (do (upstreamCallAbort! (with call :pipe (pairFirst r))) (err (protocolFailure e))))
+      ((none) (ok (with call :pipe (pairFirst r))))))
 
 fn ! upstreamCallFinish! call: UpstreamCall -> (Result UpstreamResponse UpstreamFailure)
   (finishCurl! call.process call.pipe)
