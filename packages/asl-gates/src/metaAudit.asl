@@ -1,5 +1,5 @@
 (module asl-gates/metaAudit
-  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! loadCtxMem! loadCtxStore! storeLedgerFiles! withoutKind fileLang scanText! scanFile! auditPaths! auditPathsAt! tally receipt baselineText parseBaseline parseViolationBaseline applyViolationBaseline precheck! repairBlankAfterMeta repairPaths! seedViolationBaseline syncViolationBaseline violationCounts seedCaseReceipts main]
+  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! loadCtxMem! loadCtxStore! storeLedgerFiles! precheckStore! withoutKind fileLang scanText! scanFile! auditPaths! auditPathsAt! tally receipt baselineText parseBaseline parseViolationBaseline applyViolationBaseline precheck! repairBlankAfterMeta repairPaths! seedViolationBaseline syncViolationBaseline violationCounts seedCaseReceipts main]
   :i [(asl-parser/reader :a rd) (asl-parser/lexer :a lx) (asl-parser/ast :a ast)])
 
 (schema MetaSpec
@@ -766,6 +766,21 @@ fn ! main args: (List String) -> (Result Int64 String)
                                       (do (println (receipt audit))
                                           (ok (if (listEmpty? audit.violations) 0 1)))))))))))))))))))))
 
+; (:m :ref WRITER-REF-PRECHECK :do "the ledger store a writer worktree can resolve (:m :ref) ids against: ROOT/.asl/mem/work when it is a directory, else the same path in the repository the worktree belongs to (ROOT/.git is then a file 'gitdir: REPO/.git/worktrees/NAME'); none when neither exists, and the precheck then drops refUnresolved as before, so an invented ref id fails at the write stage and not 10 to 60 minutes later at admit")
+fn ! precheckStore! root: String -> (Option String)
+  (let [(own (str root "/.asl/mem/work"))]
+    (if (ok? (dirList own)) (some own)
+      (match (fileReadString (str root "/.git"))
+        ((err _) (none))
+        ((ok g)
+          (let [(line (stringTrim (optionOr (listHead (stringSplit g "\n")) "")))
+                (gd0 (stringTrim (stringReplace line "gitdir:" "")))
+                (gd (if (or (stringEmpty? gd0) (stringStartsWith? gd0 "/")) gd0 (str root "/" gd0)))
+                (parts (stringSplit gd "/.git/worktrees/"))]
+            (if (or (stringEmpty? gd0) (< (listLength parts) 2)) (none)
+              (let [(common (str (optionOr (listHead parts) "") "/.asl/mem/work"))]
+                (if (ok? (dirList common)) (some common) (none)))))))))
+
 ; (:m :ref META-PRECHECK-WRITE :do "the meta audit of one worktree's touched files for the write stage, with the repo baselines and without the ledger refs it cannot resolve there: Ok (the violations, empty when clean), Err when a baseline does not read; a worktree with no meta spec checks nothing")
 fn ! precheck! root: String paths: (List String) -> (Result (List Violation) String)
   (match (fileReadString (str root "/asl/grammar/meta.asn"))
@@ -782,8 +797,12 @@ fn ! precheck! root: String paths: (List String) -> (Result (List Violation) Str
                 (match vrowsR
                   ((err e) (err e))
                   ((ok vrows)
-                    (let [(raw (auditPathsAt! (loadCtx! root spec (list)) rows root paths))]
-                      (ok (listTake (applyViolationBaseline (withoutKind raw "refUnresolved") vrows).violations 50))))))))))))
+                    (let [(store (precheckStore! root))
+                          (storeFiles (match store ((some d) (storeLedgerFiles! d)) ((none) (list))))
+                          (memFiles (map (fn [(f String)] -> String (stringReplace f (str root "/") "")) (filter (fn [(f String)] -> Bool (memLedger? (stringReplace f (str root "/") ""))) (walkDir! (joinPath root ".asl/mem") 0 (list)))))
+                          (raw (auditPathsAt! (loadCtxStore! root spec (list) memFiles storeFiles) rows root paths))
+                          (kept (match store ((some _) raw) ((none) (withoutKind raw "refUnresolved"))))]
+                      (ok (listTake (applyViolationBaseline kept vrows).violations 50))))))))))))
 
 (schema Repair
   (:f pending Bool)
