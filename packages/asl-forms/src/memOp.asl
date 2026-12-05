@@ -204,6 +204,16 @@ fn countFiles! root: String fs: (List String) -> (Result (List String) String)
             ((err e) (err e))
             ((ok rest) (ok (cons (str "(:ledger :file " (q rel) " :rows " (stringFromInt64 (listLength (pairSecond pair))) " )") rest))))))))
 
+fn dirOf rel: String -> String
+  (let [(parts (stringSplit rel "/"))]
+    (stringJoin (listTake parts (- (listLength parts) 1)) "/"))
+
+fn dirTotals fs: (List String) -> (List String)
+  (let [(counts (fold (fn [(acc (Map String Int64)) (f String)] -> (Map String Int64)
+                        (let [(d (dirOf f))] (mapSet acc d (+ 1 (optionOr (mapGet acc d) 0)))))
+                      (mapEmpty) fs))]
+    (map (fn [(d String)] -> String (str "(:dir " (q d) " :ledgers " (stringFromInt64 (optionOr (mapGet counts d) 0)) ")")) (listSort (mapKeys counts))))
+
 fn findRow rows: (List MemRow) id: String -> (Option MemRow)
   (match (listHead rows) ((none) (none)) ((some r) (if (= r.id id) (some r) (findRow (optionOr (listTail rows) (list)) id))))
 
@@ -482,6 +492,28 @@ fn flushTargets op: String file: String -> (List String)
         (main (str ".asl/mem/" rel))]
     (if (= op "move") (list main (str ".asl/mem/" (tl/journalRel rel))) (list main)))
 
+fn fileDir rel: String -> String
+  (let [(parts (stringSplit rel "/"))]
+    (if (<= (listLength parts) 1) "." (stringJoin (listTake parts (- (listLength parts) 1)) "/")))
+
+fn uniqDirs fs: (List String) -> (List String)
+  (listReverse (fold (fn [(acc (List String)) (f String)] -> (List String) (if (listContains? acc (fileDir f)) acc (cons (fileDir f) acc))) (list) fs))
+
+fn dirTotal fs: (List String) d: String -> String
+  (str "(:dir " (q d) " :ledgers " (stringFromInt64 (listLength (filter (fn [(f String)] -> Bool (= (fileDir f) d)) fs))) ")")
+
+; (:m :ref TASK-LEDGER :do "list pages ledger rows by :limit (default 50), reports :more and per-dir totals so the receipt stays small")
+fn listOp! id: Int64 root: String kw: (Map String String) fs: (List String) -> k/EditOutcome
+  (let [(lim (match (stringToInt64 (k/kwOr kw "limit" "50")) ((some n) (max 0 n)) ((none) 50)))
+        (total (listLength fs))
+        (shown (listTake fs lim))
+        (totals (map (fn [(d String)] -> String (dirTotal fs d)) (uniqDirs fs)))]
+    (match (countFiles! root shown)
+      ((err e) (fail id ":ERR_MEM_READ" e))
+      ((ok entries)
+        (memOk id (str " :count " (stringFromInt64 total) " :shown " (stringFromInt64 (listLength shown)) " :more " (stringFromInt64 (- total (listLength shown))) " :dirs [" (stringJoin totals " ") "] :ledgers [" (stringJoin entries " ") "]")))))
+
+
 fn memStep! root: String id: Int64 kw: (Map String String) args: (List String) held: (List String) -> k/EditOutcome
   (memStepIn! root id (mapSet (mapSet kw "file" (normMemPath (k/kwOr kw "file" ""))) "dir" (normMemPath (k/kwOr kw "dir" ""))) args held)
 
@@ -493,15 +525,9 @@ fn memStepIn! root: String id: Int64 kw: (Map String String) args: (List String)
           ((none) (fail id ":ERR_BOUNDARY_VIOLATION" "ledger directory must stay under .asl/mem"))
           ((some relDir)
             (if (and (safeMemRel? root relDir) (not (v/isLink? memDir)))
-              (let [(dir (memPath root relDir))
-                    (files (listFiles! dir relDir))]
-                (match files
-                  ((err e) (fail id ":ERR_MEM_READ" e))
-                  ((ok fs)
-                    (match (countFiles! root fs)
-                      ((err e) (fail id ":ERR_MEM_READ" e))
-                      ((ok entries)
-                        (memOk id (str " :count " (stringFromInt64 (listLength fs)) " :ledgers [" (stringJoin entries " ") "]")))))))
+              (match (listFiles! (memPath root relDir) relDir)
+                ((err e) (fail id ":ERR_MEM_READ" e))
+                ((ok fs) (listOp! id root kw fs)))
               (fail id ":ERR_BOUNDARY_VIOLATION" "ledger directory must stay under .asl/mem")))))
       ((= op "get") (getOp id root kw))
       ((= op "query") (queryOp id root kw))

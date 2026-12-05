@@ -19,7 +19,16 @@ fn firstLine out: k/EditOutcome -> String
 fn rowCount text: String -> Int64
   (- (listLength (stringSplit text "(:u")) 1)
 
+fn ! writeMany! dir: String n: Int64 -> Bool
+  (if (<= n 0) true
+    (let [(w (fileWrite (k/joinPath dir (str "l" (stringFromInt64 n) ".asn")) "(:u :id A :st open)\n"))]
+      (and (ok? w) (writeMany! dir (- n 1)))))
+
+fn ledgerCount text: String -> Int64
+  (- (listLength (stringSplit text "(:ledger :file")) 1)
+
 fn ! runTests -> Bool
+
   (let [(root (str (resultOr (realPath "/tmp") "/tmp") "/memOpTest" (stringFromInt64 (procSelf)) "_" (stringFromInt64 (nowNs))))
         (memDir (k/joinPath (k/joinPath root ".asl") "mem"))
         (path (k/joinPath memDir "ledger.asn"))
@@ -53,7 +62,13 @@ fn ! runTests -> Bool
         (wrap3Write (fileWrite wrap3Path "(:ledger (:u :id W1 :st open) (:u :id W2 :st open) (:u :id W3 :st open))\n"))
         (wrap3Get1 (m/memStep! root 10 (kw3 "op" "get" "file" "wrap3.asn" "id" "W1") (list) (list)))
         (wrap3Get2 (m/memStep! root 11 (kw3 "op" "get" "file" "wrap3.asn" "id" "W2") (list) (list)))
-        (wrap3Get3 (m/memStep! root 12 (kw3 "op" "get" "file" "wrap3.asn" "id" "W3") (list) (list)))]
+        (wrap3Get3 (m/memStep! root 12 (kw3 "op" "get" "file" "wrap3.asn" "id" "W3") (list) (list)))
+        (manyDir (k/joinPath memDir "many"))
+        (manyMk (dirCreate manyDir))
+        (manyOk (writeMany! manyDir 120))
+        (listOut (m/memStep! root 13 (kw2 "op" "list" "dir" "many") (list) (list)))
+        (listLine (firstLine listOut))]
+
     (do
       (assert (and (ok? mk) (ok? wr)) "the ledger fixture is written under .asl/mem")
       (assert (and (= getOut.errCount 0)
@@ -103,4 +118,11 @@ fn ! runTests -> Bool
                    (not (stringContains? (firstLine wrap3Get1) "W2"))
                    (not (stringContains? (firstLine wrap3Get3) "W2")))
               "get finds every depth-1 row of a three-row wrapper ledger")
+      (assert (and (ok? manyMk) manyOk (= listOut.errCount 0)
+                   (= (ledgerCount listLine) 50)
+                   (stringContains? listLine ":more 70")
+                   (stringContains? listLine "(:dir \"many\" :ledgers 120)")
+                   (< (stringLength listLine) 4096))
+              "list of 120 ledgers returns 50 rows, :more 70, a per-dir total and a receipt under 4096 bytes")
       true))
+
