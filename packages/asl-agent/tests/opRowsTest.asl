@@ -43,9 +43,9 @@ fn editReply -> String
 fn cap4 -> String
   "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 4))"
 
-; (:m :ref LEON-CONTEXT-DEDUPE :do "the reads alternate two forms of one place (one with a call id): the same reply three turns in a row with nothing written is a repeat streak that takes a fresh look, and these scenarios are about the read streak")
+; (:m :ref LEON-WITNESS-KEY :do "the repeat witness keys on a turn's ops and args without call ids (7c26fdb6b), so a call id no longer tells two reads apart; the reads alternate a bare read and a read with a note step, whose receipts differ, and these scenarios are about the read streak")
 fn readReply i: Int64 -> String
-  (if (= (mod i 2) 0) "(:step :op \"read\" :file \"subject.txt\")" "(:step :op \"read\" :id \"r\" :file \"subject.txt\")")
+  (if (= (mod i 2) 0) "(:step :op \"read\" :file \"subject.txt\")" "(:step :op \"read\" :file \"subject.txt\")\n(:step :op \"note\" :text \"looking again\")")
 
 fn ! pureTests -> Bool
   (do
@@ -87,11 +87,11 @@ fn ! runTests -> Bool
       (assert (not (stringContains? mixed.journal ":cause :readOnly")) "a turn that mixes a read with a run step is not read-only")
       (assert (stringContains? refusedAlt.journal ":cause :readOnly") "reads alternating with refused writes stop at the cap, a refused write is no progress")
       (assert (stringContains? redAlt.journal ":signal :readStreak") "reads alternating with refused writes stop as readStreak while a gate is red")
-      (assert (not (stringContains? redAlt.journal ":cause :readOnly")) "the red-gate stop is the gate readStreak, not the readOnly cap")
-      (assert (stringContains? redAlt.journal "(:turn 10 :signal :readStreak :reason \"6 turns without a write while a gate is red\")") (str "the stop lands on turn 10, the configured escalate 6: only the gate turn and the five reads count, a refused write does not grow the streak; got " (stringJoin (filter (fn [l] (stringContains? l ":signal :readStreak")) (stringSplit redAlt.journal "\n")) " | ")))
+      (assert (and (stringContains? redAlt.journal "turns without a write while a gate is red") (not (stringContains? redAlt.journal "turns in a row read and nothing else"))) "the red-gate stop is worded as the gate streak, not as the plain read-only count (one READSTREAK-POLICY signal, the reason tells them apart)")
+      (assert (stringContains? redAlt.journal "(:turn 10 :signal :readStreak :cause :readOnly :reason \"6 turns without a write while a gate is red\")") (str "the stop lands on turn 10, the configured escalate 6: only the gate turn and the five reads count, a refused write does not grow the streak; got " (stringJoin (filter (fn [l] (stringContains? l ":signal :readStreak")) (stringSplit redAlt.journal "\n")) " | ")))
       (assert (not (stringContains? redAlt.journal "(:turn 11 :reply")) "no turn runs past the stop at turn 10")
       (assert (= (listLength (filter (fn [l] (stringContains? l ":name \"?\" ")) (opRows unnamed.journal))) 2) "a step without a usable :op still leaves a row named ?")
       (assert (and (listAny? (fn [l] (stringContains? l ":name \"?\" :file \"subject.txt\" :status err :error ERR_NO_OP")) (opRows unnamed.journal))
                 (listAny? (fn [l] (stringContains? l ":name \"?\" :file \"subject.txt\" :status err :error ERR_EFFECT_UNDECLARED")) (opRows unnamed.journal))) "the unnamed rows carry the error code")
-      (assert (not (stringContains? alt.journal ":cause :readOnly")) "reads alternating with gate runs never stop as readOnly")
+      (assert (and (stringContains? alt.journal ":signal :readStreak :cause :readOnly :reason \"12 turns without a write while a gate is red\"") (not (stringContains? alt.journal "turns in a row read and nothing else"))) "reads alternating with gate runs never stop as the plain read-only count, only as the red-gate streak at 12")
       true))

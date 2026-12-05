@@ -1,9 +1,9 @@
 (module aslAgent/tests/gateSameLoopTest
   :x [runTests]
-  :i [(aslAgent/core :a c) (aslAgent/main :a m)
+  :i [(aslAgent/core :a c) (aslAgent/context :a ctx) (aslAgent/main :a m)
       (aslHarness/tests/agentLoopRecorderKit :a rk) (aslAgent/tests/gitInitKit :a gk)])
 
-; (:m :ref LOOP-BASELINE-STORED-GATE :do "scripted runs over a counting gate script: what the first turn is told about the baseline, what a gate step gets back in the first turn and in later ones, and which closing line a turn gets after a green gate")
+; (:m :ref LOOP-BASELINE-STORED-GATE :do "scripted runs over a counting gate script: what the first turn is told about the baseline, what a gate step gets back in the first turn and in later ones, and which closing line a turn gets after a green gate; a turn's :sent row holds only the stable prefix since 120b94544; its own tail, with the baseline form on turn 1, is kept in the next turn's history entry, so the first turn's text is read from the turn 2 row, unescaped once more; the closing line, which no row keeps, is checked on nextFormLine itself")
 
 fn writeReply content: String -> String
   (str "(:step :op \"write\" :file \"subject.txt\" :content \"" content "\\n\")")
@@ -53,7 +53,7 @@ fn timesIn text: String part: String -> Int64
 
 fn ! runTests -> Bool
   (let [asked (loopRun! "asked" "done" "blue" ":mode \"scout\"" (list (gateReply) (writeReply "done") "(:step :op \"done\")"))
-        first (sentOf asked.journal 1)
+        first (ctx/asnUnescape (sentOf asked.journal 2))
         second (sentOf asked.journal 2)
         moved (loopRun! "moved" "done" "blue" ":mode \"scout\"" (list (writeReply "teal") (gateReply) (writeReply "grey") (gateReply) (str (writeReply "pine") " " (gateReply)) (writeReply "done") "(:step :op \"done\")"))
         movedThird (sentOf moved.journal 3)
@@ -69,9 +69,9 @@ fn ! runTests -> Bool
       (assert (stringContains? first "(:gatesBefore :turn 1 (:n 1 :cmd ") "the first turn's text carries the baseline verdict form")
       (assert (stringContains? first ":state red :exit 1 :asserts 3 :why \\\"FAIL subject lacks done\\\")") (str "the red gate shows its exit, executed assertions and first cause line, not the first output line: " first))
       (assert (and (stringContains? first "(:n 2 :cmd ") (stringContains? first ":state green)")) "the green gate is listed green, with no assertion count when its output states none")
-      (refute (stringContains? (sentOf green.journal 2) "(:gatesBefore :turn 1 (:n 1 :cmd \\\"sh") "a later turn's own text does not restate the baseline; only the kept first turn shows it")
+      (assert (= (timesIn movedThird "(:gatesBefore") 1) "turn 2's own text, which turn 3's prompt keeps, does not restate the baseline; only the first turn's text shows it")
       (assert (stringContains? asked.journal "(:turn 1 :gateSame :since 0 :gates 1)") "a gate step before any write is answered from the baseline: the journal names it")
-      (assert (stringContains? second ":exit 1 :same true :since 0 :tail ") (str "the gate step's receipt says the result is the stored one and from which turn: " second))
+      (assert (and (stringContains? second ":exit 1 :same true :since 0 :firstError ") (stringContains? second " :tail ")) (str "the gate step's receipt says the result is the stored one and from which turn: " second))
       (assert (stringContains? second "FAIL subject lacks done") "the stored answer still carries the gate output tail")
       (assert (= asked.runs 3) (str "the gate process ran for the baseline, after the write and for the closing revert check, never for the gate step; ran " (stringFromInt64 asked.runs)))
       (assert (stringContains? asked.journal "(:gate :cmd \"sh ") "the turn that asked still records the gate verdict rows")
@@ -86,9 +86,12 @@ fn ! runTests -> Bool
       (assert (= (timesIn madeSecond ":status :failed :gates ((:n 1 :cmd ") 1) (str "its gate step got a gate receipt: " madeSecond))
       (refute (stringContains? madeSecond ":same true") "an owned file changed since the baseline digest, here by the gate itself, so the first-turn gate step is not answered from the baseline")
       (refute (stringContains? made.journal ":gateSame") "and the turn's gate pass is not taken from the baseline either")
-      (assert (stringContains? movedThird "the last gate was red and nothing was written since") "after a red gate with nothing written since, the closing line says so")
+      (assert (stringContains? (m/nextFormLine true false true) "the last gate was red and nothing was written since") "after a red gate with nothing written since, the closing line says so")
       (assert (stringContains? green.journal "(:baseline :green (") "the green scenario starts from gates green before any edit")
       (assert (not (stringEmpty? greenSecond)) "the green scenario reaches a second turn after its write")
-      (refute (stringContains? greenSecond "the last gate was red") (str "after a green gate the closing line does not call the gate red: " greenSecond))
-      (assert (stringContains? greenSecond "the next form is a (:step :op ...) or the (:done).") "after a green gate the closing line offers a step or done")
+      (assert (stringContains? movedThird "the last gate was red and nothing was written since") "the closing line after a red gate with nothing written since reaches the journaled tail of that turn")
+      (refute (stringContains? greenSecond "the last gate was red") (str "after a green gate the journaled closing line does not call the gate red: " greenSecond))
+      (assert (stringContains? greenSecond "the next form is a (:step :op ...) or the (:done).") "after a green gate the journaled closing line offers a step or done")
+      (refute (stringContains? (m/nextFormLine true false false) "the last gate was red") "after a green gate the closing line does not call the gate red")
+      (assert (stringContains? (m/nextFormLine true false false) "the next form is a (:step :op ...) or the (:done).") "after a green gate the closing line offers a step or done")
       true))

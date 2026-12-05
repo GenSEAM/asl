@@ -3,7 +3,7 @@
       ResumeTurn ResumeState RunArgs resumeReport journalResume journalModeHint
       NeedsConfirm OwnsRejection Usage Batching LoopResult formatReceipt stopCause lastStepIn readsIn unnamedOnly? shapeRow repairedIn streakIn readAtOf opRowAt readsTop readsKeyChars receiptFieldsIn receiptFieldNames
       formatDryRun MainResult supportedBackends defaultModel liveAdvisor liveReviewer liveHooks! liveOwnsItems liveUsage livePlan
-      providerUsageLine liveJournalUsage! liveProviderRetry! liveProviderWait! providerWaitSleep! liveBody! attractorProvider validPrefix? prefixDrop focusTail parentWatch! parentUnwatch! loopResultOf toolRootOr resumed runArgsOf toolRootUsable? nextReadStreakOf opKey readOnlyOps worktreeDigest! reuseGateDigest? readOnlyEntry? refusedWriteEntry? readOnlyTail redBefore? baselineRan? baselineVerdicts? baselineRanWith? heldRounds rereadEntry? opRowText dedupeReadOps modelEscalationReason modelEscalationReceipt escalateUnread escalateRefusal writeAttempt? servedAlias servedLine servedIn Checked Valid valid invalid checkInvocation liveTurn! appendRetryLines! paramHas LiveAsk LiveSession LivePrep prepared prepRejected liveSetup! liveResult liveAsk! liveApply! liveGone! parentGone? wallLeft graderWall runArgsOf servedContextTokensIn main mainCli mainWithRoots effectiveAttractor attractorTurnNames repairCardTail! syntaxRepair?]
+      providerUsageLine liveJournalUsage! liveProviderRetry! liveProviderWait! providerWaitSleep! liveBody! attractorProvider validPrefix? prefixDrop focusTail parentWatch! parentUnwatch! loopResultOf toolRootOr resumed runArgsOf toolRootUsable? nextReadStreakOf opKey readOnlyOps worktreeDigest! reuseGateDigest? readOnlyEntry? refusedWriteEntry? readOnlyTail redBefore? baselineRan? baselineVerdicts? baselineRanWith? nextFormLine heldRounds rereadEntry? opRowText dedupeReadOps modelEscalationReason modelEscalationReceipt escalateUnread escalateRefusal writeAttempt? servedAlias servedLine servedIn Checked Valid valid invalid checkInvocation liveTurn! appendRetryLines! paramHas LiveAsk LiveSession LivePrep prepared prepRejected liveSetup! liveResult liveAsk! liveApply! liveGone! parentGone? wallLeft graderWall runArgsOf servedContextTokensIn main mainCli mainWithRoots effectiveAttractor attractorTurnNames repairCardTail! syntaxRepair?]
   :i [(aslAgent/core :a c) (asl-text/string :a ts)
       (aslAgent/gateLimit :a gl)
       (aslAgent/diff :a diff)
@@ -2380,7 +2380,7 @@ fn ! repairCardTail! repoRoot: String lastGot: String lastDefect: Bool owns: (Li
     (match (gr/aslCard! repoRoot) ((ok cardText) cardText) ((err _) ""))
     "")
 
-; (:m :ref LEON-INTEL-KNOW-OP :do "the cards are chosen once, on turn 1, and only after the cached prefix: they ride the turn tail like every other turn-varying row, and their ids and bytes are journalled once")
+; (:m :ref LEON-INTEL-KNOW-OP :do "the cards are chosen once, on turn 1, and only after the cached prefix: they ride the turn tail like every other turn-varying row, and their ids and bytes are journalled once; AGENT-REDS: the :sent row also journals the whole tail the model was sent as :tail (expects hint and closing line included); the history entry keeps only turnOwnSent, so later prompts are unchanged")
 fn ! liveAsk! ra: RunArgs repoRoot: String rootDir: String path: String system: String env: ls/LoopEnv wrapped: rl/ProviderRun -> LiveAsk
   (let [run wrapped.run
         state run.state
@@ -2431,7 +2431,8 @@ fn ! liveAsk! ra: RunArgs repoRoot: String rootDir: String path: String system: 
                                 defectLine writeNudge))
         inputTokens (tokenEstimate (str sysA "\n" user))
         _ (fileAppend path (str "(:turn " (stringFromInt64 turn) " :sent \"" (c/escapeAsn stable) "\" :prefixTokens " (stringFromInt64 (tokenEstimate stable))
-            " :prefixBytes " (stringFromInt64 (stringLength stable)) " :inputTokens " (stringFromInt64 inputTokens) ")\n"
+            " :prefixBytes " (stringFromInt64 (stringLength stable)) " :inputTokens " (stringFromInt64 inputTokens)
+            (if (stringEmpty? tailText) "" (str " :tail \"" (c/escapeAsn tailText) "\"")) ")\n"
             (if firstTurn (kw/packsRow packs) "")))]
     (LiveAsk :sysA sysA :stable stable :user user :prefill prefill :turnOwnSent turnOwnSent :cardNames (attractorTurnNames att cards) :advisorOk (liveHookOk? advisorResult)))
 

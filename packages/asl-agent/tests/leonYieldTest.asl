@@ -34,9 +34,9 @@ fn primeReply -> String
 fn idRead id: String -> String
   (str "(:step :op \"read\" :id \"" id "\" :file \"subject.txt\")")
 
-; (:m :ref LEON-CONTEXT-DEDUPE :do "the reads alternate two forms: the same reply three turns in a row with nothing written is a repeat streak that takes a fresh look, and these scenarios are about the read streak")
+; (:m :ref LEON-WITNESS-KEY :do "the repeat witness keys on a turn's ops and args (7c26fdb6b), and a range read of the one-line subject.txt leaves the same receipt as a whole read; the reads alternate a bare read and a read with a note step, whose receipts differ, and these scenarios are about the read streak")
 fn readReply i: Int64 -> String
-  (if (= (mod i 2) 0) "(:step :op \"read\" :file \"subject.txt\")" "(:step :op \"read\" :file \"subject.txt\" :start 1 :end 1)")
+  (if (= (mod i 2) 0) "(:step :op \"read\" :file \"subject.txt\")" "(:step :op \"read\" :file \"subject.txt\")\n(:step :op \"note\" :text \"looking again\")")
 
 fn refusedWriteReply i: Int64 -> String
   (str "(:step :op \"write\" :file \"other" (stringFromInt64 i) ".txt\" :content \"x" (stringFromInt64 i) "\")")

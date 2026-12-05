@@ -107,7 +107,7 @@ fn ! runTests -> Bool
       (assert (listAll? (fn [p] (stringContains? card (c/escapeAsn (pairFirst p)))) (gr/cardExamples)) "every example is on the card")
       (assert (= (exampleDiags (gr/cardExamples)) 0) "every card example type-checks at its declared type")
       (refute (= (exampleDiags (list (pair "(stringLength (listGet xs 0))" "Int64"))) 0) "the checker rejects an Option used as a String, so the example check is not vacuous")
-      (assert (stringContains? aslPrompt "(:aslCard :types (") "an ASL task gets the card in its system prompt")
+      (assert (and (stringContains? aslPrompt "(:aslCard :compact true :lookup ") (not (stringContains? aslPrompt "(:aslCard :types ("))) "an ASL task gets the compact lookup card in its system prompt, the full card rides the repair tail (LEON-INTEL-CARD-BUDGET f6e117861, cardBudgetTest)")
       (assert (stringContains? otherPrompt "(:pool :ask (:ask :to i :body (...))") "every prompt names the pool ask and answer forms")
       (assert (not (stringContains? otherPrompt "(:aslCard")) "a task with no .asl in task or gates gets no card")
       (assert (and (not (gr/wantsAslCard "port it" (list))) (gr/mentionsAsl "port it" (list "./bin/asl test a/bTest.asl"))) "an .asl gate alone no longer asks for the full card, it only mentions ASL")

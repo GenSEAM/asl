@@ -47,7 +47,7 @@ fn runCompactionScenario! tag: String keepTurns: Int64 toolCapBytes: Int64 maxOl
     (pair root run))
 
 fn maxSentLen lines: (List String) -> Int64
-  (fold (fn [acc l] (max acc (stringLength l))) 0 lines)
+  (fold (fn [acc l] (max acc (stringLength (optionOr (listHead (stringSplit l " :tail \"")) l)))) 0 lines)
 
 fn runTests -> Bool
   (let [h11 (plainHistory 12)

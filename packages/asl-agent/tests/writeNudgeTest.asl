@@ -4,14 +4,14 @@
 
 ; (:m :ref LEON-STALL :do "FREEBENCH's n=2x2 paired rerun of ccDeepseekFlash/ocDeepseekFlash on implement-constraints-from-spec found both routes stall the same way: deliver patch, the model rereads the same files turn after turn (read/tree/query/outline ops only, confirmed by grep across all 20 turns of a kept journal, never a write) until the generic noWrite escalation fires at turn 20 with zero in-context warning -- noWriteNudge/nowForm in retry.asl and context.asl were fully written and parity-tested but never called from main.asl#liveBody!, the only turn-building function the real (:agent ...) CLI path uses, so the warning they produce never reached a model; this reproduces the same shape with a scripted provider (no network) and checks the fix: a write-nudge now appears in the turn 11 prompt (ctx/noWriteNudgeTurns turns after deliver patch with nothing written) naming the owned file, is absent before that, and the run still authentically escalates at turn 20 same as the real stall")
 
-; (:m :ref LEON-CONTEXT-DEDUPE :do "the reads alternate two forms: the same reply three turns in a row with nothing written is a repeat streak that takes a fresh look, and this scenario is about the write nudge")
+; (:m :ref LEON-WITNESS-KEY :do "the repeat witness keys on a turn's ops and args (7c26fdb6b), so the two read forms must leave different receipts: stub.txt has two lines, and the whole read and the one-line range read show different :lines; this scenario is about the write nudge")
 fn readTurn i: Int64 -> String
   (if (= (mod i 2) 0) "(:step :op \"read\" :file \"stub.txt\")" "(:step :op \"read\" :file \"stub.txt\" :start 1 :end 1)")
 
 fn ! runTests -> Bool
   (let [root (rk/freshRecorderRoot! "writeNudge")
         cfg (ok? (fileWrite (str root "/.asl.config.asn") "(:aslConfig :agentLoop (:specCheck false :readStreakEscalate 100))\n"))
-        written (ok? (fileWrite (str root "/stub.txt") "stub content, re-read every turn\n"))
+        written (ok? (fileWrite (str root "/stub.txt") "stub content\nre-read every turn\n"))
         turn1 (str "(:intent :deliver patch :why \"implement impl.txt per the task\")\n" (readTurn 1))
         replies (listAppend (list turn1) (map readTurn (range 0 19)))
         run (rk/runRecordedAgentLoopWithReplies! root "writeNudge" replies (list "impl.txt")
