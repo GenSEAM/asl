@@ -463,6 +463,8 @@ fn attribConsumer packed: String -> (Option String)
   (:f limitSeededMs Int64)
   ; (:m :ref GW-LIMIT-LONG-WINDOW :do "the shared ledger's day rows, read with limitRows, so a week or month window counts calls of pruned generations")
   (:f limitDays (List ul/DayRow) :default (list))
+  ; (:m :ref GW-CANCEL-ON-DISCONNECT :do "fd -> the alias whose concurrency lease its call took at the limit check, so a call cut by its caller releases that lane; one entry per fd, replaced on reuse")
+  (:f leaseAliases (List (Pair Int64 String)) :default (list))
   ; (:m :ref GW-LIMIT-SCOPES :do "concurrency slots held by calls in flight: taken when a call passes its limit check, freed by the sent usage row of its provider and alias or when the lease runs out")
   (:f leases (List lim/Lease) :default (list))
   ; (:m :ref GW-REQUEST-ACCOUNTING :do "the accepted requests still open, one per connection fd: id, start, and once the reply is rendered the outcome and status their done row carries")
@@ -857,6 +859,9 @@ fn hubLearnedFrom text: String model: String rpm: Float64 -> Float64
 fn ! hubLearnedRpm! home: String model: String rpm: Float64 -> Float64
   (hubLearnedFrom (resultOr (fileReadString (str home "/.asl/run/hub/ratesByName.asn")) "") model rpm)
 
+fn leaseNoted srv: GatewayLoop fd: Int64 alias: String -> GatewayLoop
+  (with srv :leaseAliases (cons (pair fd alias) (filter (fn [(x (Pair Int64 String))] -> Bool (!= (pairFirst x) fd)) srv.leaseAliases)))
+
 fn ! drive! srv: GatewayLoop fd: Int64 tag: String step: ch/ChatStep -> GatewayLoop
   (match step
     ((ch/stepDone resp) (addConn srv fd (connWriting (renderResponse resp))))
@@ -898,6 +903,9 @@ fn ! drive! srv: GatewayLoop fd: Int64 tag: String step: ch/ChatStep -> GatewayL
                   ((bd/boundCliNow r) (drive! srv2 fd tag (k (ch/outCli r))))
                   ((bd/boundCliRunning p) (addConn srv2 fd (connCli p k tag (monotonicNs))))))
               (else (let [(r (cliRunSync! srv2 client args))] (drive! (pairFirst r) fd tag (k (pairSecond r))))))))
+        ((ch/effLimit provider alias)
+          (let [(r (runEffect! srv eff))]
+            (drive! (leaseNoted (pairFirst r) fd alias) fd tag (k (pairSecond r)))))
         (_ (let [(r (runEffect! srv eff))] (drive! (pairFirst r) fd tag (k (pairSecond r))))))))
 
 fn errorOutcome status: Int64 reason: String -> ch/ChatOutcome
@@ -1461,8 +1469,17 @@ fn ! stepWriting! srv: GatewayLoop conn: GatewayConn data: String ready: (List (
           (if (stringEmpty? rest) (finishReq! srv conn false)
             (requeueWriting srv conn.fd rest))))))
 
+; (:m :ref GW-CANCEL-ON-DISCONNECT :do "a caller that hung up while its upstream call runs has that call killed, its in-process and shared concurrency slots freed, one ledger row written with outcome clientGone and the request closed as clientGone; the chat continuation is never run, so nothing is retried")
+fn ! clientGoneHttp! srv: GatewayLoop conn: GatewayConn tag: String call: u/UpstreamCall slot: String provider: String startMs: Int64 model: String intent: String params: ul/CallParams profile: String -> GatewayLoop
+  (do (u/upstreamCallAbort! call)
+    (let [(settledSrv (settled! srv slot provider intent model tag params "" startMs true profile 0 (list) "clientGone"))
+          (alias (optionOr (optionMap pairSecond (listFind (fn [(x (Pair Int64 String))] -> Bool (= (pairFirst x) conn.fd)) settledSrv.leaseAliases)) slot))
+          (noted (runEffect! settledSrv (ch/effUsageNote provider alias "clientGone" (j/jnull))))]
+      (finishReq! (pairFirst noted) conn true)))
+
 ; (:m :ref GW-EMPTY-FAST :do "once the stream has spent its reasoning bound in bytes, one look at what arrived: reasoning with no content and no tool call is cut at once and the chat continuation retries it without effort; no decisive event yet asks again next pump; otherwise the bound is cleared and the call runs on")
 fn ! stepHttp! srv: GatewayLoop conn: GatewayConn tag: String call: u/UpstreamCall k: (fn [ch/ChatOutcome] -> ch/ChatStep) slot: String provider: String startMs: Int64 model: String intent: String params: ul/CallParams profile: String ready: (List (Pair Int64 Int64)) -> GatewayLoop
+  (if (jobClientGone? conn.fd ready) (clientGoneHttp! srv conn tag call slot provider startMs model intent params profile)
   ; (:m :ref TLE-2-PROVIDER-WAIT :do "bytes already in the pipe are read before the silence limits are judged, so a busy reactor never cuts a call that did answer in time")
   (match (u/upstreamCallPump! call ready)
     ((err f) (drive! (settledFailure! srv slot provider intent model tag params startMs profile f) conn.fd tag (k (ch/outHttp (failureReply f)))))
@@ -1487,7 +1504,7 @@ fn ! stepHttp! srv: GatewayLoop conn: GatewayConn tag: String call: u/UpstreamCa
                       (drive! (settledFailure! srv slot provider intent model tag params startMs profile f) conn.fd tag (k (ch/outHttp (failureReply f)))))))
                 ((= state "wait") (addConn srv conn.fd (connHttp next k slot provider startMs model intent tag params profile)))
                 (else (addConn srv conn.fd (connHttp (with next :reasonCapChars 0) k slot provider startMs model intent tag params profile))))))
-          (else (addConn srv conn.fd (connHttp next k slot provider startMs model intent tag params profile)))))))
+          (else (addConn srv conn.fd (connHttp next k slot provider startMs model intent tag params profile))))))))
 
 ; (:m :tags (retry) :do "resumes once the wall clock passes deadlineMs, same as any other conn this turn; otherwise re-parks for the next poll, exactly like stepWarm!'s coldStart wait")
 fn ! stepTimer! srv: GatewayLoop conn: GatewayConn deadlineMs: Int64 k: (fn [ch/ChatOutcome] -> ch/ChatStep) tag: String -> GatewayLoop
@@ -1542,7 +1559,7 @@ fn ! deliverReplies! srv: GatewayLoop -> GatewayLoop
 fn connWatch conn: GatewayConn -> (List (Pair Int64 Int64))
   (match conn.phase
     ((connReading) (list (pair conn.fd 1)))
-    ((connHttp call _ _ _ _ _ _ _ _ _) (u/upstreamCallWatch call))
+    ((connHttp call _ _ _ _ _ _ _ _ _) (cons (pair conn.fd 1) (u/upstreamCallWatch call)))
     ((connPool _ _) (list))
     ((connWarm _ _ _ _ _ _ _ _ _ _ _) (list))
     ((connTimer _ _ _) (list))
