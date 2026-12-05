@@ -1559,6 +1559,7 @@ fn ! operatorRequeue! ctx: Ctx c: CUnit res: Res -> Unit
         (_ (move! ctx (with c :epoch 0 :await "") to (stageName c.st) "" 0 0 "operatorStop" res.ms))]
     ())
 
+; (:m :ref CONDUCTOR :do "a child found dead after its deadline was killed by its own timeout wrapper before a tick saw the deadline: that is a stage timeout, not a death")
 fn ! poll! ctx: Ctx c: CUnit -> (Option Res)
   (let [(stage (stageName c.st))
         (row (runRow ctx.dir c.id stage))
@@ -1570,6 +1571,7 @@ fn ! poll! ctx: Ctx c: CUnit -> (Option Res)
       ((some? res) res)
       ((none? row) (some (failRes "stage run row lost")))
       ((and (not isUp) (operatorStopped? ctx.dir c.id (pairFirst (optionOr row (pair 0 0))))) (some (failRes "operator stopped")))
+      ((and (not isUp) (> (nowMs) (pairSecond (optionOr row (pair 0 0))))) (some (failRes (str "stage timeout after " (n ctx.stageSec) " s"))))
       ((not isUp) (some (failRes (let [(note (stopNote! ctx.dir c.id (nowMs)))] (if (stringEmpty? note) "stage died without a result" (str "stage died without a result: " note))))))
       (else
         (let [(r (optionOr row (pair 0 0)))

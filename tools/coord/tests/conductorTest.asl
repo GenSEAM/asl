@@ -92,6 +92,9 @@ fn ! pidOf dir: String id: String stage: String -> Int64
 fn ! up? pid: Int64 -> Bool
   (and (> pid 0) (resultOr (procAlive? pid) false))
 
+fn ! waitDown! pid: Int64 tries: Int64 -> Bool
+  (cond ((match (procWaitPid pid true) ((ok (some _)) true) ((ok (none)) false) ((err _) (not (up? pid)))) true) ((<= tries 0) false) (else (do (sleepMs 50) (waitDown! pid (- tries 1)))))
+
 ; (:m :ref CONDUCTOR :do "a DAG A -> (B C) -> D drains to merged in dependency order, and each unit's journal is exactly the transition chain with the spend of its stages")
 fn ! testDag bin: String -> Bool
   (let [(dir (scratch "dag"))
@@ -1217,6 +1220,29 @@ fn ! testStageTimeout bin: String -> Bool
         (assert gone "the timed-out child is dead")
         true))
 
+; (:m :ref CONDUCTOR :do "a stage child that its timeout wrapper killed after the deadline, before any tick saw the deadline, fails as a stage timeout, not as a death")
+fn ! testDeadAfterDeadline bin: String -> Bool
+  (let [(dir (scratch "dad"))
+        (_ (cleanup dir))
+        (put (putAll! dir (list (task "D" (list "p/d") (list) (greenGate) "leon"))))
+        (ctx (ctxWith dir bin (fn [(stage String) (id String)] -> (List String) (if (= stage "write") (list "--sleep" "30000") (list))) 2 2 400 1))
+        (_ (cd/tick! ctx))
+        (_ (cd/tick! ctx))
+        (pid (pidOf dir "D" "write"))
+        (_ (sleepMs 1500))
+        (_ (fr/killTree! pid))
+        (down (waitDown! pid 100))
+        (_ (cd/tick! ctx))
+        (d (cuOf dir "D"))
+        (failed (and (= d.st "ready") (= d.fails 1)))
+        (_ (cd/stopAll! ctx))
+        (_ (cleanup dir))]
+    (do (assert put "unit put")
+        (assert down "the killed child is gone before the next tick")
+        (assert failed (str "the first tick after the death fails D once, not uncounted: " d.st " " (stringFromInt64 d.fails)))
+        (assert (stringContains? d.sig "stage timeout") (str "a child dead after its deadline is a timeout: " d.sig))
+        true))
+
 ; (:m :ref CONDUCTOR :do "a restarted conductor resumes from the store rows: a fresh Ctx after the write child was started finishes the unit without starting the stage again")
 fn ! testResume bin: String -> Bool
   (let [(dir (scratch "res"))
@@ -2316,6 +2342,7 @@ fn ! runTests -> Bool
         (assert (testCapacity bin) "capacity counts units in flight")
         (assert (testKilledChild bin) "killed child is a failed stage")
         (assert (testStageTimeout bin) "stage deadline kills and fails")
+        (assert (testDeadAfterDeadline bin) "a child dead after its deadline fails as a timeout")
         (assert (testResume bin) "restart resumes from rows")
         (assert (testUnpriced bin) "an unpriced stage journals :priced false")
         (assert (testOfferStrong bin) "the queue offers a blocked unit to the strong lane")
