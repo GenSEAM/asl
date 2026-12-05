@@ -1,10 +1,10 @@
 (module asl-tools/coord/planImport
-  :x [PlanRow Report rowsOf rowsOfIn importable? needOf resolve refreshable? ownsLive? staleOwns autofillPick plan! planIn! report main]
+  :x [PlanRow Report rowsOf rowsOfIn importable? needOf resolve refreshable? ownsLive? staleOwns autofillPick plan! planIn! report main claimPOf]
   :i [(asl-tools/coord/journal :a cj) (asl-tools/coord/store :a st) (asl-tools/fleet/model :a fm) (asl-parser/reader :a rd) (asl-tools/coord/briefCheck :a bc)])
 
 ; (:m :ref COND4 :do "plan import: the ledger's (:u :id X ...) rows that are marked :auto true, or :queue conductor, and carry a :do become store tasks (:owns, :reads, :gate, :channel, :after) with the :do text as tasks/ID.txt; idempotent by row id (a unit already in the store is skipped, never rewritten); a row whose :owns or :gate is missing, or whose :after names something that will not be in the store, is parked in <store>/parked.asn with its :need and nothing is guessed; the ledger is only read")
 
-(schema PlanRow (:f id String) (:f doc String) (:f gate String) (:f owns (List String)) (:f reads (List String)) (:f after (List String)) (:f channel String) (:f pri String))
+(schema PlanRow (:f id String) (:f doc String) (:f gate String) (:f owns (List String)) (:f reads (List String)) (:f after (List String)) (:f channel String) (:f pri String) (:f p Int64 :default 0))
 
 fn itemText x: rd/SExpr -> String
   (match x
@@ -60,14 +60,26 @@ fn backlogWorker? worker: String -> Bool
 
 ; (:m :ref COND4 :do "selected rows: one-line (:u :id ...) forms, :auto true or :queue conductor, a :do, and no :status other than queued; an :auto list (the older survey rows) selects nothing")
 ; (:m :ref NODE2-FEED-BACKLOG :do "a row of the backlog schema (id status prio area do gate effort src model, optional worker owns) is selected too when its :worker is deepseek or cheap and its :status is exactly open, so running, review, done and blocked rows never enter; it has no :channel, so it takes the caller's lane, and its gate is gateCommand; a row without :owns or without a gate command is parked like any other")
-; (:m :do "priority of a row: :pri or :prio; p0 and p1 are high, med and p2 medium, low low; absent or unknown is medium")
+; (:m :ref QUEUE-P-KEY :do "priority text of a row: :pri, else :prio, else :p (queue rows are written with :p p0 p1 p2); p0 and p1 are high, med and p2 medium, low low; absent or unknown is medium")
+fn priTextOf items: (List rd/SExpr) -> String
+  (let [(a (textAt items ":pri"))
+        (b (if (stringEmpty? a) (textAt items ":prio") a))]
+    (if (stringEmpty? b) (textAt items ":p") b))
+
 fn priOf items: (List rd/SExpr) -> String
-  (let [(p (textAt items ":pri"))
-        (v (if (stringEmpty? p) (textAt items ":prio") p))]
+  (let [(v (priTextOf items))]
     (cond
       ((or (= v "p0") (or (= v "p1") (= v "high"))) "high")
       ((= v "low") "low")
       (else "medium")))
+
+; (:m :ref QUEUE-P-KEY :do "claim priority of a row on the conductor's priority scale (higher is claimed first, the scale of the priority verb): p0 and high 10, p1 5, anything else 0")
+fn claimPOf items: (List rd/SExpr) -> Int64
+  (let [(v (priTextOf items))]
+    (cond
+      ((or (= v "p0") (= v "high")) 10)
+      ((= v "p1") 5)
+      (else 0)))
 
 fn rowOf line: String lane: String -> (Option PlanRow)
   (match (fm/parseForms line)
@@ -85,7 +97,7 @@ fn rowOf line: String lane: String -> (Option PlanRow)
               (some (PlanRow :id id :doc (textAt items ":do")
                              :gate (if backlog (gateCommand (textAt items ":gateCmd") (textAt items ":gate")) (textAt items ":gate"))
                              :owns (map ownedPath (listOf (fm/kvGet items ":owns")))
-                             :pri (priOf items)
+                             :pri (priOf items) :p (claimPOf items)
                              :reads (listOf (fm/kvGet items ":reads")) :after (listOf (fm/kvGet items ":after"))
                              :channel (let [(c (textAt items ":channel"))] (if (stringEmpty? c) (if backlog lane "free") c))))))))))
 
@@ -208,6 +220,16 @@ fn ! refreshOne! store: String u: st/Task r: PlanRow changed: (List String) -> B
         true)))
 
 ; (:m :ref COND-OWNS-DOC-SERIALISES :do "the store row holds the :owns the ledger row declares and nothing else: the lease is exclusive over exactly these paths, while the right to write the package doc.asn and the asl-know card is added by the conductor when a stage runs (conductor.asl docOwns), so two units of one package hold their leases at the same time; a row that an earlier import stored with the doc.asn appended differs from its ledger row and is rewritten by the refresh")
+; (:m :ref QUEUE-P-KEY :do "a unit whose row carries a positive claim priority gets its cond row at import with :p set, as the conductor's own first row for a queued unit would be (newStamped); an existing cond row is never rewritten, a zero priority writes nothing")
+fn ! seedClaimP! store: String r: PlanRow -> Unit
+  (let [(path (str store "/cond/" r.id ".asn"))]
+    (if (or (<= r.p 0) (fileExists? path)) ()
+      (let [(_ (dirCreate (str store "/cond")))
+            (tmp (str path "." (stringFromInt64 (procSelf)) ".tmp"))
+            (w (fileWrite tmp (str "(:cu :id " (st/q r.id) " :st queued :lane " (st/q r.channel) " :fails 0 :sig \"\" :waited 0 :parked 0 :epoch 0 :branch \"\" :wt \"\" :model \"\" :tokens 0 :costMicro 0 :esc 0 :launched 0 :await \"\" :since " (stringFromInt64 (/ (nowNs) 1000000)) " :p " (stringFromInt64 r.p) ")\n")))
+            (_ (if (and (ok? w) (not (fileExists? path))) (pathRename tmp path) (pathRemove tmp)))]
+        ())))
+
 ; (:m :ref COND4 :do "plan! LEDGER-TEXT STORE BASE DRY: rows to tasks; parked.asn is rewritten from the rows still parked, so a row that gained :owns leaves it at the next import")
 fn ! plan! text: String store: String base: String dry: Bool -> (Result Report String)
   (planIn! text store base dry "free")
@@ -234,7 +256,9 @@ fn ! planIn! text: String store: String base: String dry: Bool lane: String -> (
                                     (err (ownsRefusal r.id r.owns))
                                     (if dry (ok "dry")
                                       (let [(_ (if (fileExists? (str store "/tasks/" r.id ".txt")) (ok ()) (fileWrite (str store "/tasks/" r.id ".txt") r.doc)))]
-                                        (st/put! store (st/Task :id r.id :owns r.owns :reads r.reads :gate r.gate :channel r.channel :model "" :base base :after r.after :st "queued" :epoch 0 :receipt "")))))))
+                                        (let [(put (st/put! store (st/Task :id r.id :owns r.owns :reads r.reads :gate r.gate :channel r.channel :model "" :base base :after r.after :st "queued" :epoch 0 :receipt "")))
+                                            (_ (if (ok? put) (seedClaimP! store r) ()))]
+                                        put))))))
                           (filter (fn [(r PlanRow)] -> Bool (listContains? keep r.id)) fresh)))
             (parkedLines (listAppend (keptParked (resultOr (fileReadString (str store "/parked.asn")) "") (listAppend inStore (map (fn [(r PlanRow)] -> String r.id) rows)))
                                      (map (fn [(p (Pair PlanRow String))] -> String (parkedRow (pairFirst p) (pairSecond p))) needs)))
