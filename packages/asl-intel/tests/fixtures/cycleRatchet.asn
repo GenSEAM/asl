@@ -1,0 +1,3 @@
+(:cycleRatchet
+  :baselineCycles 1
+  :note "package-level import cycles in the minimal two-package fixture (a imports b, b imports a); a mutant that adds a third package importing back into a must raise the count above this baseline")
