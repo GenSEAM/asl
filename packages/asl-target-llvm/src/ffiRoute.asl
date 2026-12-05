@@ -28,8 +28,9 @@ fn foreignInstr? i: ty/SsaInstr -> Bool
 fn instrsOf f: ty/SsaFunction -> (List ty/SsaInstr)
   (fold (fn [(acc (List ty/SsaInstr)) (b ty/SsaBlock)] -> (List ty/SsaInstr) (listAppend acc b.instrs)) (list) f.blocks)
 
+; (:m :ref EMIT-SUPERLINEAR :do "foreign? asks this of every function on each per-module emit; through instrsOf, whose listAppend copies the prefix once per block, it cost O(blocks x instrs), 370 of the 378 s vtbot bookScreen spent in emit (one function of 205657 blocks); a scan block by block builds nothing")
 fn holdsForeign? f: ty/SsaFunction -> Bool
-  (listAny? foreignInstr? (instrsOf f))
+  (listAny? (fn [(b ty/SsaBlock)] -> Bool (listAny? foreignInstr? b.instrs)) f.blocks)
 
 fn foreign? m: ty/SsaModule -> Bool
   (listAny? holdsForeign? m.functions)
