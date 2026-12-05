@@ -2004,7 +2004,22 @@ fn ! implicitAfter! ctx: Ctx u: st/Task -> st/Task
         (if (listEmpty? extra) u (with u :after (listAppend u.after extra))))))
 
 ; (:m :do "returns the in-flight capacity left for the rest of this tick")
+; (:m :do "step! leaves a unit alone when its own row sits in a state no branch of step! acts on: ended, needsPlan, done, or blocked without await rebase; one row read decides, not the whole unit directory")
+fn stepIdle? c: CUnit -> Bool
+  (or (ended? c.st)
+      (and (= (stageName c.st) "")
+           (and (!= c.st "queued") (and (!= c.st "ready") (and (!= c.st "awaitReview") (not (and (= c.st "blocked") (= c.await "rebase"))))))))
+
+fn ! stepRowIdle? dir: String id: String -> Bool
+  (match (fileReadString (cuPath dir id))
+    ((err _) false)
+    ((ok raw) (match (parseCUnit raw) ((ok c) (stepIdle? c)) ((err _) false))))
+
 fn ! step! ctx0: Ctx u0: st/Task cap: Int64 -> Int64
+  (if (stepRowIdle? ctx0.dir u0.id) cap (stepLive! ctx0 u0 cap))
+
+; (:m :do "the step of a unit whose row is not idle: reads the unit directory (the @cu counter) once for this unit")
+fn ! stepLive! ctx0: Ctx u0: st/Task cap: Int64 -> Int64
   (let [(u (implicitAfter! ctx0 u0))
         (ctx (with ctx0 :hold (or ctx0.hold (= (sc/levelRead! ctx0.dir) "stop"))))
         (cus (readCUnits! ctx.dir))
