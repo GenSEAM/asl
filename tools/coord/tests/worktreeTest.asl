@@ -250,6 +250,41 @@ fn ! testWip root: String -> Bool
       (assert (fileExists? (str root "/plain/f.txt")) "and left untouched")
       true))
 
+fn ! testTerminalGc root: String -> Bool
+  (let [(cfg (cfgOf root))
+        (repo (str root "/repo"))
+        (tag (str "wtgcLive" (stringFromInt64 (procSelf))))]
+    (do
+      (assert (match (w/addWt! cfg "tm1" "") ((ok _) true) ((err _) false)) "merged unit worktree added")
+      (assert (match (w/addWt! cfg "tm2" "") ((ok _) true) ((err _) false)) "second terminal worktree added")
+      (assert (match (w/addWt! cfg "tm3" "") ((ok _) true) ((err _) false)) "third terminal worktree added")
+      (assert (match (w/addWt! cfg "tready" "") ((ok _) true) ((err _) false)) "ready unit worktree added")
+      (assert (match (w/addWt! cfg "tlive" "") ((ok _) true) ((err _) false)) "live unit worktree added")
+      (assert (match (w/addWt! cfg "tahead" "") ((ok _) true) ((err _) false)) "unreached unit worktree added")
+      (assert (put (str root "/wts/asex-tahead/work.txt") "w\n") "unreached work written")
+      (assert (!= (resText (w/wipCommit! cfg "tahead" "stopped")) "") "unreached work committed")
+      (assert (= (sh "." (list "sh" "-c" (str "cd " root "/wts/asex-tlive && (setsid timeout 40 sh -c 'sleep 41; true' " tag " >/dev/null 2>&1 &)"))).exit 0) "a process stands in the live worktree")
+      (assert (w/cwdHeld? (str root "/wts/asex-tlive")) "cwdHeld sees the process")
+      (assert (not (w/cwdHeld? (str root "/wts/asex-tm1"))) "cwdHeld is false for a quiet tree")
+      (let [(rows (w/terminalGc! cfg (list "tm1" "tlive" "tahead" "tgone" "main" "train") 5))
+            (rows2 (w/terminalGc! cfg (list "tm1" "tm2" "tm3") 1))
+            (rows3 (w/terminalGc! cfg (list "tm1" "tlive" "tahead") 5))]
+        (do
+          (assert (= (listLength rows) 2) "merged and unreached removed; live, absent and protected skipped")
+          (assert (listAny? (fn [(r String)] -> Bool (and (stringStartsWith? r "(:wtGc :unit tm1 :path ") (stringContains? r " :bytes "))) rows) "journal row names unit, path and bytes")
+          (assert (not (fileExists? (str root "/wts/asex-tm1"))) "merged worktree removed")
+          (assert (not (fileExists? (str root "/wts/asex-tahead"))) "unreached worktree removed")
+          (assert (fileExists? (str root "/wts/asex-tlive")) "worktree with a live cwd kept")
+          (assert (fileExists? (str root "/wts/asex-tready")) "ready unit worktree kept")
+          (assert (= (gitOut repo (list "rev-parse" "--verify" "refs/heads/sh/tm1")) (gitOut repo (list "rev-parse" "main"))) "merged branch kept")
+          (assert (!= (gitOut repo (list "rev-parse" "--verify" "refs/rescue/tahead")) "") "unreached head saved under refs/rescue")
+          (assert (= (gitOut repo (list "rev-parse" "refs/rescue/tahead")) (gitOut repo (list "rev-parse" "refs/heads/sh/tahead"))) "rescue ref holds the unit head")
+          (assert (!= (gitOut repo (list "rev-parse" "--verify" "refs/heads/sh/tahead")) "") "unreached branch kept")
+          (assert (= (gitOut repo (list "rev-parse" "-q" "--verify" "refs/rescue/tm1")) "") "no rescue ref for a reached head")
+          (assert (= (listLength rows2) 1) "at most max removals per call")
+          (assert (= (listLength rows3) 0) "idempotent: a second pass removes nothing more")
+          (let [(_ (sh "." (list "pkill" "-f" tag)))] true)))))
+
 fn ! runTests -> Bool
   (let [(root (scratch))]
     (do (assert (fixture root) "fixture repository built")
@@ -258,6 +293,8 @@ fn ! runTests -> Bool
         (assert (testWip root) "wip commit")
         (assert (fixture (str root "/gc")) "gc fixture repository built")
         (assert (testGc (str root "/gc")) "gc and audit")
+        (assert (fixture (str root "/tg")) "terminal gc fixture built")
+        (assert (testTerminalGc (str root "/tg")) "terminal gc")
         (assert (fixture (str root "/lg")) "link fixture built")
         (assert (testLinkCore (str root "/lg")) "link guard core")
         (assert (= (sh "." (list "rm" "-rf" root)).exit 0) "fixture removed")

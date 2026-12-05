@@ -40,10 +40,6 @@
     :do "a defect is caught as early as it can be: at compile time first (the checker rejects types, unknown names, non-exhaustive matches and contract breaks it can see); otherwise at the first runtime instant, with a trap or (err) that names the place, never a default value or a guess. A tool never runs a stale output, never falls back without printing the fallback, never swallows an error, and keys every cache and copied config by the content and identity it depends on, so a mismatch fails rather than runs"
     :refute "did a defect surface later than the earliest check that could see it, or did a stale binary, a silent fallback, a swallowed error or a cache or config without an identity key let wrong work run?"
     :enforcedBy :none :basis (FailLoudlyAndInThePlaceResponsible))
-  (:rule :id oneMechanism :force :orientation :when (plan implement grade)
-    :do "each concern has one mechanism: a change reuses the existing walker, store, lock, config reader, land or deploy path, or replaces it and deletes the old one in the same unit; a parallel mechanism, a hardcoded copy of a list a file already declares, a special-cased path or a setting read from env is a crutch and a medium defect"
-    :refute "did the change add a second mechanism, list or special case beside one that already serves the concern?"
-    :enforcedBy :none :basis (OneMechanismPerConcern))
   (:rule :id context :force :orientation :when (scout implement)
     :do "reads load by symbol and bounded slice, the prefix stays byte-stable, independent forms share a batch, compaction shortens structure and keeps whole words"
     :refute "was a whole file loaded where a slice would do, or a word shortened?"

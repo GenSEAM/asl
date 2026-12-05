@@ -1,5 +1,5 @@
 (module asl-tools/coord/worktree
-  :x [Cfg Wt Entry Act safeUnit? wtPath parseWorktrees listWt! addWt! saveAheadBranch! saveDiscardedBranch! newestLost! aheadOf! rescueBranch! isWorktreeOf! secretUntracked! outsideUntracked! wipCommitOwned! wipCommitAt! wipCommit! pinFile removeWt! protectedUnit? ageSec! gcWt! auditWt! main linkHit! pathBlock!]
+  :x [terminalGc! cwdHeld? Cfg Wt Entry Act safeUnit? wtPath parseWorktrees listWt! addWt! saveAheadBranch! saveDiscardedBranch! newestLost! aheadOf! rescueBranch! isWorktreeOf! secretUntracked! outsideUntracked! wipCommitOwned! wipCommitAt! wipCommit! pinFile removeWt! protectedUnit? ageSec! gcWt! auditWt! main linkHit! pathBlock!]
   :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/egress :a eg) (asl-tools/vcs/git :a gv)])
 
 (schema Cfg
@@ -428,6 +428,56 @@ fn ! auditWt! cfg: Cfg keep: (List String) olderSec: Int64 -> (Result (Pair Int6
       (let [(stale (filter (fn [(a Act)] -> Bool (and (or (= a.verdict "merged") (= a.verdict "dirtyMerged")) (> a.age olderSec))) acts))]
         (ok (pair (if (listEmpty? stale) 0 1)
                   (str "(:wtAudit :olderSec " olderSec " :stale (" (stringJoin (map actRow stale) " ") ") :count " (listLength stale) ")"))))))
+
+; (:m :ref WT-GC-TERMINAL :do "node2 2026-12-05: 90 percent disk, 45 GB in 98 unit worktrees; a merge removes its worktree but a close as closedUnmerged or superseded never did, and gcWt! ran only from the CLI. cwdHeld? is true when any process has its working directory inside path, read from /proc, so a live shell or writer keeps its tree")
+fn ! cwdHeld? path: String -> Bool
+  (let [(real (realPath! path))]
+    (and (not (stringEmpty? real))
+      (listAny? (fn [(p String)] -> Bool
+                  (and (listAll? (fn [(c String)] -> Bool (stringContains? "0123456789" c)) (stringChars p))
+                       (underDir? real (realPath! (str "/proc/" p "/cwd")))))
+                (resultOr (dirList "/proc") (list)))))
+
+fn ! bytesOf! path: String -> Int64
+  (let [(r (run! (list "du" "-sk" path)))
+        (kb (optionOr (stringToInt64 (optionOr (listHead (stringSplit (stringTrim r.out) "\t")) "")) 0))]
+    (* kb 1024))
+
+; (:m :ref WT-GC-TERMINAL :do "a unit branch whose head neither dev nor main holds is saved as refs/rescue/UNIT (another name with the short sha when that ref sits at another commit) before its worktree goes; the branch itself is never deleted")
+fn ! saveRescueRef! cfg: Cfg unit: String path: String -> (Result String String)
+  (let [(b (git! cfg.repo (list "rev-parse" "-q" "--verify" (str "refs/heads/sh/" unit "^{commit}"))))
+        (h (git! path (list "rev-parse" "HEAD")))
+        (sha (stringTrim (if (= b.exit 0) b.out h.out)))]
+    (cond
+      ((stringEmpty? sha) (err "head unreadable"))
+      ((not (aheadOf! cfg.repo sha (list))) (ok ""))
+      (else
+        (let [(have (git! cfg.repo (list "rev-parse" "-q" "--verify" (str "refs/rescue/" unit))))
+              (name (if (or (!= have.exit 0) (= (stringTrim have.out) sha)) (str "refs/rescue/" unit) (str "refs/rescue/" unit "-" (optionOr (stringSlice sha 0 8) sha))))
+              (u (gv/pinRef! cfg.repo name sha))]
+          (if u (ok name) (err (str "pinRef failed: " name)))))))
+
+fn ! gcOne! cfg: Cfg unit: String -> String
+  (let [(path (wtPath cfg unit))
+        (bytes (bytesOf! path))]
+    (match (saveRescueRef! cfg unit path)
+      ((err e) (str "(:wtGcFail :unit " unit " :step rescue :err " (q e) ")"))
+      ((ok _)
+        (match (removeWt! cfg unit true)
+          ((err e) (str "(:wtGcFail :unit " unit " :step remove :err " (q e) ")"))
+          ((ok r) (if (stringStartsWith? r "(:wtRemoved")
+                    (str "(:wtGc :unit " unit " :path " (q path) " :bytes " (stringFromInt64 bytes) ")")
+                    (str "(:wtGcFail :unit " unit " :step remove :err " (q r) ")")))))))
+
+; (:m :ref WT-GC-TERMINAL :do "the worktrees of the given terminal units (merged, closedUnmerged, superseded), at most max a call: a registered worktree of the repo at base/prefixUNIT, protected units and trees a process stands in are left; the branch stays, a head dev and main lack is saved as refs/rescue first; one (:wtGc :unit :path :bytes) row per removal, one (:wtGcFail ...) per failure; already removed units cost one stat")
+fn ! terminalGc! cfg: Cfg ids: (List String) max: Int64 -> (List String)
+  (let [(cands (listTake (filter (fn [(u String)] -> Bool
+                                    (and (safeUnit? u)
+                                      (and (not (protectedUnit? u))
+                                        (and (fileExists? (wtPath cfg u))
+                                          (and (not (cwdHeld? (wtPath cfg u))) (isWorktreeOf! cfg (wtPath cfg u)))))))
+                                  ids) max))]
+    (map (fn [(u String)] -> String (gcOne! cfg u)) cands))
 
 fn flagArg args: (List String) name: String -> (Option String)
   (match (listHead args)
