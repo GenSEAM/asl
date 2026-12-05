@@ -1,0 +1,6 @@
+(:lock
+  :id hostTools
+  :checkedOn "2026-12-05"
+  :python "python3"
+  :hostTools ("fileReadString" "fileWrite" "envGet" "procSelf" "dirList" "pathRemove" "dirCreate" "fileSize")
+  :absentInPy ("fileReadString" "fileWrite" "envGet" "procSelf" "dirList" "pathRemove" "dirCreate" "fileSize"))
