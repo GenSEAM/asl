@@ -5460,7 +5460,7 @@ fn mergeLimitOf row: String -> Int64
     2700)
 
 fn trainArgvAll devRepo: String branches: (List String) row: String -> (List String)
-  (listAppend (listAppend (listAppend (list (str devRepo "/bin/asl") "train") (listAppend branches (list "--onto" "HEAD" "--repo" devRepo "--commit"))) (trainJobsArgs row)) (list "--limit-s" (n (mergeLimitOf row))))
+  (listAppend (listAppend (listAppend (list (str devRepo "/bin/asl") "train") (listAppend branches (list "--onto" "HEAD" "--repo" devRepo "--commit"))) (trainJobsArgs row)) (list "--store" (ledgerStoreOf devRepo) "--limit-s" (n (mergeLimitOf row))))
 
 ; (:m :ref ADMIT-IS-MERGE :do "the merge train gets the admission logs of its units as --admitted: it skips what an admission proved green when the drift since the admitted tree reaches none of it and no toolchain file moved (train admitReuse!); no log, no flag")
 fn admittedArgs logs: (List String) -> (List String)
