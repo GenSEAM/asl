@@ -7868,7 +7868,7 @@ fn ! realMergeCheck! rc: RealCfg c: CUnit base: String -> (Pair Int64 String)
 
 ; (:m :ref MERGECHECK-HOLD-TIMEOUT :do "the options of the conductor's merge check: --reuse-head on, so the head consistency rows a train or an earlier check saved for the same tool, base, tree and merge base with main are taken instead of an uncached audit of 8000 files that does not fit the step under load (it was never set, so only the train item reused)")
 fn mergeCheckOpts rc: RealCfg c: CUnit base: String -> mc/Opts
-  (mc/Opts :repo rc.devRepo :base base :head c.branch :cli (str rc.devRepo "/bin/asl") :totalS rc.mergeCheckSec :stepS (mergeCheckStepS rc.mergeCheckSec) :cache (str rc.home "/.asl/run/mergeCheck") :reuseHead true)
+  (mc/Opts :repo rc.devRepo :base base :head c.branch :store (ledgerStoreOf rc.devRepo) :cli (str rc.devRepo "/bin/asl") :totalS rc.mergeCheckSec :stepS (mergeCheckStepS rc.mergeCheckSec) :cache (str rc.home "/.asl/run/mergeCheck") :reuseHead true)
 
 ; (:m :ref MERGECHECK-HOLD-TIMEOUT :do "the items of the :unverified list of a receipt, whole, not cut to 300 chars: the text between the quotes of each entry; empty when the receipt has none")
 fn unverifiedItems receipt: String -> (List String)

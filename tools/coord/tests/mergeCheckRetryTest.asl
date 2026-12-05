@@ -54,6 +54,7 @@ fn ! runTests -> Bool
         (assert (= (vOf rEx2) "hold") "a check that could not run (exit 2) holds")
         (assert (and (= afterRetry.st "merging") (= afterRetry.fails 0) (stringEmpty? afterRetry.await)) (str "finish! keeps a recheck merging, no failure, no hold mark: " afterRetry.st " " afterRetry.await))
         (assert o.reuseHead "the conductor's merge check takes the head consistency rows a train saved (--reuse-head)")
+        (assert (= o.store "/r/.asl/mem/work") (str "the conductor merge check resolves meta refs in the dev clone ledger store like admit and train (META-STORE-IN-ADMIT): " o.store))
         (assert markerKept "the retry mark lives in runs/ under runPath")
         (assert (and (= (vOf rLong) "hold") (cd/mergeTimeoutOnly? (timeoutReceipt "h" tmo)) (not (cd/mergeTimeoutOnly? (timeoutReceipt "h" longTmo)))) (str "a non-timeout item past 300 chars still holds: " (vOf rLong)))
         (assert (= (vOf rSub) "hold") (str "an item that only contains the word timeout is no timeout: " (vOf rSub)))
