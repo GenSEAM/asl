@@ -1,4 +1,4 @@
-(module asl-forms/memOp :x [memStep! strictTouched flushTargets] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/taskLedger :a tl) (asl-syntax/asl/asn :a asn) (asl-syntax/asl/paren :a prn) (asl-syntax/asl/lex :a lx) (asl-syntax/core/tree :a tr)])
+(module asl-forms/memOp :x [memStep! strictTouched flushTargets] :i [(asl-forms/kernel :a k) (asl-forms/vfs :a v) (asl-forms/taskLedger :a tl) (asl-forms/memFind :a mf) (asl-syntax/asl/asn :a asn) (asl-syntax/asl/paren :a prn) (asl-syntax/asl/lex :a lx) (asl-syntax/core/tree :a tr)])
 
 (schema MemRow (:f raw String) (:f id String) (:f start Int64) (:f end Int64))
 
@@ -380,6 +380,12 @@ fn rowIssues v: asn/AsnValue -> (List String)
 fn fieldIssues rv: asn/AsnValue field: String val: asn/AsnValue -> (List String)
   (match (taskFields rv) ((some _) (tl/taskFieldIssue field (tl/valText val))) ((none) (list)))
 
+fn ! warnDup out: k/EditOutcome warn: String -> k/EditOutcome
+  (if (> out.errCount 0) out
+    (let [(l (optionOr (listHead out.lines) "")) (n (stringLength l))]
+      (do (eprintln (str "asl: mem add: likely duplicate " warn))
+          (k/EditOutcome :lines (list (str (optionOr (stringSlice l 0 (- n 1)) "") " :dedup \"warn\" :dedupSees \"disk and rows staged in this transaction\" " warn ")")) :errCount 0))))
+
 fn addOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
   (let [(rel (k/kwOr kw "file" "")) (row (k/kwOr kw "row" "")) (parsed (asn/asnRead row))]
     (cond
@@ -389,7 +395,13 @@ fn addOp! id: Int64 root: String kw: (Map String String) -> k/EditOutcome
       (else (let [(key (rowIdLexical row))]
         (if (stringEmpty? key) (fail id ":ERR_INVALID_ROW" "row must have an id")
           (let [(issues (rowIssues (resultOr parsed (asn/asnNil))))]
-            (if (listEmpty? issues) (stageRow! id root rel key row true)
+            (if (listEmpty? issues) (let [(staged (match (stagedRows! root rel (memPath root rel)) ((ok p) (pairFirst p)) ((err _) "")))
+                  (hits (mf/dupOpen! root rel staged row key (k/kwOr kw "overrides" "")))
+                  (mode (k/kwOr kw "dedup" "warn"))]
+              (cond
+                ((listEmpty? hits) (stageRow! id root rel key row true))
+                ((= mode "refuse") (mf/dupRefusal id (listTake hits (min 3 (listLength hits)))))
+                (else (warnDup (stageRow! id root rel key row true) (mf/dupWarn (listTake hits (min 3 (listLength hits))))))))
               (fail id ":ERR_TASK_SCHEMA" (str "task row refused: " (stringJoin issues ", "))))))))))
 
 
@@ -533,7 +545,8 @@ fn memStepIn! root: String id: Int64 kw: (Map String String) args: (List String)
       ((= op "query") (queryOp id root kw))
       ((= op "put") (putOp! id root kw))
       ((= op "set") (setOp! id root kw))
+      ((= op "find") (mf/findOp! id root kw))
       ((= op "add") (addOp! id root kw))
       ((= op "audit") (auditOp! id root kw))
       ((= op "move") (moveOp! id root kw))
-      (else (fail id ":ERR_INVALID_OP" "mem op must be list, get, query, put, set, add, audit, or move"))))
+      (else (fail id ":ERR_INVALID_OP" "mem op must be list, get, query, find, put, set, add, audit, or move"))))

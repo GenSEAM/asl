@@ -1,4 +1,4 @@
-(module asl-forms/main :x [main mainText! runPayload! runPayloadText! workspaceFor! Drive driveOutcome! driveExitCode] :i [(asl-forms/kernel :a k) (asl-forms/wire :a w) (asl-forms/ops :a ops) (asl-coord/claims :a coord)])
+(module asl-forms/main :x [main mainText! runPayload! runPayloadText! workspaceFor! Drive driveOutcome! driveExitCode] :i [(asl-forms/kernel :a k) (asl-forms/wire :a w) (asl-forms/ops :a ops) (asl-coord/claims :a coord) (asl-forms/usage :a us)])
 
 
 (schema Drive (:f lines (List String)) (:f failed (List Bool)) (:f heads (List String)) (:f errs Int64) (:f stop String))
@@ -248,7 +248,7 @@ fn ! payloadText! args: (List String) -> (Result String String)
         (if (stringEmpty? path) (err "-f needs a FILE of forms") (match (fileReadString path) ((ok t) (ok t)) ((err e) (err (str path ": " e)))))))
     (else (ok (stringJoin args " "))))
 
-fn ! mainText! args: (List String) -> (Pair String Int64)
+fn ! mainRun! args: (List String) -> (Pair String Int64)
   (let [(hasRoot (= (optionOr (listHead args) "") "--root"))
         (rootArg (if hasRoot (optionOr (listGet args 1) "") ""))
         (payloadArgs (if hasRoot (listDrop args 2) args))
@@ -258,6 +258,14 @@ fn ! mainText! args: (List String) -> (Pair String Int64)
       (match (payloadText! payloadArgs)
         ((err e) (pair (str "(:error :code ERR_READ_FAILED :message \"" (k/escapeAsnVal e) "\")\n") 2))
         ((ok payload) (runPayloadText! (workspaceFor! rootArg) payload)))))
+
+fn clientFlag args: (List String) -> String
+  (if (= (optionOr (listHead args) "") "--client") (optionOr (listGet args 1) "") "")
+
+; (:m :ref TOOL-USAGE-ROW :do "the native forms entry times every call and appends one usage row; the client comes from a leading --client NAME flag, else ASL_AGENT, else unknown; a failed row write never changes the output or the exit code")
+fn ! mainText! args: (List String) -> (Pair String Int64)
+  (let [(client (clientFlag args)) (rest (if (stringEmpty? client) args (listDrop args 2))) (t0 (nowNs)) (r (mainRun! rest))]
+    (do (us/recordUsage! client (stringJoin rest " ") (pairFirst r) (pairSecond r) (/ (- (nowNs) t0) 1000000)) r))
 
 fn ! main args: (List String) -> (Result Int64 String)
   (let [(result (mainText! args))]

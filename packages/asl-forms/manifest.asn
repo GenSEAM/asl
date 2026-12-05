@@ -30,6 +30,8 @@
    "asl-forms/foreignBlock"
    "asl-forms/taskLedger"
    "asl-forms/memOp"
+   "asl-forms/memFind"
+   "asl-forms/usage"
    "asl-forms/mutantOp"
  ]
- :dependencies ["aslGateway" "asl-runtime" "asl-parser" "asl-checker" "asl-json" "asl-intel" "asl-proc" "asl-syntax" "asl-coord" "asl-gates" "asl-html" "asl-target-js" "asl-target-py" "asl-target-go" "asl-ir" "asl-know"])
+ :dependencies ["aslGateway" "asl-runtime" "asl-parser" "asl-checker" "asl-json" "asl-intel" "asl-proc" "asl-syntax" "asl-coord" "asl-gates" "asl-html" "asl-target-js" "asl-target-py" "asl-target-go" "asl-ir" "asl-know" "asl-mem"])
