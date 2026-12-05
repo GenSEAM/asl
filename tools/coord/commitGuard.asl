@@ -1,5 +1,5 @@
 (module asl-tools/coord/commitGuard
-  :x [esc1 clearStaleMutex! lockRun! olderThanMin? sweepOne! dirtyContext! stableDir! tryLock! exportSlots pruneExport! exportStagedWith! inPlaceOk! sweepStale! configStr exportBase! recordText! guardIndex! guardIndexWith! warmRows! checkBinOf defaultWarmS cfgFor! scaledSecs! configNum Cfg Hit Receipt defaultCfg flagVal hasFlag chunkRows statusOf Added exportStaged! exportHits hitBlocks? parseNameStatus addedLines messageHits conflictHits secretLine? secretHits ignoredHits foreignHit! gather! receipt report! run! guard! commit! main leaseHits leaseGuard! leaseDirFor conductorStore!]
+  :x [esc1 clearStaleMutex! lockRun! olderThanMin? sweepOne! dirtyContext! stableDir! tryLock! exportSlots pruneExport! exportStagedWith! inPlaceOk! sweepStale! configStr exportBase! recordText! guardIndex! guardIndexWith! guardIndexWarm! warmOnce! warmRows! checkBinOf defaultWarmS cfgFor! scaledSecs! configNum Cfg Hit Receipt defaultCfg flagVal hasFlag chunkRows statusOf Added exportStaged! exportHits hitBlocks? parseNameStatus addedLines messageHits conflictHits secretLine? secretHits ignoredHits foreignHit! gather! receipt report! run! guard! commit! main leaseHits leaseGuard! leaseDirFor conductorStore!]
   :i [(asl-gates/auditForeign :a af) (asl-gates/dyck :a dyck) (asl-regex/regex :a rx) (asl-tools/fleet/run :a fr) (asl-text/string :a ts) (asl-tools/coord/store :a st)])
 
 ; (:m :ref COMMIT-GUARD :do "the earliest consistency check, run by the own commit entry (commit!, asl run commitGuard.asl commit --msg M -- PATH...) and by in-process callers (guard!); no git hook: staged (or --range A..B) ASL and ASN balance, asl check per .asl file, foreign growth against the foreignBaseline audit foreign reads, one ASN message line, conflict markers, ignored paths and secret-looking values; one ASN receipt, exit 1 blocks, --warn never blocks")
@@ -17,7 +17,8 @@
   (:f gitS Int64)
   (:f indexFile String :default "")
   (:f checkBin String :default "")
-  (:f warmS Int64 :default 600))
+  (:f warmS Int64 :default 600)
+  (:f warmMarker String :default ""))
 
 (schema Hit
   (:f rule String)
@@ -250,6 +251,14 @@ fn checkBinOf cfg: Cfg -> String
 ; (:m :ref WORKTREE-COLD-CACHE :do "adopted 600 s for the one warm-up check that precedes the per-file checks, so a cold native cache is built once under a deadline that fits a build, then the per-file deadlines hold; a workspace tunes it with :commitGuardWarmS N in aslRoot/.asl.config.asn, never an env var")
 fn defaultWarmS -> Int64
   600
+
+; (:m :ref TRAIN-DERIVED-COLD-CLI :do "the warm-up probe once per marker: with a marker path (a train passes one per scratch) a probe that found the toolchain answering writes the marker and every later judge of that train skips the probe, so a train of N branches probes once instead of N times (about 50 s each on node2); no marker keeps one probe per judge; a failed probe writes nothing")
+fn ! warmOnce! cfg: Cfg src: String files: (List String) -> (List Hit)
+  (if (or (listEmpty? files) (and (not (stringEmpty? cfg.warmMarker)) (fileExists? cfg.warmMarker)))
+    (list)
+    (let [(rows (warmRows! cfg src files))
+          (_ (if (and (listEmpty? rows) (not (stringEmpty? cfg.warmMarker))) (fileWrite cfg.warmMarker "warm\n") (ok ())))]
+      rows))
 
 ; (:m :ref WORKTREE-COLD-CACHE :do "one asl check of a trivial module bounded by warmS: no rows when the toolchain answers; otherwise every file is unchecked and the row names the cause (toolchain warm-up) instead of a per-file timeout")
 fn ! warmRows! cfg: Cfg src: String files: (List String) -> (List Hit)
@@ -552,7 +561,7 @@ fn ! gather! cfg: Cfg -> (Pair Int64 (List Hit))
         (aslGood (filter (fn [(p String)] -> Bool (and (aslPath? p) (not (listContains? balBad p)))) paths))
         (goodIn (filter (fn [(p String)] -> Bool (listContains? inPl p)) aslGood))
         (goodEx (filter (fn [(p String)] -> Bool (not (listContains? inPl p))) aslGood))
-        (warm (if (not (listEmpty? exRow)) (list) (warmRows! cfg src aslGood)))
+        (warm (if (not (listEmpty? exRow)) (list) (warmOnce! cfg src aslGood)))
         (chk (if (or (not (listEmpty? exRow)) (not (listEmpty? warm))) warm (let [(dl (+ t0 (* (+ cfg.totalS (+ (- (scaledSecs! cfg src goodEx) cfg.perFileS) (- (scaledSecs! cfg cfg.repo goodIn) cfg.perFileS))) 1000)))]
                                                                                        (listAppend (checkLoop! cfg cfg.repo cfg.repo (chunksOf goodIn 10) dl (list)) (checkLoop! cfg cfg.aslRoot src (chunksOf goodEx 10) dl (list))))))
         (bt (readText! (str cfg.repo "/scripts/audit/foreignBaseline.asn")))
@@ -614,9 +623,13 @@ fn ! guardIndex! repo: String aslRoot: String paths: (List String) msg: String w
 
 ; (:m :ref WORKTREE-COLD-CACHE :do "guardIndex! with the checks run by toolRoot's bin/asl (a warm tree) in the commit's aslRoot; an empty toolRoot is the aslRoot's own binary")
 fn ! guardIndexWith! repo: String aslRoot: String toolRoot: String paths: (List String) msg: String warn: Bool indexFile: String -> Receipt
+  (guardIndexWarm! repo aslRoot toolRoot paths msg warn indexFile "")
+
+; (:m :ref TRAIN-DERIVED-COLD-CLI :do "guardIndexWith! with the warm-up marker path of warmOnce!; empty is one probe per call")
+fn ! guardIndexWarm! repo: String aslRoot: String toolRoot: String paths: (List String) msg: String warn: Bool indexFile: String warmMarker: String -> Receipt
   (let [(base (cfgFor! repo aslRoot))
         (cfg (Cfg :repo repo :aslRoot aslRoot :range "" :msg msg :hasMsg true :paths paths :warn warn :perFileS base.perFileS :totalS base.totalS :gitS base.gitS :indexFile indexFile
-                  :checkBin (if (stringEmpty? toolRoot) "" (str toolRoot "/bin/asl")) :warmS base.warmS))]
+                  :checkBin (if (stringEmpty? toolRoot) "" (str toolRoot "/bin/asl")) :warmS base.warmS :warmMarker warmMarker))]
     (judge! cfg))
 
 fn ! judge! cfg: Cfg -> Receipt
