@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [leakMissing profileModeRows! testKeyIn! keyCtxIn! keyWith! KeyCtx treeDirty? reusedIn! reusedVerdict! recordRunIn! recordRun! rowExecuted cpuOutFor checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps closureDepsPinned manifestTextWith exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [leaseHit! leakMissing profileModeRows! testKeyIn! keyCtxIn! keyWith! KeyCtx treeDirty? reusedIn! reusedVerdict! recordRunIn! recordRun! rowExecuted cpuOutFor checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps closureDepsPinned manifestTextWith exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag) (asl-tools/fleet/buildCap :a bcap)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -2451,6 +2451,17 @@ fn ! compileSeparateAt! cap: Int64 cDir: String path: String src: String slot: S
                                  (let [(_ (telemetry (str "NATIVE-PRELUDE-PHASES :prepareMs " (ms (- preludeEnd preludeStart)))))]
                                    (linkUnits! slot bin deps pCompRes.obj unitResults darwin facts t0 t1 t2))))))))))))))))))
 
+; (:m :ref NATIVETEST-CACHE-GC-NODE2 :do "a cache hit leases the entry before anything execs it: the variant dir, its binary and the key dir above it get mtime now, so a gc that ranks entries by the key dir or the binary file (not only the tree walk) sees a binary in use; the stamp of the binary doubles as the existence check: a binary a gc removed between the hit and this call makes the lookup a miss (rebuild), never an exec of a missing path")
+fn ! leaseHit! slot: String mode: String -> Bool
+  (let [(now (nowNs))
+        (parts (stringSplit slot "/"))
+        (keyDir (stringJoin (listTake parts (- (listLength parts) 1)) "/"))]
+    (if (ok? (fileUtime (str slot "/" mode) now))
+      (let [(_ (fileUtime slot now))
+            (_ (if (stringEmpty? keyDir) (ok ()) (fileUtime keyDir now)))]
+        true)
+      false))
+
 fn ! lookup slot: String mode: String -> (Option Built)
   (match (fileReadString (str slot "/manifest"))
     ((err _) (none))
@@ -2460,7 +2471,7 @@ fn ! lookup slot: String mode: String -> (Option Built)
                    ((and (= (manifestKind text) "binary")
                          (and (fileExists? (str slot "/" mode))
                               (match (fileStat (str slot "/" mode)) ((ok st) (> st.size 0)) ((err _) false))))
-                    (do (fileUtime slot (nowNs)) (some (Built :binary (some (str slot "/" mode)) :reason "" :cache "hit" :recompiled (list) :reused (manifestFiles text) :depsMs 0 :asl1Ms 0 :clangMs 0))))
+                    (if (leaseHit! slot mode) (some (Built :binary (some (str slot "/" mode)) :reason "" :cache "hit" :recompiled (list) :reused (manifestFiles text) :depsMs 0 :asl1Ms 0 :clangMs 0)) (none)))
                    ((= (manifestKind text) "fallback")
                     (some (Built :binary (none) :reason (str (resultOr (fileReadString (str slot "/reason")) "reason unreadable") " (cached)") :cache "fallback-hit" :recompiled (list) :reused (list) :depsMs 0 :asl1Ms 0 :clangMs 0)))
                    (else (none))))))
