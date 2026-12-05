@@ -57,7 +57,7 @@ fn goalsSection -> h/Node
   (band " sunken" "goals" "01" "Goals" "Six goals, each with its status." "Six goals, in the order we work on them. Each is marked with what works today, what is partial and what is only planned, so you can check us against the repository."
     [(h/div [(h/cls "grid three")]
       [(costCell "01 · Safe" "Mistakes stop before they run" "No nil and no exceptions: a missing value or a failure is an ordinary value the program has to handle. Unbalanced brackets, unknown names and wrong argument counts are rejected by the checker, and integer overflow or division by zero stops the program." "Works today")
-       (costCell "02 · Frugal" "Less model work per change" "The asl toolbelt gives an agent a navigable representation of its own program — the exact definition, its uses, its neighbours — instead of a wall of file contents, applies exact edits and reports whether the file still parses. How much model usage this saves is not measured yet: the experiment is written down and has not been run." "Tools work · saving not measured")
+       (costCell "02 · Frugal" "Less model work per change" "The asl toolbelt hands an agent one function instead of a whole file, applies exact edits and reports whether the file still parses. How much model usage this saves is not measured yet: the experiment is written down and has not been run." "Tools work · saving not measured")
        (costCell "03 · Many runtimes" "One language, several runtimes" "The same source compiles through LLVM to native code and to WebAssembly, which is how this page runs. A JavaScript target is experimental; the Python and Go targets are prototypes." "Native and wasm work · others early")
        (costCell "04 · Compiled" "A compiler written in its own language" "The ASL compiler is written in ASL and compiles itself through LLVM. It is verified on macOS; Linux seeds exist and are not verified yet, Windows is not started. We publish no speed comparison with other languages yet." "Partial · no benchmarks yet")
        (costCell "05 · Web and systems" "From a browser tab to a native tool" "The site you are reading is an ASL program compiled to WebAssembly. Native programs have files, processes and network access. Calling libraries written in other languages is planned." "Partial · foreign calls planned")
@@ -113,10 +113,10 @@ fn step command: String does: String -> h/Node
   (h/li [] [(h/code [] [(h/text command)]) (h/span [] [(h/text does)])])
 
 fn toolbeltSection -> h/Node
-  (band "" "toolbelt" "04" "The toolbelt" "The program as one navigable space." "Inside a git repository the toolbelt gives an agent a working representation of its own program: query a symbol, read its exact definition, follow its mentions, stage an edit and check it — several forms to one call, and no context the agent did not ask for."
+  (band "" "toolbelt" "04" "The toolbelt" "Read a function, not a file." "Inside a git repository an agent queries symbols, reads exact definitions, stages edits, checks them and writes them, several forms to a call."
     [(h/ol [(h/cls "steps")]
-      [(step "asl '(:query :text \"handleRequest\")'" "Ask for a symbol by name: the answer is its definitions, its uses and a count of mentions elsewhere — a map of the program, not a directory listing.")
-       (step "asl '(:read :file \"src/server.asl\" :symbol \"handleRequest\")'" "Move to the exact definition with its line range; the rest of the program stays out of context until asked for.")
+      [(step "asl '(:query :text \"handleRequest\")'" "Find the definitions and uses of a symbol in code, with a count of mentions elsewhere.")
+       (step "asl '(:read :file \"src/server.asl\" :symbol \"handleRequest\")'" "Read one function with its line range instead of the whole file.")
        (step "asl '(:edit :file \"src/server.asl\" :old \"…\" :new \"…\")'" "Stage an exact replacement; the receipt says whether the file still parses.")
        (step "asl '(:diff) (:check :file \"src/server.asl\")'" "Inspect the staged change and run the checker in one call.")
        (step "asl '(:flush)'" "Write the staged edits, each file atomically, or (:discard) to drop them.")])])
