@@ -23,6 +23,21 @@ fn configText dir: String cap: String route: String -> String
        " :profiles ((:profile :id default :routes ((:intent solo :chain (m1)" route ") (:intent any :chain (m1 m2)))))"
        " :uses ((:use :for default :profile default)))")
 
+fn warnCfg cap: String maxTokens: String -> String
+  (str "(:gateway :v 2 :providers ((:provider :id test :kind openai :base \"https://example.test/v1\" :keyEnv \"TEST_KEY\" :retry (:max 0 :emptyLength 1 :reasoningCap " cap ")))"
+       " :models ((:model :id fl :provider test :name \"flash\" :effort low :reasoning true :stream true :maxTokens " maxTokens "))"
+       " :intents ((:intent :id solo))"
+       " :profiles ((:profile :id default :routes ((:intent solo :chain (fl)))))"
+       " :uses ((:use :for default :profile default)))")
+
+fn warnsOf cap: String maxTokens: String -> (List String)
+  (match (c/gatewayProfilesLoadText! "/test" true (ok (warnCfg cap maxTokens)) "")
+    ((ok t) t.warnings)
+    ((err e) (list e)))
+
+fn capWarned? ws: (List String) -> Bool
+  (listAny? (fn [(w String)] -> Bool (stringContains? w "fl: :reasoningCap")) ws)
+
 fn testEnv -> (Map String String)
   (mapSet (mapEmpty) "TEST_KEY" "test-key")
 
@@ -108,4 +123,9 @@ fn ! runTests -> Bool
                 "the route effort replaces the row's low, not adds to it")
         (assert (match badRoute ((err e) (and (stringContains? e ":effort must be one of") (stringContains? e ":reasoningCap must be a positive integer"))) ((ok _) false))
                 "a route with an unknown :effort or a non-positive :reasoningCap is a config error naming the key")
+        (assert (capWarned? (warnsOf "12000" "16384")) "maxTokens 16384 with cap 12000 (+8192 headroom) makes the cap a no-op: load warns naming the alias")
+        (assert (not (capWarned? (warnsOf "6000" "16384"))) "cap 6000 + headroom is below maxTokens 16384: the cap binds, no warning")
+        (assert (not (capWarned? (warnsOf "0" "16384"))) "cap 0 is off: no warning")
+        (assert (and (= (c/reasoningCapChars 6000) 15000) (< (c/reasoningCapChars 6000) (/ (* 16384 5) 2)))
+                "cap 6000 cuts at 15000 chars, before 16384 reasoning tokens at 2.5 chars per token (40960 chars)")
         true))

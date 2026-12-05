@@ -2,7 +2,7 @@
   :x [main]
   :i [])
 
-; (:m :ref GW-EMPTY-FAST :do "stand-in for a streamed reasoning runaway: bin/asl run runawayUpstream.asl PORTFILE SEENFILE DEADLINESEC answers two requests in turn; one asking reasoning_effort none gets a short content stream, any other gets reasoning chunks with no content for far longer than a gateway bound, so it ends only when the gateway closes the connection; SEENFILE keeps both requests; exit 0 when the second request was the effortless retry, 3 when the first ran to its end unclosed")
+; (:m :ref GW-EMPTY-FAST :do "stand-in for a streamed reasoning runaway: bin/asl run runawayUpstream.asl PORTFILE SEENFILE DEADLINESEC [finite] answers two requests in turn; one asking reasoning_effort none gets a short content stream, any other gets reasoning chunks with no content for far longer than a gateway bound, so it ends only when the gateway closes the connection; SEENFILE keeps both requests; with finite the runaway is 38 chunks (about 41200 wire bytes, under the old 42000 cut) and ends by itself, so exit 3 means the gateway never cut it; exit 0 when the second request was the effortless retry, 3 when the first ran to its end unclosed")
 fn ! nowMs! -> Int64
   (/ (monotonicNs) 1000000)
 
@@ -46,16 +46,16 @@ fn ! runaway! fd: Int64 left: Int64 -> Bool
     (if (not (writeAll! fd (thinkChunk))) false
       (do (sleepMs 20) (runaway! fd (- left 1)))))
 
-fn ! answer! fd: Int64 raw: String -> Int64
+fn ! answer! fd: Int64 raw: String finite: Bool -> Int64
   (let [(flat (stringReplace raw " " ""))
         (head "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")]
     (if (stringContains? flat "\"reasoning_effort\":\"none\"")
       (do (writeAll! fd (str head "data: {\"id\":\"r2\",\"model\":\"syn-1017\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"(:step ok)\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"id\":\"r2\",\"model\":\"syn-1017\",\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"total_tokens\":10}}\n\ndata: [DONE]\n\n"))
           2)
       (do (writeAll! fd head)
-          (if (runaway! fd 400) 3 1))))
+          (if (runaway! fd (if finite 38 400)) 3 1))))
 
-fn ! serve! listener: Int64 deadline: Int64 seenFile: String n: Int64 last: Int64 -> Int64
+fn ! serve! listener: Int64 deadline: Int64 seenFile: String n: Int64 last: Int64 finite: Bool -> Int64
   (if (>= n 2) last
     (match (fdPoll (list (pair listener 1)) (max 1 (- deadline (nowMs!))))
       ((err _) 4)
@@ -66,9 +66,9 @@ fn ! serve! listener: Int64 deadline: Int64 seenFile: String n: Int64 last: Int6
             ((ok fd)
               (let [(raw (readRequest! fd (+ (nowMs!) 10000) ""))
                     (_ (fileWrite (str seenFile "." (stringFromInt64 n)) raw))
-                    (r (answer! fd raw))
+                    (r (answer! fd raw finite))
                     (_2 (fdClose fd))]
-                (if (= r 3) 3 (serve! listener deadline seenFile (+ n 1) r)))))))))
+                (if (= r 3) 3 (serve! listener deadline seenFile (+ n 1) r finite)))))))))
 
 fn ! main args: (List String) -> (Result Int64 String)
   (let [(portFile (optionOr (listGet args 0) ""))
@@ -82,5 +82,5 @@ fn ! main args: (List String) -> (Result Int64 String)
           ((ok port)
             (let [(_ (fileWrite (str portFile ".tmp") (str (stringFromInt64 port) "\n")))
                   (_2 (pathRename (str portFile ".tmp") portFile))
-                  (code (serve! listener (+ (nowMs!) (* deadlineSec 1000)) seenFile 0 0))]
+                  (code (serve! listener (+ (nowMs!) (* deadlineSec 1000)) seenFile 0 0 (= (optionOr (listGet args 3) "") "finite")))]
               (ok (if (= code 2) 0 code))))))))

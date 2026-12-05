@@ -5,9 +5,9 @@
       (asl-tools/fleet/run :a fr)])
 
 ; (:m :ref GW-EMPTY-FAST :do "a streamed call that spends its reasoning bound with no content is cut by the reactor and retried at once without reasoning effort: over the real in-process link and curl against fixtures/runawayUpstream.asl (started through fleet/run.asl guardStart! with a deadline) the first request is cut mid-stream, the second carries effort none and answers, the ledger marks the cut row emptyLengthRetried and the retry ok; streamState judges partial streams")
-fn configText dir: String base: String -> String
+fn configText dir: String base: String cap: String -> String
   (str "(:gateway :v 2 :ledgerPath \"" dir "/calls.asn\" :sharedUsagePath \"" dir "/shared.asn\""
-       " :providers ((:provider :id syn :kind openai :base \"" base "\" :keyEnv \"SYN_TEST_KEY\" :retry (:max 0 :baseMs 1 :capMs 1 :reasoningCap 10)))"
+       " :providers ((:provider :id syn :kind openai :base \"" base "\" :keyEnv \"SYN_TEST_KEY\" :retry (:max 0 :baseMs 1 :capMs 1 :reasoningCap " cap ")))"
        " :models ((:model :id s1 :provider syn :name \"syn-1017\" :stream true :effort low :timeoutSec 30))"
        " :intents ((:intent :id solo))"
        " :profiles ((:profile :id default :routes ((:intent solo :chain (s1)))))"
@@ -47,15 +47,15 @@ fn testState -> Bool
       (assert (= (ch/streamState (str "data: not json\n\n" "data: {\"x\"")) "settled") "an unparseable stream is never cut")
       true)
 
-fn ! testWire -> Bool
+fn ! testWire cap: String finite: Bool -> Bool
   (let [(here (resultOr (realPath ".") "."))
         (dir (str (scratchBase) "/gwRunaway-" (stringFromInt64 (procSelf)) "-" (stringFromInt64 (nowNs))))
         (_0 (do (dirCreate dir) (dirCreate (str dir "/.asl"))))
         (portFile (str dir "/port"))
         (seenFile (str dir "/seen"))
-        (g (fr/guardStart! (list (str here "/bin/asl") "run" (str here "/asl/packages/asl-gateway/tests/fixtures/runawayUpstream.asl") portFile seenFile "60") here (fr/childEnv (list)) (fr/limits 90 20)))
+        (g (fr/guardStart! (list (str here "/bin/asl") "run" (str here "/asl/packages/asl-gateway/tests/fixtures/runawayUpstream.asl") portFile seenFile "60" (if finite "finite" "")) here (fr/childEnv (list)) (fr/limits 90 20)))
         (port (match g ((ok _) (waitFile! portFile 4000)) ((err _) "")))
-        (_cfg (fileWrite (str dir "/.asl/gateway.asn") (str (configText dir (str "http://127.0.0.1:" port "/v1")) "\n")))
+        (_cfg (fileWrite (str dir "/.asl/gateway.asn") (str (configText dir (str "http://127.0.0.1:" port "/v1") cap) "\n")))
         (sent (if (stringEmpty? port)
                 (err "no port")
                 (match (srv/linkOpen! (mapSet (testEnv) "HOME" dir) dir dir (list))
@@ -81,5 +81,6 @@ fn ! testWire -> Bool
 
 fn ! runTests -> Bool
   (let [(a (testState))
-        (w (testWire))]
-    (and a w))
+        (w (testWire "10" false))
+        (f (testWire "12000" true))]
+    (and a (and w f)))

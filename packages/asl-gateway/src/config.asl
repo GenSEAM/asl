@@ -13,7 +13,7 @@
       mergeParams
       GatewayRoute
       GatewayProfile
-      GatewayModel
+      GatewayModel reasoningAnswerHeadroom reasoningCapChars reasoningCapWarnings
       GatewayProvider
       GatewayPool
       RetryPolicy
@@ -2414,7 +2414,7 @@ fn gatewayConfigV2Build! g: (Map String rd/SExpr) source: String registryPath: S
                         (providerOrder! (pairFirst provForms))))
         (goneNotes (filter (fn [(e String)] -> Bool (stringStartsWith? e (goneTag))) allErrs2))
         (errs (filter (fn [(e String)] -> Bool (not (stringStartsWith? e (goneTag)))) allErrs2))
-        (allWarns (listAppend (listAppend (listAppend warnings envWarns) (listAppend (gatewayLimitWarnings g) (listAppend (gatewayBucketWaitWarnings g) (gatewayQueueBudgetWarnings g)))) (goneWarnings goneNotes)))
+        (allWarns (listAppend (listAppend (listAppend (listAppend warnings (reasoningCapWarnings models providers)) envWarns) (listAppend (gatewayLimitWarnings g) (listAppend (gatewayBucketWaitWarnings g) (gatewayQueueBudgetWarnings g)))) (goneWarnings goneNotes)))
         (table (GatewayTable
                  :version 2
                  :defaultProfile defaultProf
@@ -2738,6 +2738,26 @@ fn providerRetryOf table: (Option GatewayTable) providerId: String -> (Option Re
   (match table
     ((none) (none))
     ((some tbl) (match (mapGet tbl.providers providerId) ((some pv) pv.retry) ((none) (none)))))
+
+; (:m :ref EMPTYLEN-REASONING-CAP :do "a reasoning entry whose provider :retry names :reasoningCap N sends its first attempt with max_tokens at most N plus reasoningAnswerHeadroom (an absent value counts as unbounded): the provider has no reasoning-budget parameter, so the output bound is the cap on thinking; a reply that spends it with no content is emptyLength and the retry sends effort none with the row's own max_tokens; a smaller client value is kept, 0 is off")
+fn reasoningAnswerHeadroom -> Int64
+  8192
+
+; (:m :ref EMPTYLEN-REASONING-CAP :do "the streamed cut counts characters, 2.5 per token (2026-12-05: DeepSeek reasoning runs under 2.6 chars per token, so 3.5 never fired before the token limit); a smaller figure cuts earlier and is the safe side")
+fn reasoningCapChars cap: Int64 -> Int64
+  (/ (* cap 5) 2)
+
+; (:m :ref EMPTYLEN-REASONING-CAP :do "one warning per streamed reasoning model whose row max_tokens is not above reasoningCap plus answer headroom: the first attempt then sends the row max_tokens unchanged and the cap binds only through the streamed cut, so a no-op cap is named at load instead of silently")
+fn reasoningCapWarnings models: (Map String GatewayModel) providers: (Map String GatewayProvider) -> (List String)
+  (fold (fn [(acc (List String)) (m GatewayModel)] -> (List String)
+          (let [(pRetry (match (mapGet providers m.provider) ((some pv) pv.retry) ((none) (none))))
+                (cap (optionOr m.params.reasoningCap (optionOr m.params.retry (optionOr pRetry (noRetryPolicy))).reasoningCap))
+                (mt (optionOr m.params.maxTokens 0))]
+            (if (and (optionOr m.params.reasoning false) (and (> cap 0) (and (> mt 0) (>= (+ cap (reasoningAnswerHeadroom)) mt))))
+              (listAppendOne acc (str "model " m.id ": :reasoningCap " (stringFromInt64 cap) " plus " (stringFromInt64 (reasoningAnswerHeadroom)) " headroom is not below :maxTokens " (stringFromInt64 mt) ", the first attempt keeps max_tokens " (stringFromInt64 mt) " and the cap binds only by the streamed cut"))
+              acc)))
+        (list)
+        (mapValues models))
 
 fn mergedRetryPolicy table: (Option GatewayTable) providerId: String entry: (Option GatewayEntry) -> RetryPolicy
   (let [(entryRetry (match entry ((some e) e.retry) ((none) (none))))]

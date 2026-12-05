@@ -659,14 +659,10 @@ fn emptyTools? body: j/Json -> Bool
 fn reasoningTokenFloor -> Int64
   4096
 
-; (:m :ref EMPTYLEN-REASONING-CAP :do "a reasoning entry whose provider :retry names :reasoningCap N sends its first attempt with max_tokens at most N plus reasoningAnswerHeadroom (an absent value counts as unbounded): the provider has no reasoning-budget parameter, so the output bound is the cap on thinking; a reply that spends it with no content is emptyLength and the retry sends effort none with the row's own max_tokens; a smaller client value is kept, 0 is off")
-fn reasoningAnswerHeadroom -> Int64
-  8192
-
 fn cappedReasoningBody body: j/Json cap: Int64 -> j/Json
   (if (<= cap 0)
     body
-    (let [(bound (+ cap (reasoningAnswerHeadroom)))]
+    (let [(bound (+ cap (c/reasoningAnswerHeadroom)))]
       (match (getOr body "max_tokens" (j/jnull))
         ((j/jint n) (if (> n bound) (pt/jset body "max_tokens" (j/jint bound)) body))
         (_ (pt/jset body "max_tokens" (j/jint bound))))))
@@ -1863,7 +1859,7 @@ fn rateAttempt cx: Ctx l: Loop a: Attempt -> ChatStep
 fn httpDeadlines cx: Ctx a: Attempt -> u/CallDeadlines
   (let [(d (rowDeadlines a.v2 a.api))
         (cap (if (and (rowStream a.v2) (= a.api "chat")) (match a.v2 ((some e) (optionOr e.params.reasoningCap (retryPolicyFor cx a).reasoningCap)) ((none) (retryPolicyFor cx a).reasoningCap)) 0))]
-    (with d :reasoningCapChars (/ (* cap 7) 2)))
+    (with d :reasoningCapChars (c/reasoningCapChars cap)))
 
 ; (:m :ref STALL-FIRST-BYTE :do "the limits of a row by its config and wire api; a row with no v2 config is not a stream and takes the non-stream default")
 fn rowDeadlines v2: (Option c/GatewayEntry) api: String -> u/CallDeadlines
