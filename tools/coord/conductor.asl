@@ -5820,7 +5820,7 @@ fn refIdShape? id: String -> Bool
 
 ; (:m :ref META-REF-TRACKED :do "one landed stub row; the id is always a quoted string because the asnRows merge driver keys a row by its tag and first string, so a bare id would key on :at and two branches adding stubs the same day would conflict")
 fn stubRow id: String day: String unitId: String -> String
-  (str "(:u :id " (st/q id) " :p p2 :at " (st/q day) " :state landed :area meta :what \"ref target of meta comments in code of " unitId "; the row lived only in the untracked store\" :ev (" unitId "))\n")
+  (str "(:u :id " (st/q id) " :p p2 :at " (st/q day) " :state landed :area meta :src \"meta ref stub: target of (:m :ref) in landed code\" :what \"ref target of meta comments in code of " unitId "; the row lived only in the untracked store\" :ev (" unitId "))\n")
 
 ; (:m :ref META-REF-TRACKED :do "the ref ids of the (:m :ref ID ...) forms on the added lines of a unified diff, in order, each once; ids with a character outside letters, digits, dash and underscore are left to the audit")
 fn addedRefIds diff: String -> (List String)

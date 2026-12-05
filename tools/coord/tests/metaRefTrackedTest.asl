@@ -1,6 +1,6 @@
 (module asl-tools/coord/tests/metaRefTrackedTest
   :x [runTests]
-  :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
+  :i [(tools/tests/backlogSchemaTest :a bs) (asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
 
 ; (:m :ref META-REF-TRACKED :do "gate: admitRefStubs! appends and commits a landed stub row to the tracked backlog for a ref the branch adds whose row exists only in the untracked store, and for no ref that is tracked or unknown; addedRefIds reads only added lines; admitStage calls it before the fetch and the gates (source order), red when the call is removed")
 fn ! runTests -> Bool
@@ -22,6 +22,7 @@ fn ! runTests -> Bool
         (files (stringTrim (cd/gitOut p (list "show" "--name-only" "--format=" "HEAD")).out))
         (ledger (stringTrim (cd/gitOut p (list "show" "HEAD:.asl/mem/work/SH/backlog-20261113.asn")).out))
         (again (cd/admitRefStubs! p p u c))
+        (schema (bs/problems (str (cd/stubRow "SCHEMA-ONE" "2026-12-05" "UA") (cd/stubRow "CONDUCTOR" "2026-12-05" "UB"))))
         (rt (resultOr (realPath ".") "."))
         (_ (pf/sh (str "mkdir -p " root "/drv")))
         (base "(:u :id \"TRACKED-ONE\" :p p2 :state landed)\n")
@@ -41,6 +42,7 @@ fn ! runTests -> Bool
         (assert (and (stringContains? ledger "(:u :id \"STORE-ONLY-1\" ") (stringContains? ledger ":state landed")) (str "the committed ledger holds the stub row: " ledger))
         (assert (not (stringContains? ledger "NOWHERE-REF")) "an unknown ref is left to the audit")
         (assert (not again) "a second run adds nothing: the row is tracked now")
+        (assert (listEmpty? schema) (str "the written stub rows pass the backlog schema validator: " (stringJoin schema " | ")))
         (assert (and (= drv.exit 0) (stringContains? merged "\"CONDUCTOR\"") (stringContains? merged "\"COND3\"")) (str "dash-free stub ids added the same day on two branches merge through the row driver without conflict: " (stringFromInt64 drv.exit) " " merged))
         (assert (stringContains? (optionOr (listHead (stringSplit adm "admitArgvFor!")) "") "(admitRefStubs! rc.repo rc.devRepo u c)") "admitStage runs admitRefStubs! before the admit gates")
         true))
