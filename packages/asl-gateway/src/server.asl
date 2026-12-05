@@ -1559,7 +1559,8 @@ fn ! deliverReplies! srv: GatewayLoop -> GatewayLoop
 fn connWatch conn: GatewayConn -> (List (Pair Int64 Int64))
   (match conn.phase
     ((connReading) (list (pair conn.fd 1)))
-    ((connHttp call _ _ _ _ _ _ _ _ _) (cons (pair conn.fd 1) (u/upstreamCallWatch call)))
+    ; (:m :ref GW-CANCEL-ON-DISCONNECT :do "an in-process link call has no socket to watch for a hang-up: its fd is a negative stand-in that poll refuses as badFd")
+    ((connHttp call _ _ _ _ _ _ _ _ _) (if (<= conn.fd (linkFd)) (u/upstreamCallWatch call) (cons (pair conn.fd 1) (u/upstreamCallWatch call))))
     ((connPool _ _) (list))
     ((connWarm _ _ _ _ _ _ _ _ _ _ _) (list))
     ((connTimer _ _ _) (list))
