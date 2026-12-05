@@ -8,7 +8,6 @@
       (asl-tools/fleet/run :a fr)])
 
 ; (:m :ref EMIT-SUPERLINEAR :do "vtbot bookScreen lowered one 7-arm match into a function of 205657 blocks, and its per-module emit spent 370 of 378 s in routeFor, where ffiRoute flattened a function's instructions by appending block after block (O(blocks x instrs)); this is that shape scaled down, one function of n chained blocks, measured by bytes allocated at n and 2n so the gate counts work, not time")
-
 fn thisFile -> String
   "asl/packages/asl-target-llvm/tests/routeScaleTest.asl"
 
