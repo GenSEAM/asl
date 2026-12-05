@@ -448,7 +448,17 @@ fn ! ledgerStoreDir! root: String tracked: (List String) -> (Option String)
       ((and (not (stringEmpty? main)) (hasIgnoredLedger! main shared tracked)) (some shared))
       (else (none))))
 
+; (:m :ref META-STORE-IN-ADMIT :do "--store DIR names the ledger store the ref check reads when the tree's own git common dir has none (an admit stage tree: the store lives in the dev clone, config devRepo.path); given and absent is a loud ERR_META_STORE, never a skipped ref check; without the flag the tree and common-dir lookup stays")
 fn metaCheck! root: String paths: (List String) -> Check
+  (match (listIndexOf paths "--store")
+    ((none) (metaCheckIn! root paths ""))
+    ((some i)
+      (let [(given (optionOr (listGet paths (+ i 1)) ""))]
+        (if (or (stringEmpty? given) (not (fileExists? given)))
+          (failCheck "meta" "ERR_META_STORE" (str "--store ledger store absent: " (if (stringEmpty? given) "(no path)" given)) (none) (none))
+          (metaCheckIn! root (listAppend (listTake paths i) (listDrop paths (+ i 2))) given)))))
+
+fn metaCheckIn! root: String paths: (List String) given: String -> Check
   (match (fileReadString (str root "/asl/grammar/meta.asn"))
     ((err _) (if (fileExists? (str root "/asl/grammar/meta.asn"))
                (failCheck "meta" "ERR_META_SPEC" "cannot read asl/grammar/meta.asn" (none) (none))
@@ -456,9 +466,9 @@ fn metaCheck! root: String paths: (List String) -> Check
     ((ok metaText)
       (match (ma/loadSpec metaText)
         ((err e) (failCheck "meta" "ERR_META_SPEC" (esc e 400) (none) (none)))
-        ((ok spec) (metaCheckSpec! root paths spec)))))
+        ((ok spec) (metaCheckSpec! root paths spec given)))))
 
-fn ! metaCheckSpec! root: String paths: (List String) spec: ma/MetaSpec -> Check
+fn ! metaCheckSpec! root: String paths: (List String) spec: ma/MetaSpec given: String -> Check
   (let [(bpath (str root "/scripts/audit/metaBaseline.asn"))
         (vpath (str root "/scripts/audit/metaViolationBaseline.asn"))
         (rowsR (match (fileReadString bpath) ((ok t) (ma/parseBaseline t)) ((err _) (ok (list)))))
@@ -479,10 +489,10 @@ fn ! metaCheckSpec! root: String paths: (List String) spec: ma/MetaSpec -> Check
               ((ok mem)
                 (match treeR
                   ((err e) (failCheck "meta" "ERR_META_GIT" (esc e 400) (none) (none)))
-                  ((ok tree) (metaRun! root paths spec rows vrows mem tree scoped explicit vpath))))))))))
+                  ((ok tree) (metaRun! root paths spec rows vrows mem tree scoped explicit vpath given))))))))))
 
-fn ! metaRun! root: String paths: (List String) spec: ma/MetaSpec rows: (List (Pair String Int64)) vrows: (Map String Int64) mem: (List String) tree: (List String) scoped: Bool explicit: (List String) vpath: String -> Check
-  (let [(store (ledgerStoreDir! root mem))
+fn ! metaRun! root: String paths: (List String) spec: ma/MetaSpec rows: (List (Pair String Int64)) vrows: (Map String Int64) mem: (List String) tree: (List String) scoped: Bool explicit: (List String) vpath: String given: String -> Check
+  (let [(store (if (stringEmpty? given) (ledgerStoreDir! root mem) (some given)))
         (storeFiles (match store ((some d) (ma/storeLedgerFiles! d)) ((none) (list))))
         (ctx (ma/loadCtxStore! root spec (list) mem storeFiles))
         (raw (if scoped (ma/auditPathsAt! ctx rows root tree) (ma/auditPaths! ctx rows explicit)))
@@ -978,13 +988,18 @@ fn vcsDirectCheckIn! root: String mode: String -> Check
 fn cacheMode argv: (List String) -> String
   (if (listContains? argv "--no-cache") "off" (optionOr (listGet argv (+ 1 (optionOr (listIndexOf argv "--cache-dir") -2))) ""))
 
+fn storeArgs argv: (List String) -> (List String)
+  (match (listIndexOf argv "--store")
+    ((none) (list))
+    ((some i) (list "--store" (optionOr (listGet argv (+ i 1)) ""))))
+
 fn cmdConsistency! root: String argv: (List String) -> AuditRun
   (let [(c1 (syntaxCheck! root "syntax"))
         (c2 (list (remoteCheck! root) (ssotCheck! root)))
         (c3 (emojiCheck! root))
         (c4 (listAppend (conflictMarkerCheck! root) (listAppend (boundaryCheck! root) (strictRowCheck! root))))
         (c5 (list (coreCheck! root "coreConsistency" (list "audit" "consistency"))))
-        (c6 (list (agentSurfaceCheck! root) (coverageCheck! root) (vcsDirectCheckIn! root (cacheMode argv)) (metaCheck! root (list))))
+        (c6 (list (agentSurfaceCheck! root) (coverageCheck! root) (vcsDirectCheckIn! root (cacheMode argv)) (metaCheck! root (storeArgs argv))))
         (checks (listAppend c1 (listAppend c2 (listAppend c3 (listAppend c4 (listAppend c5 c6))))))]
     (emit "consistency" checks "" "" false))
 

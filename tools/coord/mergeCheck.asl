@@ -1,5 +1,5 @@
 (module asl-tools/coord/mergeCheck
-  :x [infraEv? infraLabel gateWord cachePaths auditArgv auditArgvIn vcsCacheDir! auditEnvWith ownCliRoot! checkSideAll! auditJobOf auditParse runAuditJobs! headHitOf headFinish! baseFinish! doneFor stepMs failedRows quotedEnd unquote normEv evDelta rowKey rows2s metaRows metaRowText classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
+  :x [infraEv? infraLabel gateWord cachePaths auditArgv auditArgvIn auditArgvStore vcsCacheDir! auditEnvWith ownCliRoot! checkSideAll! auditJobOf auditParse runAuditJobs! headHitOf headFinish! baseFinish! doneFor stepMs failedRows quotedEnd unquote normEv evDelta rowKey rows2s metaRows metaRowText classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
   :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/gateWiden :a gw) (asl-text/string :a ts)])
 
 ; (:m :ref MERGE-CHECK :do "asl run asl/tools/coord/mergeCheck.asl --base REF --head REF [--repo DIR] [--ledger FILE] [--cli PATH] [--deadline S] [--step S] [--max-suites N] [--only SUITE,..] [--reuse-head]: one merge-time audit that blocks only on what the change introduces; structure of base..head, asl audit consistency and gates (no suites) on both sides compared by check id and normalised :ev, then the suites of the touched packages at head against base; pre-existing reds never block, they print as plan rows and --ledger appends the missing ones; steps the deadline cut off are listed unverified, never passed; exit 0 pass, 1 block, 2 bad invocation")
@@ -18,6 +18,7 @@
   (:f base String)
   (:f head String)
   (:f ledger String :default "")
+  (:f store String :default "")
   (:f cli String :default "")
   (:f totalS Int64 :default 1500)
   (:f stepS Int64 :default 300)
@@ -277,9 +278,13 @@ fn auditArgv cli: String sub: String side: String -> (List String)
 
 ; (:m :ref MERGE-SPEED :do "consistency with a scan cache dir VDIR instead of --no-cache: the per-file vcsDirect rows are keyed by file content, helper set and verbs and sealed by the store key, and VDIR sits under the mergeCheck cache dir whose whole base audit rows mergeCheck already trusts, so it adds no trust surface; node2 2026-12-03 under load 18-37, the same tree audited --no-cache took 1372 s and with the scan cache 50-91 s, and a consistency step over 300 s is the consistencyHead/consistencyBase timeout that made 9 of 42 admissions and 7 merge-stage checks unverified; empty VDIR keeps --no-cache")
 fn auditArgvIn cli: String sub: String side: String vdir: String -> (List String)
+  (auditArgvStore cli sub side vdir "")
+
+; (:m :ref META-STORE-IN-ADMIT :do "consistency gets --store DIR when the caller names the ledger store, so the meta ref check of a stage tree reads the dev clone's store instead of skipping; empty DIR adds nothing")
+fn auditArgvStore cli: String sub: String side: String vdir: String store: String -> (List String)
   (cond ((!= sub "consistency") (list cli "audit" sub "--root" side))
-        ((stringEmpty? vdir) (list cli "audit" sub "--no-cache" "--root" side))
-        (else (list cli "audit" sub "--cache-dir" vdir "--root" side)))
+        ((stringEmpty? vdir) (listAppend (list cli "audit" sub "--no-cache" "--root" side) (if (stringEmpty? store) (list) (list "--store" store))))
+        (else (listAppend (list cli "audit" sub "--cache-dir" vdir "--root" side) (if (stringEmpty? store) (list) (list "--store" store)))))
 
 ; (:m :ref MERGE-SPEED :do "the scan cache dir of merge-time consistency runs: HOME/.asl/run/mergeCheck/vcsDirect, beside the mergeCheck entries; empty without a HOME, which keeps --no-cache (never a shared /tmp path)")
 fn ! vcsCacheDir! -> String
@@ -287,8 +292,8 @@ fn ! vcsCacheDir! -> String
     (if (stringEmpty? h) "" (str h "/.asl/run/mergeCheck/vcsDirect")))
 
 ; (:m :do "audit sub (consistency|gates) at side with the step bound: the failed rows and whether the audit ran (exit 0 or 1 with a receipt); gates run with suites off by default")
-fn ! checkSide! side: String cli: String sub: String deadlineNs: Int64 stepS: Int64 env: (List String) -> (Result (List (Pair String String)) String)
-  (resultMap (checkSideAll! side cli sub deadlineNs stepS env) (fn [(p (Pair (List (Pair String String)) Bool))] -> (List (Pair String String)) (pairFirst p)))
+fn ! checkSide! side: String cli: String sub: String deadlineNs: Int64 stepS: Int64 env: (List String) store: String -> (Result (List (Pair String String)) String)
+  (resultMap (checkSideAll! side cli sub deadlineNs stepS env store) (fn [(p (Pair (List (Pair String String)) Bool))] -> (List (Pair String String)) (pairFirst p)))
 
 ; (:m :ref TRAIN-INVARIANT-DEDUP :do "checkSide! plus whether the audit itself passed (exit 0 and a :passed receipt): a not-computed check fails the audit yet is no failed row, so an empty row list alone is not a green audit")
 ; (:m :ref MERGE-SPEED :do "the audit child gets ASL_CLI_ROOT of the CLI that runs this check: env stripped of every ASL_ variable, a bare native binary (the train's pinned cli) found its root by walking up from the side checkout, so audit exec'd SIDE/bin/asl, whose fresh tree has no asl/host/out and started build.sh --cold under the node-wide build lock (node2 2026-12-03); the caller's CLI audits the side, the side never audits itself; no own root (unset or without bin/asl) leaves env as it is")
@@ -300,10 +305,10 @@ fn ! ownCliRoot! -> String
   (let [(r (stringTrim (optionOr (envGet "ASL_CLI_ROOT") "")))]
     (if (and (not (stringEmpty? r)) (fileExists? (str r "/bin/asl"))) r ""))
 
-fn ! checkSideAll! side: String cli: String sub: String deadlineNs: Int64 stepS: Int64 env: (List String) -> (Result (Pair (List (Pair String String)) Bool) String)
+fn ! checkSideAll! side: String cli: String sub: String deadlineNs: Int64 stepS: Int64 env: (List String) store: String -> (Result (Pair (List (Pair String String)) Bool) String)
   (let [(s (leftS deadlineNs stepS))]
     (if (<= s 0) (err "deadline")
-      (auditParse sub (fr/runOneLimited (auditJobOf side cli sub env) (fr/limits s 64)))))
+      (auditParse sub (fr/runOneLimited (auditJobOf side cli sub env store) (fr/limits s 64)))))
 
 ; (:m :do "NAME=value tokens whose NAME looks like a credential lose the value: a suite's output is echoed into the receipt")
 fn redactWhy s: String -> String
@@ -679,7 +684,7 @@ fn ! cacheDirOf o: Opts -> String
 fn ! baseAudit! o: Opts env: (List String) save: Bool tool: String cid: String hdr: String bd: String sub: String sha: String cached: (Option (List (Pair String String))) deadlineNs: Int64 -> (Result (List (Pair String String)) String)
   (match cached
     ((some r) (ok r))
-    ((none) (let [(r (checkSide! bd o.cli sub deadlineNs o.stepS env))
+    ((none) (let [(r (checkSide! bd o.cli sub deadlineNs o.stepS env o.store))
                   (_ (match r ((ok rows) (if (and save (and (not (stringEmpty? cid)) (and (not (stringEmpty? tool)) (= (toolIdOf! o) tool)))) (cacheSave! (cachePath (cacheDirOf o) sha sub cid) hdr rows) false)) ((err _) false)))]
               r)))
 
@@ -698,7 +703,7 @@ fn ! headAudit! o: Opts env: (List String) tool: String ident: String hd: String
         (hit (if (and o.reuseHead (not (stringEmpty? ident))) (headLoad! path ident) (none)))]
     (match hit
       ((some rp) (pair (ok (pairFirst rp)) true))
-      ((none) (let [(r (checkSideAll! hd o.cli "consistency" deadlineNs o.stepS env))
+      ((none) (let [(r (checkSideAll! hd o.cli "consistency" deadlineNs o.stepS env o.store))
                     (_ (match r ((ok rp) (if (and (not (stringEmpty? ident)) (= (toolIdOf! o) tool)) (cacheSave! path (str ident (passedWord (pairSecond rp))) (pairFirst rp)) false)) ((err _) false)))]
                 (pair (resultMap r (fn [(rp (Pair (List (Pair String String)) Bool))] -> (List (Pair String String)) (pairFirst rp))) false)))))
 
@@ -718,8 +723,8 @@ fn ! headReceipt! repo: String base: String head: String cli: String cache: Stri
     (if (stringEmpty? ident) (none) (headLoad! (headPath (cacheDirOf o) ident) ident)))
 
 ; (:m :ref MERGECHECK-PARALLEL :do "the audit child of one side as a pool job: the argv, cwd and env checkSideAll! runs, so the head consistency audit, the head gates audit and the base misses can start together")
-fn ! auditJobOf side: String cli: String sub: String env: (List String) -> fr/Job
-  (fr/job (auditArgvIn (cliOf side cli) sub side (vcsCacheDir!)) side (auditEnvWith (ownCliRoot!) env))
+fn ! auditJobOf side: String cli: String sub: String env: (List String) store: String -> fr/Job
+  (fr/job (auditArgvStore (cliOf side cli) sub side (vcsCacheDir!) store) side (auditEnvWith (ownCliRoot!) env))
 
 ; (:m :ref MERGECHECK-PARALLEL :do "an audit child's result as checkSideAll! reads it: deadline (no time left when it was to start), timeout or runaway, no receipt, else the failed rows and whether the audit passed")
 fn auditParse sub: String d: fr/Done -> (Result (Pair (List (Pair String String)) Bool) String)
@@ -848,7 +853,7 @@ fn ! run! o: Opts -> (Pair Int64 String)
                 (needBC (and needBase (not (listOk? cC))))
                 (needBG (and needBase (not (listOk? cG))))
                 (plan (listAppend (if (some? hcHit) (list) (list "hc")) (listAppend (if (some? hgHit) (list) (list "hg")) (listAppend (if needBC (list "bc") (list)) (if needBG (list "bg") (list))))))
-                (jobSub (fn [(t String)] -> fr/Job (if (= t "hc") (auditJobOf hd o.cli "consistency" env) (if (= t "hg") (auditJobOf hd o.cli "gates" env) (if (= t "bc") (auditJobOf bd o.cli "consistency" env) (auditJobOf bd o.cli "gates" env))))))
+                (jobSub (fn [(t String)] -> fr/Job (if (= t "hc") (auditJobOf hd o.cli "consistency" env o.store) (if (= t "hg") (auditJobOf hd o.cli "gates" env o.store) (if (= t "bc") (auditJobOf bd o.cli "consistency" env o.store) (auditJobOf bd o.cli "gates" env o.store))))))
                 (tPool (monotonicNs))
                 (ds (runAuditJobs! (map jobSub plan) o.jobs o.stepS deadlineNs))
                 (poolMs (/ (- (monotonicNs) tPool) 1000000))
@@ -940,8 +945,8 @@ fn ! main args: (List String) -> (Result Int64 String)
         (mode (optionOr (flagArg args "--mode") "cheap"))
         (num (fn [(k String) (d Int64)] -> Int64 (optionOr (stringToInt64 (optionOr (flagArg args k) "")) d)))]
     (if (or (stringEmpty? base) (or (stringEmpty? head) (not (or (= mode "cheap") (= mode "full")))))
-      (do (eprintln "usage: mergeCheck --base MERGE-BASE --head REF [--mode cheap|full] [--target REF] [--gate CMD] [--repo DIR] [--ledger FILE] [--cli PATH] [--cache DIR] [--head-dir DIR] [--base-dir DIR] [--reuse-head] [--deadline S] [--step S] [--max-suites N] [--only SUITE,..]") (ok 2))
-      (let [(r (run! (Opts :repo (optionOr (flagArg args "--repo") ".") :base base :head head :target (optionOr (flagArg args "--target") "") :ledger (optionOr (flagArg args "--ledger") "")
+      (do (eprintln "usage: mergeCheck --base MERGE-BASE --head REF [--mode cheap|full] [--target REF] [--gate CMD] [--repo DIR] [--ledger FILE] [--store DIR] [--cli PATH] [--cache DIR] [--head-dir DIR] [--base-dir DIR] [--reuse-head] [--deadline S] [--step S] [--max-suites N] [--only SUITE,..]") (ok 2))
+      (let [(r (run! (Opts :repo (optionOr (flagArg args "--repo") ".") :base base :head head :target (optionOr (flagArg args "--target") "") :ledger (optionOr (flagArg args "--ledger") "") :store (optionOr (flagArg args "--store") "")
                            :cli (optionOr (flagArg args "--cli") "") :totalS (num "--deadline" 1500) :stepS (num "--step" 300) :maxSuites (num "--max-suites" 12)
                            :only (nonEmpty (map stringTrim (stringSplit (optionOr (flagArg args "--only") "") ",")))
                            :mode mode :gate (optionOr (flagArg args "--gate") "") :headDir (optionOr (flagArg args "--head-dir") "")

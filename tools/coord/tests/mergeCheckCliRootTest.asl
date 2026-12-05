@@ -26,7 +26,7 @@ fn ! runTests -> Bool
         (_ (fileWrite (str side "/asl/packages/asl-gates/src/auditMain.asl") "(module asl-gates/auditMain)\n"))
         (native (optionOr (envGet "ASL_NATIVE_CLI_DIR") ""))
         (_ (assert (not (stringEmpty? native)) "the test runs on a native CLI whose dir the wrapper names"))
-        (r (mc/checkSide! side (str native "/bin") "foreign" (+ (monotonicNs) 300000000000) 300 (mc/cleanEnvWith (list))))
+        (r (mc/checkSide! side (str native "/bin") "foreign" (+ (monotonicNs) 300000000000) 300 (mc/cleanEnvWith (list)) ""))
         (ran (fileExists? mark))
         (_ (assert (not ran) "MERGE-SPEED: auditing a fresh side through the bare native binary never runs the side's own bin/asl (no build.sh --cold in the side)"))
         (_ (assert (match r ((ok _) true) ((err e) (stringStartsWith? e "no receipt"))) "the audit child ran and ended (a receipt, or none from the fake tree), not a deadline"))
