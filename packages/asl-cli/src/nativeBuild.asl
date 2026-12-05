@@ -1,6 +1,6 @@
 (module asl-cli/nativeBuild
   :x [Build underBuildCapIn! stampFile shaOf shaPlain memoSha! memoShaIn! statFacts! asl1StampDir! setup! toolchainRootPaths variantKey! main suiteWorkersFor! suiteWorkersValue defaultSuiteWorkers storeCapFor! bucketsFor! bucketsValue defaultBuckets storeHardCapFor! storeHardMinAgeNs! defaultStoreHardCap claimWaitFor! lockGraceFor! buildPoolFor! underBuildCap! buildTokensValue defaultBuildTokens claimWaitValue defaultClaimWaitS capValue defaultStoreCap sweepOn? storeMinAgeNs! ageValue link! linkParts! inlineFor partsWith minPartBytes partsForSize linkPartsFor! linkLevelFor! levelFlag partsValue nativeKey compile! stage! stageKey! lookup! partsOf sanitizeFlags linkSanitized! asanRuntime! notraceRuntime! countedRuntime! transientFailure? envFailure? claimSlot! dropSlots! replayText ObjLink Keyed linkCached! cacheParts batchNames objKey objCompileArgv objDirOf objStoreFor! sweepObjects! sweepObjectsAs! receiptLine upstreamOf upstreamFile adopt! mainRootOfGit seedRcUpstream!]
-  :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/nativeRefresh :a nr) (asl/prelude/native/sha256 :a sh) (asl/packages/asl-cli/src/objStore :a os) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/irSplit :a ir) (asl-parser/ast :a a) (asl-parser/reader :a rd) (asl-checker/resolve :a r) (asl-tools/fleet/jobserver :a js) (asl-tools/fleet/buildCap :a bcap)])
+  :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/nativeRefresh :a nr) (asl/prelude/native/sha256 :a sh) (asl/packages/asl-cli/src/objStore :a os) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/irSplit :a ir) (asl-parser/ast :a a) (asl-parser/reader :a rd) (asl-checker/resolve :a r) (asl-tools/fleet/jobserver :a js) (asl-tools/fleet/buildCap :a bcap) (asl-tools/fleet/run :a fr)])
 
 (schema Build
   (:f root String)
@@ -979,9 +979,40 @@ fn ! buildCodeUncapped! root: String cacheDir: String owner: String -> Int64
         (_ (nc/dropLeases! cacheDir))]
     code)
 
+; (:m :ref BUILD-OWNER-GONE-RED :do "the refresh build is owned by the process that started aslNativeBuild refresh (bin/asl, which since 8df67aaf3 sends a headless tree here instead of build.sh, whose cold-watch stopped the build once bin/asl was gone); an orphaned caller (ppid 1) names no owner")
+fn ! callerPid! -> Int64
+  (match (listHead (filter (fn [(p run/Proc)] -> Bool (= p.pid (procSelf))) (run/procSnapshot)))
+    ((some p) (if (> p.ppid 1) p.ppid 0))
+    ((none) 0))
+
+; (:m :ref BUILD-OWNER-GONE-RED :do "the in-process stages (IR split, keys, token and cap waits) run with no child for minutes, so the owner limits of the children alone left the build running after a killed bin/asl: the sentinel stops the builder, kills the tree of each child and then the builder")
+fn ! stopBuilder! builder: Int64 -> Int64
+  (let [(_ (procKill builder "SIGSTOP"))
+        (kids (map pairFirst (filter (fn [(p (Pair Int64 Int64))] -> Bool (and (= (pairSecond p) builder) (!= (pairFirst p) (procSelf)))) (run/psSnapshot))))
+        (_ (map (fn [(k Int64)] -> Int64 (fr/killTree! k)) kids))
+        (_ (procKill builder "SIGKILL"))]
+    1)
+
+fn ! watchOwner! owner: Int64 builder: Int64 deadlineNs: Int64 -> Int64
+  (cond
+    ((> (monotonicNs) deadlineNs) 0)
+    ((not (resultOr (procAlive? builder) false)) 0)
+    ((resultOr (procAlive? owner) false) (do (sleepMs 250) (watchOwner! owner builder deadlineNs)))
+    (else (stopBuilder! builder)))
+
+fn ! ownedBuild! root: String cacheDir: String owner: Int64 -> Int64
+  (if (<= owner 1) (buildCode! root cacheDir "")
+    (let [(ms (+ (bcap/waitMs "") (+ (* (envInt! "ASL_NATIVE_CLI_TIMEOUT" 1800) 1000) 60000)))
+          (builder (procSelf))
+          (sentinel (fr/forkLimited! "/dev/null" (fr/limits (/ ms 1000) 16) (fn [] -> Int64 (watchOwner! owner builder (+ (monotonicNs) (* ms 1000000))))))
+          (_ (match sentinel ((ok _) true) ((err e) (say! (str "(:nativeBuild :note ownerSentinelFailed :why \"" e "\" :proceeding true)")))))
+          (code (buildCode! root cacheDir (stringFromInt64 owner)))
+          (_ (match sentinel ((ok f) (do (fr/forkKill! f "done") true)) ((err _) false)))]
+      code))
+
 fn ! coldCode! root: String cacheDir: String -> Int64
   (let [(head (stringTrim (resultOr (fileReadString (nc/headPath cacheDir root)) "")))]
-    (if (and (nc/fresh? root head) (nc/probe? root head)) 0 (buildCode! root cacheDir "")))
+    (if (and (nc/fresh? root head) (nc/probe? root head)) 0 (ownedBuild! root cacheDir (callerPid!))))
 
 fn ! main args: (List String) -> (Result Int64 String)
   (let [(root (optionOr (listHead args) ""))
