@@ -1,6 +1,6 @@
 (module asl-tools/coord/tests/admissionTest
   :x [runTests]
-  :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
+  :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/fleet/jobserver :a js) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
 
 ; (:m :ref MERGE-ADMISSION :do "the admission step between review pass and merging: a review pass moves the unit to admitting, not merging; a refused admission (a suite red only with the branch) goes back to the writer as a fix round whose brief carries the admission log tail and never reaches merging; an admission whose only red is red on the dev head too is admitted; a conflict goes back to the writer; two units admit at once while the one merge slot is busy; the (:admission ...) ladder row turns it off and bounds it")
 
@@ -59,8 +59,12 @@ fn testRows -> Bool
       (assert (= (cd/admissionMaxParallelOf "(:admission :maxParallel 5)") 5) "a valid row sets :maxParallel")
       (assert (not (listEmpty? (cd/admissionErrors "(:admission :maxParallel 0)"))) "zero parallel admissions is rejected")
       (assert (= (cd/admitArgv "/d" "sh/X" "/h/.asl/run/admit/X" "(:admission :jobs 3)")
-                 (list "/d/bin/asl" "train" "sh/X" "--onto" "HEAD" "--repo" "/d" "--scratch" "/h/.asl/run/admit/X" "--admit" "--class" "writer" "-j" "3"))
-              "the admission argv: the dev clone train, the branch alone onto the dev head, its own scratch, --admit, the writer class, no --commit")
+                 (list "/d/bin/asl" "train" "sh/X" "--onto" "HEAD" "--repo" "/d" "--scratch" "/h/.asl/run/admit/X" "--admit" "--class" "admit" "-j" "3"))
+              "the admission argv: the dev clone train, the branch alone onto the dev head, its own scratch, --admit, the admit class, no --commit")
+      (assert (let [(joined (stringJoin (cd/admitArgv "/d" "sh/X" "/s" "(:admission :jobs 3)") " "))
+                    (cls (optionOr (listHead (stringSplit (optionOr (listLast (stringSplit joined "--class ")) "") " ")) ""))]
+                (and (= cls "admit") (>= (js/classRank cls) 0) (< (js/classRank cls) (js/classRank "writer"))))
+              "the class the admission argv hands the jobserver ranks before writer")
       true)
 
 fn testResOf -> Bool

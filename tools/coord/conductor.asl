@@ -5589,7 +5589,7 @@ fn admitArgv devRepo: String branch: String scratch: String row: String -> (List
 
 ; (:m :ref COND-TRACK :do "ADMIT-CLOSURE-PARALLEL: the -j of an admission argv, a whole number the caller chose")
 fn admitArgvJobs devRepo: String branch: String scratch: String jobs: Int64 -> (List String)
-  (list (str devRepo "/bin/asl") "train" branch "--onto" "HEAD" "--repo" devRepo "--scratch" scratch "--admit" "--class" "writer" "-j" (n jobs))
+  (list (str devRepo "/bin/asl") "train" branch "--onto" "HEAD" "--repo" devRepo "--scratch" scratch "--admit" "--class" "admit" "-j" (n jobs))
 
 ; (:m :ref META-STORE-IN-ADMIT :do "the ledger store of the admit meta ref check: the untracked .asl/mem/work of the dev clone (devRepo.path), which a stage tree whose git common dir has none cannot find itself")
 fn ledgerStoreOf devRepo: String -> String
