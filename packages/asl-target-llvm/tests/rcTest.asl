@@ -1,5 +1,5 @@
 (module asl-target-llvm/tests/rcTest
-  :x [runTests Libs Captured Built buildRun liveOf globalsFloor runtimes! sh shellQuote linkCmd statOf diagText]
+  :x [runTests Libs Captured Built buildRun buildRunPatched liveOf globalsFloor runtimes! sh shellQuote linkCmd statOf diagText]
   :i [(asl-ir/link :a lk)
       (asl-ir/types :a irTy)
       (asl-target-llvm :a llvm)
@@ -139,14 +139,18 @@ fn ! linkCmd libs: Libs mode: String ll: String exe: String -> String
     (str (clangCmd) " " (stringJoin (nb/sanitizeFlags) " ") " -Wno-override-module -x ir " (shellQuote ll) " -x none " (shellQuote (if (= mode "asan") libs.asan libs.notrace)) " -lm -o " (shellQuote exe))
     (str (clangCmd) " -O1 -Wno-override-module -x ir " (shellQuote ll) " -x none " (shellQuote (if (or (= mode "notrace") (= mode "notraceStats")) libs.notrace libs.plain)) " -lm -o " (shellQuote exe)))
 
-fn ! buildRun libs: Libs dir: String name: String mode: String -> (Result Built String)
+fn sameCode code: String -> String
+  code
+
+fn ! buildRunPatched libs: Libs dir: String name: String mode: String patch: (fn [String] -> String) -> (Result Built String)
   (match (lk/linkEntry! (fixture name))
     ((err ds) (err (str name " links: " (diagText ds))))
     ((ok m)
      (match (llvm/emitLlvmProgramNativeWith! m (str m.name ".main") mode)
        ((err ds) (err (str name " emits in mode " mode ": " (diagText ds))))
-       ((ok code)
-        (let [(ll (str dir "/" name "." mode ".ll"))
+       ((ok code0)
+        (let [(code (patch code0))
+              (ll (str dir "/" name "." mode ".ll"))
               (exe (str dir "/" name "." mode))]
           (match (fileWrite ll code)
             ((err e) (err (str "cannot write " ll ": " e)))
@@ -155,6 +159,9 @@ fn ! buildRun libs: Libs dir: String name: String mode: String -> (Result Built 
                (if (!= linked.exitCode 0)
                  (err (str name " " mode " links: " linked.stderr))
                  (ok (Built :code code :run (sh (shellQuote exe)))))))))))))
+
+fn ! buildRun libs: Libs dir: String name: String mode: String -> (Result Built String)
+  (buildRunPatched libs dir name mode sameCode)
 
 fn statOf text: String key: String -> Int64
   (match (stringIndexOf text (str ":" key " "))
