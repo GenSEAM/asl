@@ -1,5 +1,5 @@
 (module asl-tools/vcs/git
-  :x [pinRef! listRefs! deleteRef! fetchRefs! push! peerStaged! Out Tx gitRun! head! changes! diff! stageNamed! prepare! finish! discard! branchCreate! mergeBase! switch! mergeFf! restoreTree! applyPatch! worktreeAdd! worktreeRemove! worktreePrune! applyPatchChecked! outcomeOf argOk? log! isAncestor! pathOk? isDirPath? refOk? resolve! clean capOut]
+  :x [mergeTree! commitTree! casRef! readTreeSync! headRef! trackedChanges! commonDir! worktreeList! parseWorktreeList WtEntry pinRef! listRefs! deleteRef! fetchRefs! push! peerStaged! Out Tx gitRun! head! changes! diff! stageNamed! prepare! finish! discard! branchCreate! mergeBase! switch! mergeFf! restoreTree! applyPatch! worktreeAdd! worktreeRemove! worktreePrune! applyPatchChecked! outcomeOf argOk? log! isAncestor! pathOk? isDirPath? refOk? resolve! clean capOut]
   :i [(asl-tools/fleet/run :a fr)])
 
 ; (:m :ref VCS-LAYER-CORE :do "the git backend and the only file of the vcs layer that spawns git: every call is a bounded fleet child run through env -u GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE .. so a caller's git environment never redirects it, as git --literal-pathspecs -C repo with core.hooksPath=/dev/null, core.fsmonitor off and quotepath off")
@@ -276,6 +276,38 @@ fn ! isAncestor! repo: String a: String b: String -> (Result Bool String)
                     ((= o.exit 1) (ok false))
                     (else (err (clean o.out))))))))
 
+; (:m :ref VCS-DIRECT :do "merge two commits without a worktree or a ref: the merged tree sha on the first output line; exit 1 with the conflicted paths after it when they conflict")
+fn ! mergeTree! repo: String a: String b: String -> Out
+  (if (and (refOk? a) (refOk? b))
+    (gitRun! repo (list "merge-tree" "--write-tree" "--name-only" "--no-messages" a b) 120)
+    (Out :exit 1 :out "ref not accepted"))
+
+; (:m :ref VCS-DIRECT :do "a commit of tree with the given parents and message under the committer identity the caller passes (name and email), so no repository config is needed; the new sha on exit 0")
+fn ! commitTree! repo: String tree: String parents: (List String) msg: String name: String email: String -> Out
+  (gitRun! repo (listAppend (list "-c" (str "user.name=" name) "-c" (str "user.email=" email) "commit-tree" tree) (listAppend (fold (fn [(acc (List String)) (p String)] -> (List String) (listAppend acc (list "-p" p))) (list) parents) (list "-m" msg))) 60)
+
+; (:m :ref VCS-DIRECT :do "compare-and-swap of a ref: update-ref ref new old moves it only when it is still at old; a full refs/ name and two full shas are required")
+fn ! casRef! repo: String ref: String new: String old: String why: String -> Out
+  (if (and (stringStartsWith? ref "refs/") (and (= (stringLength new) 40) (= (stringLength old) 40)))
+    (gitRun! repo (list "update-ref" "-m" why ref new old) 30)
+    (Out :exit 1 :out "casRef needs a refs/ name and two full shas"))
+
+; (:m :ref VCS-DIRECT :do "bring a checked-out tree and the index from old to new, the commit the checked-out ref just moved from and to")
+fn ! readTreeSync! repo: String old: String new: String -> Out
+  (gitRun! repo (list "read-tree" "-u" "-m" old new) 120)
+
+; (:m :ref VCS-DIRECT :do "the full ref name HEAD points at, exit 1 when HEAD is detached")
+fn ! headRef! repo: String -> Out
+  (gitRun! repo (list "symbolic-ref" "-q" "HEAD") 20)
+
+; (:m :ref VCS-DIRECT :do "tracked changes only, one porcelain line each; untracked files are not listed")
+fn ! trackedChanges! repo: String -> Out
+  (gitRun! repo (list "status" "--porcelain" "--untracked-files=no") 60)
+
+; (:m :ref VCS-DIRECT :do "the absolute common git directory, shared by every worktree of the repository")
+fn ! commonDir! repo: String -> Out
+  (gitRun! repo (list "rev-parse" "--path-format=absolute" "--git-common-dir") 20)
+
 ; (:m :ref VCS-LAYER-CORE :do "named paths whose entry in the shared index is a blob that differs from both HEAD's blob and the working file: a peer staged something this commit would silently drop from the index")
 fn ! peerRow! repo: String path: String idxSha: String -> Bool
   (let [(h (gitRun! repo (list "rev-parse" "--verify" "--quiet" (str "HEAD:" path)) 20))
@@ -309,3 +341,39 @@ fn ! deleteRef! repo: String ref: String -> Bool
 ; (:m :ref DEPLOY-RECEIPT-LOWS :do "fetch SPEC from the repo or path FROM into repo, quiet and without tags, bounded by secs; true when git exits 0")
 fn ! fetchRefs! repo: String from: String spec: String secs: Int64 -> Bool
   (= (gitRun! repo (list "fetch" "-q" "--no-tags" from spec) secs).exit 0)
+
+(schema WtEntry
+  (:f path String)
+  (:f head String)
+  (:f ref String)
+  (:f detached Bool))
+
+fn wtField line: String key: String -> String
+  (optionOr (stringSlice line (+ (stringLength key) 1) (stringLength line)) "")
+
+fn wtFlush acc: (List WtEntry) cur: (Option WtEntry) -> (List WtEntry)
+  (match cur ((none) acc) ((some e) (listAppend acc (list e))))
+
+fn wtStep st: (Pair (List WtEntry) (Option WtEntry)) line: String -> (Pair (List WtEntry) (Option WtEntry))
+  (let [(acc (pairFirst st))
+        (cur (pairSecond st))]
+    (cond
+      ((stringStartsWith? line "worktree ")
+        (pair (wtFlush acc cur) (some (WtEntry :path (wtField line "worktree") :head "" :ref "" :detached false))))
+      ((stringStartsWith? line "HEAD ")
+        (pair acc (match cur ((some e) (some (WtEntry :path e.path :head (wtField line "HEAD") :ref e.ref :detached e.detached))) ((none) (none)))))
+      ((stringStartsWith? line "branch ")
+        (pair acc (match cur ((some e) (some (WtEntry :path e.path :head e.head :ref (wtField line "branch") :detached e.detached))) ((none) (none)))))
+      ((= line "detached")
+        (pair acc (match cur ((some e) (some (WtEntry :path e.path :head e.head :ref "" :detached true))) ((none) (none)))))
+      (else st)))
+
+; (:m :do "the one parser of git worktree list --porcelain: one entry per worktree with its path, head, full branch ref (empty when detached) and the detached flag; coord and land read worktrees through it")
+fn parseWorktreeList text: String -> (List WtEntry)
+  (let [(st (fold wtStep (pair (list) (none)) (stringLines text)))]
+    (wtFlush (pairFirst st) (pairSecond st)))
+
+; (:m :do "every worktree of the repository from worktree list --porcelain; err with git's text when it fails, so a caller never reads a failure as no worktrees")
+fn ! worktreeList! repo: String -> (Result (List WtEntry) String)
+  (let [(o (gitRun! repo (list "worktree" "list" "--porcelain") 20))]
+    (if (!= o.exit 0) (err (clean o.out)) (ok (parseWorktreeList o.out))))

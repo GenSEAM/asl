@@ -51,26 +51,11 @@ fn wtPath cfg: Cfg unit: String -> String
 fn baseName p: String -> String
   (optionOr (listLast (stringSplit p "/")) "")
 
-fn flushEntry acc: (List Entry) cur: (Option Entry) -> (List Entry)
-  (match cur ((none) acc) ((some e) (listAppend acc (list e))))
-
-fn entryStep st: (Pair (List Entry) (Option Entry)) line: String -> (Pair (List Entry) (Option Entry))
-  (let [(acc (pairFirst st))
-        (cur (pairSecond st))]
-    (cond
-      ((stringStartsWith? line "worktree ")
-        (pair (flushEntry acc cur) (some (Entry :path (optionOr (stringSlice line 9 (stringLength line)) "") :head "" :branch "" :detached false))))
-      ((stringStartsWith? line "HEAD ")
-        (pair acc (match cur ((some e) (some (Entry :path e.path :head (optionOr (stringSlice line 5 (stringLength line)) "") :branch e.branch :detached e.detached))) ((none) (none)))))
-      ((stringStartsWith? line "branch ")
-        (pair acc (match cur ((some e) (some (Entry :path e.path :head e.head :branch (stringReplace (optionOr (stringSlice line 7 (stringLength line)) "") "refs/heads/" "") :detached e.detached))) ((none) (none)))))
-      ((= line "detached")
-        (pair acc (match cur ((some e) (some (Entry :path e.path :head e.head :branch "" :detached true))) ((none) (none)))))
-      (else st)))
-
+; (:m :do "the vcs layer owns the porcelain parser; this only maps its full branch ref to the short branch name the units use")
 fn parseWorktrees text: String -> (List Entry)
-  (let [(st (fold entryStep (pair (list) (none)) (stringLines text)))]
-    (flushEntry (pairFirst st) (pairSecond st)))
+  (map (fn [(e gv/WtEntry)] -> Entry
+         (Entry :path e.path :head e.head :branch (stringReplace e.ref "refs/heads/" "") :detached e.detached))
+       (gv/parseWorktreeList text))
 
 fn ! realPath! p: String -> String
   (resultOr (realPath p) "")
