@@ -1,4 +1,5 @@
-(module aslIntel/query :x [QueryKind qSearch qCallers qCallees qImpact qAffected qContext ImpactItem QueryResult formatQueryKind filterByDepth makeQueryResult queryCallers queryCallees queryImpact bfsImpact] :i [(symbolGraph :a g) (asl-runtime/collections :a col)])
+(module aslIntel/query :x [QueryKind qSearch qCallers qCallees qImpact qAffected qContext ImpactItem QueryResult NodeIndex formatQueryKind filterByDepth makeQueryResult buildNodeIndex findNodeByIdIndexed findNodeByIdLinear queryCallers queryCallees queryImpact bfsImpact] :i [(symbolGraph :a g) (asl-runtime/collections :a col)])
+
 
 (enum QueryKind (:c qSearch [] "Search query") (:c qCallers [] "Callers query") (:c qCallees [] "Callees query") (:c qImpact [] "Impact query") (:c qAffected [] "Affected query") (:c qContext [] "Context query"))
 
@@ -32,3 +33,15 @@ fn bfsImpact g: g/SymbolGraph frontier: (List (Pair Str I64)) visited: col/PureS
 
 fn queryImpact g: g/SymbolGraph target: Str maxDepth: I64 -> QueryResult
   (let [(limit (if (<= maxDepth 0) 1 maxDepth)) (initFrontier (list (pair target 0))) (initVisited (col/setInsert (col/setEmpty) target)) (items (bfsImpact g initFrontier initVisited (list) limit))] (QueryResult :query target :kind (qImpact) :items items :total (listLength items)))
+
+(schema NodeIndex (:f byId (Map Str g/GraphNode)))
+
+fn buildNodeIndex g: g/SymbolGraph -> NodeIndex
+  (NodeIndex :byId (fold (fn [(acc (Map Str g/GraphNode)) (n g/GraphNode)] -> (Map Str g/GraphNode) (mapSet acc n.id n)) (mapEmpty) g.nodes))
+
+fn findNodeByIdIndexed idx: NodeIndex id: Str -> (Pair (Option g/GraphNode) I64)
+  (pair (mapGet idx.byId id) 0)
+
+fn findNodeByIdLinear g: g/SymbolGraph id: Str -> (Pair (Option g/GraphNode) I64)
+  (let [(matches (filter (fn [(n g/GraphNode)] -> Bool (= n.id id)) g.nodes))] (pair (listHead matches) (listLength g.nodes)))
+
