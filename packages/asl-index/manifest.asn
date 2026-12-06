@@ -1,0 +1,6 @@
+(:package asl-index
+ :version "0.1.0"
+ :entry "src/row.asl"
+ :description "Closure index rows: one content-addressed row per source blob (module, imports, literal reads, exports, interface digest, chunks, spawned verbs), parsed by the compiler's reader and shared by every worktree"
+ :aslFirst true
+ :dependencies ["asl-parser"])

@@ -1,6 +1,6 @@
 (module asl-tools/nativeTest
   :x [leaseHit! leakMissing profileModeRows! testKeyIn! keyCtxIn! keyWith! KeyCtx treeDirty? reusedIn! reusedVerdict! recordRunIn! recordRun! rowExecuted cpuOutFor checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps closureDepsPinned manifestTextWith exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
-  :i [(asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag) (asl-tools/fleet/buildCap :a bcap)
+  :i [(asl-index/row :a ixrow) (asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag) (asl-tools/fleet/buildCap :a bcap)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
       (asl-ir/types :a irTy)
@@ -1070,32 +1070,9 @@ fn ! restampOwner? root: String path: String -> Bool
       ((ok other) (= (stringTrim other) mine))
       ((err _) (do (writeAtomic mark (str mine "\n")) true))))
 
+; (:m :ref IDX-ROWS :do "the canonical interface text lives once, in asl-index/row ifaceText; an empty value map keeps this digest byte-equal to what it was, so no module cache key moves: only the index row adds the values of data fns")
 fn interfaceDigest forms: (List ast/TopForm) -> String
-  (let [(modHead (fold (fn [(acc (Option ast/ModuleNode)) (t ast/TopForm)] -> (Option ast/ModuleNode)
-                         (match acc ((some _) acc) ((none) (match t ((ast/topModule m) (some m)) (_ (none))))))
-                       (none) forms))
-        (modName (match modHead ((some m) m.path) ((none) "")))
-        (exports (match modHead ((some m) m.exported) ((none) (list))))
-        (items (fold (fn [(acc (List String)) (t ast/TopForm)] -> (List String)
-                       (match t
-                         ((ast/topDefun d)
-                          (if (listContains? exports d.name)
-                            (cons (str "fn " d.name (if d.effect " !" "") " [" (stringJoin (map (fn [(p ast/Param)] -> String (str p.name ": " p.type)) d.params) " ") "] -> " d.retType) acc)
-                            acc))
-                         ((ast/topSchema s)
-                          (if (listContains? exports s.name)
-                            (cons (str "schema " s.name " " (stringJoin (map (fn [(f ast/AstField)] -> String (str "(:f " f.name " " f.type ")")) s.fields) " ")) acc)
-                            acc))
-                         ((ast/topEnum e)
-                          (if (listContains? exports e.name)
-                            (cons (str "enum " e.name " " (stringJoin (map (fn [(c ast/EnumCase)] -> String (str "(" c.name " " (stringJoin (map (fn [(p ast/Param)] -> String (str p.name ": " p.type)) c.fields) " ") ")")) e.cases) " ")) acc)
-                            acc))
-                         ((ast/topModule _) acc)
-                         ((ast/topExpr _) acc)))
-                     (list) forms))
-        (sorted (listSort items))
-        (canonical (str "(interface " modName "\n  " (stringJoin sorted "\n  ") "\n)"))]
-    (bytesSha256 (stringToBytes canonical)))
+  (bytesSha256 (stringToBytes (ixrow/ifaceText forms (mapEmpty))))
 
 fn moduleCacheKey compVer: String path: String srcHash: String importHashes: (List String) -> String
   (let [(body (str "mod/1\n" compVer "\n" path "\n" srcHash "\n" (stringJoin (listSort importHashes) "\n")))]
