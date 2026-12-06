@@ -20,15 +20,36 @@ fn ! commit! dir: String msg: String -> String
 fn red id: String ev: String -> (Pair String String)
   (pair id ev)
 
+fn rowsOf text: String -> (List (Pair String String))
+  (match (mc/failedRows text) ((ok rows) rows) ((err _) (list)))
+
+; (:m :ref MERGECHECK-EMPTY-VIOLATION :do "the audit's meta ev with an escaped quote inside the file field (receipt text :file backslash-backslash-backslash-quote) reads whole: one metaViolation row with the file and the refUnresolved ev; text the ASN reader rejects is ERR_MERGECHECK_PARSE, not a row with an empty ev")
+fn testMetaParse -> Bool
+  (let [(q3 (str "\\" "\\" "\\" "\""))
+        (rcpt (str "audit consistency: failed\n(:audit :sub consistency :status :failed (:check :id meta :status :failed :n 1 :ev \"(:meta :violations 1 (:violation :file " q3 "asl/packages/asl-utils/src/words.asl" q3 " :line 5 :kind :refUnresolved :ev " q3 "WORDS" q3 "))\"))"))
+        (rows (rowsOf rcpt))
+        (mrows (mc/metaRows rows))
+        (m1 (optionOr (listHead mrows) (pair "" "")))
+        (bad (mc/failedRows "(:audit (:check :id meta :status :failed :ev \"unterminated"))]
+    (do
+      (assert (= (listLength mrows) 1) (str "one metaViolation row: " (str (listLength mrows))))
+      (assert (= (pairFirst m1) "metaViolation") "the meta row became a metaViolation row")
+      (assert (stringContains? (pairSecond m1) "asl/packages/asl-utils/src/words.asl") (str "the file is kept: " (pairSecond m1)))
+      (assert (stringContains? (pairSecond m1) "WORDS") "the refUnresolved ev is kept")
+      (assert (stringContains? (pairSecond m1) "refUnresolved") "the kind is kept")
+      (assert (match bad ((err e) (stringStartsWith? e "ERR_MERGECHECK_PARSE")) ((ok _) false)) "an unparsable receipt is ERR_MERGECHECK_PARSE")
+      (assert (match (mc/auditParse "consistency" (fr/Done :idx 0 :ms 0 :verdict "exit" :exit 1 :out "(:audit (:check :id meta :status :failed :ev \"x")) ((err e) (stringContains? e "ERR_MERGECHECK_PARSE")) ((ok _) false)) "auditParse fails loud on an unparsable receipt")
+      true))
+
 fn testPure -> Bool
   (let [(rcpt "audit gates: failed\n(:audit :sub gates :status :failed (:check :id gate1 :status :passed :n 3) (:check :id foreignGrowth :status :failed :n 270 :err E :ev \"build.sh :lines 359 > baseline 258 (+101)\") (:check :id gate2 :status :failed :err E2) (:check :id gate3 :status :passed))")
-        (rows (mc/failedRows rcpt))]
+        (rows (rowsOf rcpt))]
     (do
       (assert (= (listLength rows) 2) (str "two failed checks, passes ignored: " (str (listLength rows))))
       (assert (= (pairFirst (optionOr (listHead rows) (pair "" ""))) "foreignGrowth") "the id of the first red")
       (assert (stringContains? (pairSecond (optionOr (listHead rows) (pair "" ""))) "+101") "its :ev text")
       (assert (= (pairSecond (optionOr (listGet rows 1) (pair "" "x"))) "") "a red without :ev has an empty ev")
-      (assert (= (listLength (mc/failedRows "(:audit :status :passed (:check :id a :status :passed))")) 0) "a green receipt has no reds")
+      (assert (= (listLength (rowsOf "(:audit :status :passed (:check :id a :status :passed))")) 0) "a green receipt has no reds")
       (assert (= (mc/normEv "a.c :lines 359 > baseline 258 (+101)") "a.c") "only the trailing count fields are dropped")
       (assert (= (mc/normEv "total foreign lines 12369 > baseline 12265 (+104)") "total foreign") "the total row drops its counts")
       (assert (= (mc/rowKey "g" "x.c :lines 12 (+2)") (mc/rowKey "g" "x.c :lines 9 (+1)")) "a drifting count keeps one identity")
@@ -271,7 +292,7 @@ fn ! testE2e base: String -> Bool
       (assert (and (= (loadN cp h1) 2) (= (loadN cp (mc/cacheHeader "v2" "tree" "sha" "gates")) -1) (= (loadN cp (mc/cacheHeader "v1" "other" "sha" "gates")) -1) (= (loadN cp (mc/cacheHeader "v1" "tree" "sha2" "gates")) -1) (= (loadN cp (mc/cacheHeader "v1" "tree" "sha" "consistency")) -1)) "a cache entry answers only to its own tool version, cli, sha and sub")
       (assert (and (= (pairFirst r12) 0) (stringContains? (out r12) ":baseCached 1")) (str "an entry without provenance is a miss and the audit is redone: " (out r12)))
       (assert (and (= (evBack cq h1) qev) (= (loadN cq h1) 2)) (str "quotes, parens and backslashes in a check text survive the cache round trip: " (evBack cq h1)))
-      (assert (= (pairSecond (optionOr (listHead (mc/failedRows "(:audit (:check :id g :status :failed :ev \"f(\\\"x\\\") end\") (:check :id h :status :failed :ev \"b\"))")) (pair "" ""))) "f(\"x\") end") "an escaped quote followed by a paren does not close the ev")
+      (assert (= (pairSecond (optionOr (listHead (rowsOf "(:audit (:check :id g :status :failed :ev \"f(\\\"x\\\") end\") (:check :id h :status :failed :ev \"b\"))")) (pair "" ""))) "f(\"x\") end") "an escaped quote followed by a paren does not close the ev")
       (assert (not (stringContains? (out r12) "ghost")) "a stale entry's red never reaches the receipt")
       (assert (and (= (pairFirst r13) 1) (stringContains? (out r13) "baseDir:refused") (stringContains? (out r13) ":regressions ((:check :id foreignGrowth")) (str "a dirty --base-dir is refused and its edit does not hide the red: " (out r13)))
       (assert (not (stringContains? poison "foreignGrowth")) "nothing taken from the dirty dir reached the cache")
@@ -842,6 +863,6 @@ fn ! runTests -> Bool
         (m (testMergedTree base))
         (p (testPrune base))
         (c (testAuditClosure base))
-        (mt (testMeta))
+        (mt (and (testMeta) (testMetaParse)))
         (_ (pathRemove base))]
     (and a (and b (and g (and h (and k (and d (and t (and m (and p (and c mt)))))))))))

@@ -1,6 +1,6 @@
 (module asl-tools/coord/mergeCheck
-  :x [infraEv? infraLabel gateWord cachePaths auditArgv auditArgvIn auditArgvStore vcsCacheDir! auditEnvWith ownCliRoot! checkSideAll! auditJobOf auditParse runAuditJobs! headHitOf headFinish! baseFinish! doneFor stepMs failedRows quotedEnd unquote normEv evDelta rowKey rows2s metaRows metaRowText classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
-  :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/gateWiden :a gw) (asl-text/string :a ts)])
+  :x [infraEv? infraLabel gateWord cachePaths auditArgv auditArgvIn auditArgvStore vcsCacheDir! auditEnvWith ownCliRoot! checkSideAll! auditJobOf auditParse runAuditJobs! headHitOf headFinish! baseFinish! doneFor stepMs failedRows normEv evDelta rowKey rows2s metaRows metaRowText classify effectiveBase! targetTips! isAncestor? untouchedPre judgeSuite SuiteRun Opts cleanEnvWith keepEnv? secretLike? redactWhy whyOf failId toolVersion cacheHeader cacheLoad! cacheSave! cachePath pruneEntries! entryName? toolIdIn! freshToolId! auditClosureId! moduleIndex! resolveIn headIdent! headHeader headPath headReceipt! headLoad! baseOf! cleanAt? suiteReceipt planRow planId missingRows oneAsnLine? conflictMarkers? ledgerGrows grownLedgers! LRow structure! touchedSuites checkSide! gitOut! run! main]
+  :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/gateGuard :a gg) (asl-tools/coord/gateWiden :a gw) (asl-text/string :a ts) (asl-grammar/asnData :a ad)])
 
 ; (:m :ref MERGE-CHECK :do "asl run asl/tools/coord/mergeCheck.asl --base REF --head REF [--repo DIR] [--ledger FILE] [--cli PATH] [--deadline S] [--step S] [--max-suites N] [--only SUITE,..] [--reuse-head]: one merge-time audit that blocks only on what the change introduces; structure of base..head, asl audit consistency and gates (no suites) on both sides compared by check id and normalised :ev, then the suites of the touched packages at head against base; pre-existing reds never block, they print as plan rows and --ledger appends the missing ones; steps the deadline cut off are listed unverified, never passed; exit 0 pass, 1 block, 2 bad invocation")
 
@@ -106,31 +106,34 @@ fn metaRowText ev: String -> String
         (rest (optionOr (listGet (stringSplit head " :kind ") 1) ""))]
     (str "(:metaViolation " file " :line " line " :kind " rest ")"))
 
-; (:m :do "the text of a quoted string up to its closing quote, an escaped quote does not close it: the parts are the text split on quotes")
-fn quotedEnd parts: (List String) acc: String -> String
-  (match (listHead parts)
-    ((none) acc)
-    ((some x) (let [(cur (str acc x))]
-                (if (and (stringEndsWith? x "\\") (not (stringEndsWith? x "\\\\")))
-                  (quotedEnd (optionOr (listTail parts) (list)) (str cur "\""))
-                  cur))))
+fn checkHead? items: (List ad/AsnValue) -> Bool
+  (match (listHead items)
+    ((none) false)
+    ((some h) (match (ad/asnKeyword h) ((some k) (= k "check")) ((none) false))))
 
-fn unquote s: String -> String
-  (stringReplace (stringReplace s "\\\"" "\"") "\\\\" "\\")
+; (:m :ref MERGECHECK-EMPTY-VIOLATION :do "every (:check ..) form of a parsed receipt at any depth, in order; a check is not searched inside")
+fn checkForms v: ad/AsnValue -> (List ad/AsnValue)
+  (match v
+    ((ad/asnList items) (if (checkHead? items) (list v)
+                          (fold (fn [(acc (List ad/AsnValue)) (x ad/AsnValue)] -> (List ad/AsnValue) (listAppend acc (checkForms x))) (list) items)))
+    (_ (list)))
 
-; (:m :do "the failed (:check :id X ... :ev \"..\") rows of an audit receipt as (id, ev) pairs, in order; a passed check, the header line and a receipt with no checks give nothing")
-fn failedRows text: String -> (List (Pair String String))
-  (let [(parts (optionOr (listTail (stringSplit text "(:check :id ")) (list)))]
-    (map (fn [(p String)] -> (Pair String String)
-           (let [(id (optionOr (listHead (stringSplit p " ")) ""))
-                 (evParts (stringSplit p " :ev \""))
-                 (ev (if (< (listLength evParts) 2) "" (unquote (quotedEnd (stringSplit (stringJoin (optionOr (listTail evParts) (list)) " :ev \"") "\"") ""))))]
-             (pair id ev)))
-         (filter (fn [(p String)] -> Bool
-                   (let [(head (optionOr (listHead (stringSplit p " :ev \"")) p))
-                         (own (optionOr (listHead (stringSplit head "(:")) head))]
-                     (stringContains? own " :status :failed")))
-                 parts)))
+fn failed? c: ad/AsnValue -> Bool
+  (match (ad/asnField c "status") ((some v) (= (ad/asnKeyword v) (some "failed"))) ((none) false))
+
+fn checkText c: ad/AsnValue key: String -> String
+  (match (ad/asnField c key) ((some v) (optionOr (ad/asnString v) "")) ((none) ""))
+
+; (:m :ref MERGECHECK-EMPTY-VIOLATION :do "the failed (:check :id X ... :ev \"..\") rows of an audit receipt or of a cache entry as (id, ev) pairs, in order, read by the ASN reader so every escape layer of an :ev resolves as the writer wrote it; a passed check, the header line and a receipt with no checks give nothing, text the reader rejects is ERR_MERGECHECK_PARSE naming the reader error and the text head, never a row with an empty ev")
+fn failedRows text: String -> (Result (List (Pair String String)) String)
+  (match (stringIndexOf text "(:")
+    ((none) (ok (list)))
+    ((some at)
+      (match (ad/asnParseAll (optionOr (stringSlice text at (stringLength text)) ""))
+        ((err e) (err (str "ERR_MERGECHECK_PARSE: " e " in " (optionOr (stringSlice text at (min (+ at 200) (stringLength text))) ""))))
+        ((ok vs) (ok (map (fn [(c ad/AsnValue)] -> (Pair String String) (pair (checkText c "id") (checkText c "ev")))
+                          (filter (fn [(c ad/AsnValue)] -> Bool (failed? c))
+                                  (fold (fn [(acc (List ad/AsnValue)) (v ad/AsnValue)] -> (List ad/AsnValue) (listAppend acc (checkForms v))) (list) vs))))))))
 
 fn hasKey? rows: (List (Pair String String)) k: String -> Bool
   (listAny? (fn [(r (Pair String String))] -> Bool (= (rowKey (pairFirst r) (pairSecond r)) k)) rows)
@@ -637,8 +640,10 @@ fn ! cacheLoad! path: String hdr: String -> (Option (List (Pair String String)))
                 (let [(rest (optionOr (stringSlice t (stringLength pre) (stringLength t)) ""))
                       (count (optionOr (stringToInt64 (optionOr (listHead (stringSplit rest " ")) "")) -1))
                       (sum (quotedAfter rest " :sum \""))
-                      (rows (failedRows t))]
-                  (if (and (= count (listLength rows)) (and (not (stringEmpty? sum)) (= sum (digest16 (rowsBody rows))))) (some rows) (none)))))))
+                      (parsed (failedRows t))]
+                  (match parsed
+                    ((err _) (none))
+                    ((ok rows) (if (and (= count (listLength rows)) (and (not (stringEmpty? sum)) (= sum (digest16 (rowsBody rows))))) (some rows) (none)))))))))
 
 ; (:m :ref TRAIN-INVARIANT-DEDUP-L3 :do "entries are kept 14 days (adopted): a base or head entry is rewritten by every check that misses it, so one older than that serves no base or tree still in flight")
 fn entryMaxAgeNs -> Int64
@@ -733,7 +738,7 @@ fn auditParse sub: String d: fr/Done -> (Result (Pair (List (Pair String String)
     ((= d.verdict "spawnFailed") (err (str "spawn failed " sub)))
     ((or (= d.verdict "timeout") (= d.verdict "runaway")) (err (str "timeout " sub)))
     ((not (stringContains? d.out "(:audit ")) (err (str "no receipt " sub " exit " (n d.exit))))
-    (else (ok (pair (failedRows d.out) (and (= d.exit 0) (stringContains? d.out (str "(:audit :sub " sub " :status :passed")))))))
+    (else (resultMap (failedRows d.out) (fn [(rows (List (Pair String String)))] -> (Pair (List (Pair String String)) Bool) (pair rows (and (= d.exit 0) (stringContains? d.out (str "(:audit :sub " sub " :status :passed"))))))))
 
 ; (:m :ref MERGECHECK-PARALLEL :do "the audit jobs run together in one pool of at most SLOTS children, each bounded by the step and the time left when the pool starts; with no time left every job is a deadline result without starting; results come back in job order")
 fn ! runAuditJobs! jobs: (List fr/Job) slots: Int64 stepS: Int64 deadlineNs: Int64 -> (List fr/Done)
