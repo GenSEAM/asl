@@ -1,5 +1,5 @@
 (module asl-tools/fleet/jobserver
-  :x [Grant Row reserveOf rootDir snapshot startOf tokenCount classRank want wantWith wantCached acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs waitRow alive? zombieStat? zombie?]
+  :x [Grant Row reserveOf rootDir snapshot startOf tokenCount classRank want wantWith wantCached acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs waitRow alive? zombieStat? zombie? holdersOf tokenWaitMsg waitToken]
   :i [])
 
 ; (:m :ref MACHINE-JOBSERVER :do "a machine-wide CPU token pool: N token files under <dir>/tokens claimed with fileCreateExclusive, a dead owner's token reclaimed by pid liveness, and one waiting ticket per waiter under <dir>/wait ordered by class rank then arrival, so a higher class gets the next free token first; the dir is a call argument or ~/.asl/run/jobserver, N is the :tokens row of <dir>/config.asn or half the cores (FABLE-GATE-ADMIT), never env")
@@ -485,6 +485,31 @@ fn ! markProc root: String idxs: (List Int64) -> Int64
           (let [(t (resultOr (fileReadString (tokPath root i)) ""))]
             (match (fileWrite (tokPath root i) (stringReplace t "(:tok " "(:tok :kind \"proc\" ")) ((ok _) (+ n 1)) ((err _) n))))
         0 idxs)
+
+; (:m :ref JOBSERVER-TIMEOUT :do "the owner pids of the tokens held in a pool, for the timeout error; a token file without an ownerPid shows as ? (reuses tokenNames + fieldInt, the one parser of the token wire format)")
+fn ! holdersOf dir: String -> (List String)
+  (let [(root (rootDir dir))]
+    (map (fn [(f String)] -> String
+           (match (fieldInt (resultOr (fileReadString (str root "/tokens/" f)) "") ":ownerPid ")
+             ((some o) (stringFromInt64 o))
+             ((none) "?")))
+         (tokenNames root)))
+
+; (:m :ref JOBSERVER-TIMEOUT :do "one wire row for an expired token wait: the verb, the pool, its token and held counts, the holder pids and the waited bound; the grant state names how the wait ended")
+fn ! tokenWaitMsg verb: String dir: String timeoutMs: Int64 state: String -> String
+  (str "(:jobserver :err ERR_JOBSERVER_TIMEOUT :verb " verb " :pool " (rootDir dir)
+       " :tokens " (stringFromInt64 (tokenCount dir))
+       " :held " (stringFromInt64 (heldCount dir))
+       " :holders (" (stringJoin (holdersOf dir) " ") ") :waitedMs " (stringFromInt64 timeoutMs) " :grant " state ")")
+
+; (:m :ref JOBSERVER-TIMEOUT :do "wait up to timeoutMs for a machine CPU token: only ready grants a token, expired is an error naming the pool and its holders, and none/open/inherit pass without a token but say so in the result row, never a silent run that looks tokened")
+fn ! waitToken verb: String dir: String cls: String timeoutMs: Int64 -> (Result String String)
+  (let [(g (acquireProc dir cls "cli" timeoutMs))]
+    (cond
+      ((= g.state "expired") (err (tokenWaitMsg verb dir timeoutMs g.state)))
+      ((= g.state "ready") (ok "ready"))
+      (else (ok g.state))))
+
 
 fn ! bind dir: String idxs: (List Int64) child: Int64 cls: String startNs: Int64 -> Int64
   (let [(root (rootDir dir))]

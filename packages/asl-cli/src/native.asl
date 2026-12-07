@@ -1,5 +1,5 @@
 (module asl-cli/native
-  :x [main pruneStaleStaged! jobserverGate! jobserverTimeoutOf]
+  :x [main pruneStaleStaged! dispatch! jobserverGate! jobserverTimeoutOf]
   :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-cli/src/cacheGc :a cg) (asl/packages/asl-cli/src/cacheFallback :a cf) (asl/packages/asl-cli/src/command :a cmd) (asl/packages/asl-remote/src/target :a rt) (asl-tools/nativeTest :a nt) (asl-parser/indentParser :a ip) (asl-harness/launch :a launch) (asl/packages/asl-cli/src/sweep :a sw) (asl/packages/asl-proc/src/jobPool :a run) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-gates/src/suiteRunner :a runner) (asl-forms/main :a forms) (asl-intel :a intel) (asl/packages/asl-cli/src/verify :a verify) (asl-checker/checkCached :a cc) (asl-checker/types :a ty) (asl-checker/resolve :a ckr) (asl-tools/agentSurfaceAudit :a tsa) (asl-pack/pkgCli :a pkg) (asl-tools/fleet/jobserver :a js) (asl-cli/mutate :a mu)])
 
 fn rest args: (List String) -> (List String)
@@ -1305,22 +1305,11 @@ fn withoutJobserverTimeout args: (List String) -> (List String)
     ((some i) (listAppend (listTake args i) (listDrop args (+ i 2))))
     ((none) args))
 
-; (:m :ref JOBSERVER-TIMEOUT-LOUD :do "the owner pids of the tokens held in a pool, for the timeout error")
-fn ! jobserverHolders! dir: String -> (List String)
-  (map (fn [(f String)] -> String
-         (let [(t (resultOr (fileReadString (str (js/rootDir dir) "/tokens/" f)) ""))
-               (after (optionOr (listGet (stringSplit t ":ownerPid ") 1) ""))]
-           (stringReplace (optionOr (listHead (stringSplit after " ")) "?") ")" "")))
-       (filter (fn [(f String)] -> Bool (and (stringStartsWith? f "tok") (not (stringContains? f ".stale.")))) (resultOr (dirList (str (js/rootDir dir) "/tokens")) (list))))
-
-; (:m :ref JOBSERVER-TIMEOUT-LOUD :do "asl test and asl build wait up to timeoutMs for a machine CPU token; an expired wait is an error naming the pool, its token count and the owner pids that hold them, never a run without a token (the old tokenTimeout fallback oversubscribed node2)")
-fn ! jobserverGate! verb: String dir: String timeoutMs: Int64 -> (Result Unit String)
+; (:m :ref JOBSERVER-TIMEOUT-LOUD :do "asl test and asl build wait up to timeoutMs for a machine CPU token through the one waitToken seam; an expired wait is an error naming the pool, its token count and the owner pids that hold them, never a run without a token (the old tokenTimeout fallback oversubscribed node2)")
+fn ! jobserverGate! verb: String dir: String timeoutMs: Int64 -> (Result String String)
   (if (and (or (= verb "test") (= verb "build")) (!= dir "none"))
-    (let [(g (js/acquireProc dir "writer" "cli" timeoutMs))]
-      (if (= g.state "expired")
-        (err (str "(:jobserver :err ERR_JOBSERVER_TIMEOUT :verb " verb " :pool " (js/rootDir dir) " :tokens " (stringFromInt64 (js/tokenCount dir)) " :held " (stringFromInt64 (js/heldCount dir)) " :holders (" (stringJoin (jobserverHolders! dir) " ") ") :waitedMs " (stringFromInt64 timeoutMs) ")"))
-        (ok ())))
-    (ok ()))
+    (js/waitToken verb dir "writer" timeoutMs)
+    (ok "skipped"))
 
 fn ! dispatch! ctx: sys/Context verb: String args: (List String) -> Int64
   (match (jobserverGate! verb (jobserverDirOf args) (jobserverTimeoutOf args))

@@ -4,7 +4,7 @@
       manifestCheck! groundingCheck! grammarChecks! skillCheck! installerChecks! storageChecks!
       lineHasPlaceholder? staticGateChecks! recordCheck! recordRefused? writeRecord! fullGreenDir cmdGates! cmdGatesAt! spawnFullJob! snapshotFault cmdClosure! cmdSteps! cmdCheck! cmdBuild! cmdConsistency!
       agentSurfaceCheck! coverageCheck!
-      esc isFile! isLink? readText! readBytes! git! gitOk! discoverRoot! itos basename dirname]
+      esc isFile! isLink? readText! readBytes! git! gitOk! discoverRoot! itos basename dirname holdsLedger! ledgerStoreDir!]
   :i [(asl-gates/dyck :a dyck)
       (asl-gates/runnerMain :a rm)
       (asl-gates/runnerLedger :a rl)
@@ -434,6 +434,10 @@ fn ! metaMemPaths! root: String -> (Result (List String) String)
 fn hasIgnoredLedger! base: String dir: String tracked: (List String) -> Bool
   (listAny? (fn [(p String)] -> Bool (not (listContains? tracked (stringReplace p (str base "/") "")))) (ma/storeLedgerFiles! dir))
 
+; (:m :ref STORE-OWN-BEFORE-SHARED :do "a directory that exists and holds .asn files is a ledger store whether or not git tracks those files: in a linked worktree every store file is tracked, so requiring an untracked one made the resolver skip the worktree's own store and read the dev checkout, where a branch-only row never resolves and audit meta reported passed with n 0")
+fn ! holdsLedger! dir: String -> Bool
+  (not (listEmpty? (ma/storeLedgerFiles! dir)))
+
 fn ! ledgerStoreDir! root: String tracked: (List String) -> (Option String)
   (let [(own (str root "/.asl/mem/work"))
         (main (match (git! root (list "rev-parse" "--path-format=absolute" "--git-common-dir"))
@@ -441,6 +445,8 @@ fn ! ledgerStoreDir! root: String tracked: (List String) -> (Option String)
                 ((ok c) (let [(parts (stringSplit c "/"))] (stringJoin (listTake parts (- (listLength parts) 1)) "/")))))
         (shared (str main "/.asl/mem/work"))]
     (cond
+      ((holdsLedger! own) (some own))
+      ((and (not (stringEmpty? main)) (holdsLedger! shared)) (some shared))
       ((hasIgnoredLedger! root own tracked) (some own))
       ((and (not (stringEmpty? main)) (hasIgnoredLedger! main shared tracked)) (some shared))
       (else (none))))
