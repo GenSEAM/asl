@@ -1374,7 +1374,7 @@ fn ! deployColdWave? ctx: Ctx limitS: Int64 -> Bool
         (windowMs (* 60000 (deployColdMin (wrCfg ctx.dir))))]
     (and (> at 0) (and (> now at) (< (- now (* limitS 1000)) (+ at windowMs)))))
 
-; (:m :ref COND-TRAIN-PIN-WEAK :do "a limit kill parks the unit only when the attempt brought nothing: it stays merging, lease and fail count as they were, while the attempt finished at least one suite green and left fewer unfinished than the unit's last deadline or timeout retry (the one counter of deadlineLeftPath; none yet counts as fewer); the next train starts from the cached verdicts when the merge stage is next given to the unit, behind units with fewer merge outcomes (mergeFair!), not at once. The count falls on every retry, so they are bounded. One (:trainTimeout :action retry|blocked ...) journal row either way with every unfinished suite by name (node2 2026-11-19: 7 trains in 6 h gave 1 merge)")
+; (:m :ref COND-TRAIN-PIN-WEAK :do "a limit kill parks the unit only when the attempt brought nothing: it stays merging, lease and fail count as they were, while the attempt finished at least one suite green and left fewer unfinished than the unit's last deadline or timeout retry (the one counter of deadlineLeftPath; none yet counts as fewer); the next train starts from the cached verdicts when the merge stage is next given to the unit, behind units with a smaller merge-turn key (mergeFair!: suite count first, then own merge outcomes), not at once. The count falls on every retry, so they are bounded. One (:trainTimeout :action retry|blocked ...) journal row either way with every unfinished suite by name (node2 2026-11-19: 7 trains in 6 h gave 1 merge)")
 fn ! trainTimeout! ctx: Ctx c: CUnit sig: String ms: Int64 -> CUnit
   (let [(out (newestTrainOut! ctx.dir c.id sig))
         (why (trainTimeoutWhyOf out sig))
@@ -1479,7 +1479,6 @@ fn ! mergeYield! ctx: Ctx c: CUnit -> Bool
             (ids (map (fn [(u st/Task)] -> String u.id) (resultOr (st/readUnits! ctx.dir) (list))))]
         (and (> mine 0) (listAny? (fn [(x CUnit)] -> Bool (and (listContains? ids x.id) (< (mergeTurnKeyOf! ctx.dir x.id) mine))) others)))))
 
-; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "the merging units that wait for the train stage take their places in the step order by merge outcomes so far, fewest first and store order among equals, so a unit that came back red several times does not start its next train ahead of units that never had one; every other unit keeps its place")
 ; (:m :ref MERGE-SHORTEST-FIRST :do "the waiters order shortest first: the merge-turn key (mergeTurnKeyOf!) sorts below the wide and yield marks and above the store order, so a 2-suite merge steps before a 400-suite closure (node2 2026-12-06: ASL-ZIP-READER-2 and FABLE-CORE-07 sat over 4 h in merging while smaller merges waited)")
 fn ! mergeFair! ctx: Ctx units: (List st/Task) -> (List st/Task)
   (let [(cus (readCUnits! ctx.dir))

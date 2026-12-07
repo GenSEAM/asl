@@ -2,7 +2,7 @@
   :x [runTests]
   :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
 
-; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "one wide train must not hold the merge stage: a train its limit killed parks its unit blocked await trainTimeout with an escalation, out of the merging count, and neither a moved base nor the blocked retry brings it back; the merging units that wait start their trains fewest merge outcomes first; redWake returns one unit to merging at most redWakeMax times; stores are scratch dirs under this worktree's .asl/cache and the train is a stub")
+; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "one wide train must not hold the merge stage: a train its limit killed parks its unit blocked await trainTimeout with an escalation, out of the merging count, and neither a moved base nor the blocked retry brings it back; the merging units that wait start their trains shortest first by the merge-turn key; redWake returns one unit to merging at most redWakeMax times; stores are scratch dirs under this worktree's .asl/cache and the train is a stub")
 fn ctxFor root: String -> cd/Ctx
   (cd/Ctx :dir (str root "/store") :holder "mwtTest" :ttlMs 3600000 :maxWait 5 :maxSame 3 :stageSec 100000 :maxDesc 50
           :launch (fn [(stage String) (u st/Task) (c cd/CUnit)] -> (List String) (list "/usr/bin/true")) :pace (cd/fixedPace 8 8))

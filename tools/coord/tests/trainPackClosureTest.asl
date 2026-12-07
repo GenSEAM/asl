@@ -2,7 +2,7 @@
   :x [runTests]
   :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
 
-; (:m :ref TRAIN-PACK-BY-CLOSURE :do "planning with two cheap units and one wide one (433-suite closure in its admit log): a cheap leader packs the other cheap unit and never the wide one, the wide leader packs nothing, and the step order puts the wide unit after the cheap ones; the bound comes from the (:train :soloSuites N :soloEstS S) row: no key packs the wide unit too, a higher bound leaves it a normal unit, :soloEstS alone catches it by its estimate")
+; (:m :ref TRAIN-PACK-BY-CLOSURE :do "planning with two cheap units and one wide one (433-suite closure in its admit log): a cheap leader packs the other cheap unit and never the wide one, the wide leader packs nothing, and the step order puts the cheapest train first and the wide unit last; the bound comes from the (:train :soloSuites N :soloEstS S) row: no key packs the wide unit too, a higher bound leaves it a normal unit, :soloEstS alone catches it by its estimate")
 fn ctxOf dir: String -> cd/Ctx
   (cd/Ctx :dir dir :holder "trainPackClosureTest" :ttlMs 600000 :maxWait 0 :maxSame 3 :stageSec 60 :maxDesc 50
           :launch (fn [(stage String) (u st/Task) (c cd/CUnit)] -> (List String) (list "/usr/bin/true")) :pace (cd/fixedPace 8 8))
@@ -50,11 +50,11 @@ fn ! testPlan root: String -> Bool
     (do (assert (and (not (stringEmpty? w1)) (and (not (stringEmpty? w2)) (not (stringEmpty? w3)))) "fixture: three unit branches")
         (assert (= cheap (list "C2")) (str "a cheap leader packs the other cheap unit and not the wide one: " (stringJoin cheap ",")))
         (assert (listEmpty? wide) (str "the wide leader rides alone: " (stringJoin wide ",")))
-        (assert (= ordered "C1 C2 W") (str "the wide unit starts after the cheap ones: " ordered))
+        (assert (= ordered "C2 C1 W") (str "the cheapest train steps first and the wide unit last: " ordered))
         (assert (and (listEmpty? byEst) (= byEstCheap (list "C2"))) (str ":soloEstS alone makes the 3000 s unit wide: " (stringJoin byEst ",") " / " (stringJoin byEstCheap ",")))
         (assert (= high (list "C2" "W")) (str "a bound above its closure leaves it a normal unit: " (stringJoin high ",")))
         (assert (= off (list "C2" "W")) (str "no solo key: the mixed pack: " (stringJoin off ",")))
-        (assert (= offOrder "W C1 C2") (str "no solo key: store order: " offOrder))
+        (assert (= offOrder "C2 C1 W") (str "no solo key: the shortest train still steps first: " offOrder))
         true))
 
 fn ! runTests -> Bool
