@@ -1,5 +1,5 @@
 (module asl-http/tests/wsProtocolTest
-  :x [testParseFrameHeaderShort testParseFrameHeaderMedium testParseFrameHeaderExtended testControlFrames testPayloadMasking testRealMaskKeyFromFrame testFrameLengths testAcceptKey testHandshake testFrameBuilders runTests]
+  :x [testParseFrameHeaderShort testParseFrameHeaderMedium testParseFrameHeaderExtended testControlFrames testPayloadMasking testRfcMasking testRealMaskKeyFromFrame testFrameLengths testAcceptKey testHandshake testFrameBuilders runTests]
   :i [(asl-http/wsProtocol :a ws) (asl-crypto/hmac :a hmac)])
 
 fn testParseFrameHeaderShort -> Bool
@@ -54,6 +54,26 @@ fn testPayloadMasking -> Bool
     (assert (err? (ws/unmaskPayload "00" "0102")) "a 2-octet key is refused")
     (assert (err? (ws/unmaskPayload "zz" "01020304")) "non-hex payload is refused")
     true)
+
+fn testRfcMasking -> Bool
+  (let [(payload (bytesAlloc 5))
+        (key (bytesAlloc 4))]
+    (do
+      (bytesSet payload 0 72)
+      (bytesSet payload 1 101)
+      (bytesSet payload 2 108)
+      (bytesSet payload 3 108)
+      (bytesSet payload 4 111)
+      (bytesSet key 0 55)
+      (bytesSet key 1 250)
+      (bytesSet key 2 33)
+      (bytesSet key 3 61)
+      (let [(masked (ws/maskBytes payload key))]
+        (do
+          (assert (= (hmac/bytesToHex masked) "7f9f4d5158") "RFC 6455 5.7: Hello masked with 37fa213d is 7f9f4d5158")
+          (assert (= (hmac/bytesToHex (ws/maskBytes masked key)) "48656c6c6f") "masking again returns the original Hello")
+          (assert (= (bytesLength (ws/maskBytes (bytesAlloc 0) key)) 0) "an empty payload gives an empty result")
+          true))))
 
 fn testRealMaskKeyFromFrame -> Bool
   (match (ws/parseFrameBytes (hx "818537fa213d7f9f4d5158"))
@@ -129,6 +149,7 @@ fn runTests -> Bool
     (assert (testParseFrameHeaderExtended) "Extended frame header test must pass")
     (assert (testControlFrames) "Control frames test must pass")
     (assert (testPayloadMasking) "Payload masking test must pass")
+    (assert (testRfcMasking) "RFC 6455 masking test must pass")
     (assert (testRealMaskKeyFromFrame) "real mask key")
     (assert (testFrameLengths) "frame lengths and refusals")
     (assert (testAcceptKey) "accept key")

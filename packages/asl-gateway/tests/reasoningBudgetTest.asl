@@ -15,10 +15,10 @@
   (:f ledger String)
   (:f sent String))
 
-fn configText dir: String cap: String route: String -> String
+fn configText dir: String cap: String route: String rowCap: String -> String
   (str "(:gateway :v 2 :ledgerPath \"" dir "/calls.asn\" :sharedUsagePath \"" dir "/shared.asn\""
        " :providers ((:provider :id test :kind openai :base \"https://example.test/v1\" :keyEnv \"TEST_KEY\" :retry (:max 0 :emptyLength 1 :reasoningCap " cap ")))"
-       " :models ((:model :id m1 :provider test :name \"model-1\" :effort low :reasoning true :maxTokens 32768) (:model :id m2 :provider test :name \"model-2\"))"
+       " :models ((:model :id m1 :provider test :name \"model-1\" :effort low :reasoning true :maxTokens 32768" rowCap ") (:model :id m2 :provider test :name \"model-2\"))"
        " :intents ((:intent :id solo) (:intent :id any))"
        " :profiles ((:profile :id default :routes ((:intent solo :chain (m1)" route ") (:intent any :chain (m1 m2)))))"
        " :uses ((:use :for default :profile default)))")
@@ -26,6 +26,13 @@ fn configText dir: String cap: String route: String -> String
 fn warnCfg cap: String maxTokens: String -> String
   (str "(:gateway :v 2 :providers ((:provider :id test :kind openai :base \"https://example.test/v1\" :keyEnv \"TEST_KEY\" :retry (:max 0 :emptyLength 1 :reasoningCap " cap ")))"
        " :models ((:model :id fl :provider test :name \"flash\" :effort low :reasoning true :stream true :maxTokens " maxTokens "))"
+       " :intents ((:intent :id solo))"
+       " :profiles ((:profile :id default :routes ((:intent solo :chain (fl)))))"
+       " :uses ((:use :for default :profile default)))")
+
+fn rowCfg extra: String -> String
+  (str "(:gateway :v 2 :providers ((:provider :id test :kind openai :base \"https://example.test/v1\" :keyEnv \"TEST_KEY\"))"
+       " :models ((:model :id fl :provider test :name \"flash\" :effort low :reasoning true :stream true :maxTokens 16384" extra "))"
        " :intents ((:intent :id solo))"
        " :profiles ((:profile :id default :routes ((:intent solo :chain (fl)))))"
        " :uses ((:use :for default :profile default)))")
@@ -70,11 +77,11 @@ fn ! drive! srv: srv/GatewayLoop step: ch/ChatStep stub: (fn [String] -> String)
       ((ch/stepDone resp) (Run :models models :status (statusOf resp.head) :body resp.body :end "done" :notes notes :ledger "" :sent sent))
       ((ch/stepRaised kind msg) (Run :models models :status 0 :body "" :end (str "raised " kind ": " msg) :notes notes :ledger "" :sent sent))))
 
-fn ! once! tag: String cap: String route: String stub: (fn [String] -> String) -> Run
+fn ! once! tag: String cap: String route: String rowCap: String stub: (fn [String] -> String) -> Run
   (let [(dir (str "/tmp/gwEmptyLength-" tag "-" (stringFromInt64 (procSelf)) "-" (stringFromInt64 (nowNs))))
         (_ (dirCreate dir))
         (_2 (dirCreate (str dir "/.asl")))
-        (_3 (fileWrite (str dir "/.asl/gateway.asn") (str (configText dir cap route) "\n")))
+        (_3 (fileWrite (str dir "/.asl/gateway.asn") (str (configText dir cap route rowCap) "\n")))
         (run (match (srv/linkOpen! (mapSet (testEnv) "HOME" dir) dir dir (list))
                ((err e) (Run :models (list) :status 0 :body "" :end (str "linkOpen: " e) :notes (list) :ledger "" :sent ""))
                ((ok loop)
@@ -82,7 +89,7 @@ fn ! once! tag: String cap: String route: String stub: (fn [String] -> String) -
                   ((err e) (Run :models (list) :status 0 :body "" :end (str "settings: " e) :notes (list) :ledger "" :sent ""))
                   ((ok settings)
                    (let [(world (ch/ChatWorld :env (testEnv) :rootDir "/" :settings settings :agyPromptMaxBytes 10000
-                                              :table (c/gatewayProfilesLoadText! "/test" true (ok (configText dir cap route)) "")))]
+                                              :table (c/gatewayProfilesLoadText! "/test" true (ok (configText dir cap route rowCap)) "")))]
                      (drive! loop (ch/chatStart! (request "solo") world) stub (list) (list) "" 200)))))))
         (ledger (resultOr (fileReadString (str dir "/calls.asn")) ""))
         (_4 (removeTree! dir))]
@@ -103,10 +110,19 @@ fn ! removeTree! p: String -> Bool
         (ok? (pathRemove p)))))
 
 fn ! runTests -> Bool
-  (let [(capped (once! "capped" "1000" "" (fn [(m String)] -> String (lengthEmpty m))))
-        (routed (once! "routed" "1000" " :effort none :maxTokens 20000 :reasoningCap 2000" (fn [(m String)] -> String (lengthEmpty m))))
-        (badRoute (c/gatewayProfilesLoadText! "/test" true (ok (configText "/x" "1000" " :effort bogus :reasoningCap 0")) ""))
-        (open (once! "open" "0" "" (fn [(m String)] -> String (lengthEmpty m))))]
+  (let [(capped (once! "capped" "1000" "" "" (fn [(m String)] -> String (lengthEmpty m))))
+        (routed (once! "routed" "1000" " :effort none :maxTokens 20000 :reasoningCap 2000" "" (fn [(m String)] -> String (lengthEmpty m))))
+        (badRoute (c/gatewayProfilesLoadText! "/test" true (ok (configText "/x" "1000" " :effort bogus :reasoningCap 0" "")) ""))
+        (rowCapped (once! "rowCapped" "1000" "" " :reasoningCap 3000" (fn [(m String)] -> String (lengthEmpty m))))
+        (rowOnly (once! "rowOnly" "0" "" " :reasoningCap 3000" (fn [(m String)] -> String (lengthEmpty m))))
+        (rowTable (c/gatewayProfilesLoadText! "/test" true (ok (rowCfg " :reasoningCap 8000")) ""))
+        (rowBad (c/gatewayProfilesLoadText! "/test" true (ok (rowCfg " :reasoningCap 0")) ""))
+        (typo (c/gatewayProfilesLoadText! "/test" true (ok (rowCfg " :reasoningCapp 8000")) ""))
+        (budgetsQuality (c/gatewayProfilesLoadText! "/test" true (ok (rowCfg " :budgets (a) :quality 3")) ""))
+        (keyErr (fn [(k String)] -> String (match (c/gatewayProfilesLoadText! "/test" true (ok (rowCfg (str " :" k " 1"))) "") ((err e) e) ((ok _) ""))))
+        (paramBadErrs (map (fn [(k String)] -> (Pair String String) (pair k (match (c/gatewayProfilesLoadText! "/test" true (ok (rowCfg (str " :" k " bogus"))) "") ((err e) e) ((ok _) "")))) (c/modelKeysOf "params")))
+        (tableKeyErrs (map keyErr (map pairFirst (c/modelRowKeys))))
+        (open (once! "open" "0" "" "" (fn [(m String)] -> String (lengthEmpty m))))]
     (do (assert (= capped.models (list "model-1" "model-1")) (str "a length-empty reply is retried once on the same model: " (stringJoin capped.models " ")))
         (assert (stringContains? capped.sent "\"max_tokens\": 9192") (str "the first attempt is bounded to reasoningCap + headroom: " capped.sent))
         (assert (and (stringContains? capped.sent "\"max_tokens\": 30000") (stringContains? capped.sent "\"reasoning_effort\": \"none\""))
@@ -123,6 +139,18 @@ fn ! runTests -> Bool
                 "the route effort replaces the row's low, not adds to it")
         (assert (match badRoute ((err e) (and (stringContains? e ":effort must be one of") (stringContains? e ":reasoningCap must be a positive integer"))) ((ok _) false))
                 "a route with an unknown :effort or a non-positive :reasoningCap is a config error naming the key")
+        (assert (stringContains? rowCapped.sent "\"max_tokens\": 11192") (str "a model row :reasoningCap 3000 beats the provider 1000 (3000+8192): " rowCapped.sent))
+        (assert (stringContains? rowOnly.sent "\"max_tokens\": 11192") (str "a model row :reasoningCap bounds the first attempt with no provider cap at all (the synDs41Flash shape): " rowOnly.sent))
+        (assert (match rowTable ((ok t) (match (mapGet t.models "fl") ((some m) (= m.params.reasoningCap (some 8000))) ((none) false))) ((err _) false)) "a model row :reasoningCap 8000 is the cap of that alias")
+        (assert (match rowBad ((err e) (stringContains? e "model fl: :reasoningCap must be a positive integer")) ((ok _) false)) "a model row :reasoningCap 0 is a config error naming the alias")
+        (assert (match typo ((err e) (stringContains? e "model fl: unknown key :reasoningCapp")) ((ok _) false)) "a misspelled key on a model row is a load error naming the alias and the key")
+        (assert (ok? rowTable) "a known key loads")
+        (assert (and (ok? budgetsQuality) (not (listAny? (fn [(e String)] -> Bool (stringContains? e "unknown key")) tableKeyErrs)))
+                (str "the keys the pool reader reads (:budgets :quality) and every key of the declared table load clean: " (stringJoin tableKeyErrs " | ")))
+        (assert (listAll? (fn [(r (Pair String String))] -> Bool (stringContains? (pairSecond r) (str " :" (pairFirst r)))) paramBadErrs)
+                (str "every params key of the table, given an invalid value, is a load error naming that key: " (stringJoin (map (fn [(r (Pair String String))] -> String (str (pairFirst r) "=" (pairSecond r))) paramBadErrs) " | ")))
+        (assert (and (listContains? (c/modelKeysOf "params") "reasoningCap") (listContains? (c/modelKeysOf "pool") "budgets") (listContains? (c/modelKeysOf "pool") "quality") (listContains? (c/modelKeysOf "price") "priceInPerM"))
+                "the reader groups of the key table carry the keys each reader reads")
         (assert (capWarned? (warnsOf "12000" "16384")) "maxTokens 16384 with cap 12000 (+8192 headroom) makes the cap a no-op: load warns naming the alias")
         (assert (not (capWarned? (warnsOf "6000" "16384"))) "cap 6000 + headroom is below maxTokens 16384: the cap binds, no warning")
         (assert (not (capWarned? (warnsOf "0" "16384"))) "cap 0 is off: no warning")

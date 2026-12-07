@@ -111,6 +111,7 @@
       reasoningRunawayText
       upstreamCallOutBytes
       upstreamCallReasonCheckDue?
+      upstreamCallAfterLook
       stallDeadlineText
       stallDeadlinePrefix
       idleExpired?
@@ -215,7 +216,9 @@
   (:f idleMs Int64 :default 0)
   (:f lastByteMs Int64 :default 0)
   ; (:m :ref GW-EMPTY-FAST :do "stdout bytes after which the reactor asks once whether the stream is still all reasoning; 0 once asked or when unset")
-  (:f reasonCapChars Int64 :default 0))
+  (:f reasonCapChars Int64 :default 0)
+  ; (:m :ref REASONING-CUT-SILENT :do "stdout bytes before which the reactor does not look again after a look that found reasoning still under its bound; 0 before the first look")
+  (:f reasonNextBytes Int64 :default 0))
 
 ; (:m :ref TLE-2-PROVIDER-WAIT :do "the two silence limits of one provider call in seconds, 0.0 meaning none: no byte at all since the start, and no further byte after the last one")
 (schema CallDeadlines
@@ -1432,8 +1435,14 @@ fn reasoningRunawayText -> String
 fn upstreamCallOutBytes call: UpstreamCall -> Int64
   (fold (fn [(n Int64) (c String)] -> Int64 (+ n (stringLength c))) 0 call.pipe.out)
 
+; (:m :ref REASONING-CUT-SILENT :do "when to look, not whether to cut: raw stdout bytes (status line, headers, one JSON wrapper per token) are never fewer than the reasoning chars they carry, so below the bound in bytes there is nothing to judge; the verdict compares the folded reasoning text, streamJudge")
 fn upstreamCallReasonCheckDue? call: UpstreamCall -> Bool
-  (and (> call.reasonCapChars 0) (>= (upstreamCallOutBytes call) call.reasonCapChars))
+  (and (> call.reasonCapChars 0) (>= (upstreamCallOutBytes call) (max call.reasonCapChars call.reasonNextBytes)))
+
+; (:m :ref REASONING-CUT-SILENT :do "after a look that left the stream undecided: the next look comes when the bound could be met (every byte adds at most one reasoning char) and not before an eighth more bytes arrived, so a long undecided stream is parsed a bounded number of times instead of on every pump")
+fn upstreamCallAfterLook call: UpstreamCall reasoningChars: Int64 -> UpstreamCall
+  (let [(bytes (upstreamCallOutBytes call))]
+    (with call :reasonNextBytes (+ bytes (max (- call.reasonCapChars reasoningChars) (/ bytes 8)))))
 
 ; (:m :ref TLE-2-PROVIDER-WAIT :do "after a pump: stdout was readable this turn, so the idle clock restarts; an end of stream closes the call and needs no clock")
 fn upstreamCallProgress call: UpstreamCall ready: (List (Pair Int64 Int64)) nowMs: Int64 -> UpstreamCall

@@ -169,9 +169,6 @@ fn trackedRoot! root: String args: (List String) -> (List String)
       ((err _) (list))
       ((ok o) (filter (fn [(s String)] -> Bool (not (stringEmpty? s))) (stringSplit o.stdout "\x00")))))
 
-fn negativeSegment? p: String -> Bool
-  (or (stringStartsWith? p "invalid/") (or (stringEndsWith? p "/invalid") (or (stringContains? p "/invalid/") (= p "invalid"))))
-
 fn linkRelative path: String -> String
   (if (stringStartsWith? path "./") (cut path 2 (stringLength path)) path)
 
@@ -186,7 +183,7 @@ fn symlinks! root: String -> (Option (List String))
                           (stringSplit o.stdout "\x00")))))))
 
 fn syntaxCheck! root: String cid: String -> (List Check)
-  (let [(files (filter (fn [(p String)] -> Bool (not (negativeSegment? p))) (trackedRoot! root (list "*.asl" "*.asn"))))
+  (let [(files (filter (fn [(p String)] -> Bool (not (dyck/invalidPath? p))) (trackedRoot! root (list "*.asl" "*.asn"))))
         (links (symlinks! root))
         (checked (fold (fn [(acc (Pair (List String) (List String))) (p String)] -> (Pair (List String) (List String))
                          (let [(full (str root "/" p))]

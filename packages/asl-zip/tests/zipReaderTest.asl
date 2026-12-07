@@ -161,10 +161,53 @@ fn testInfo! -> Bool
             ((err m) (assert (stringContains? m "zipTruncated") "truncated archive error")))
           true))))
 
+fn testExtract! -> Bool
+  (let [(stored (stringToBytes "stored bytes"))
+        (repeat (stringToBytes "reader data reader data reader data reader data "))
+        (archive (zw/zipArchive!
+                   (list
+                     (zw/ZipEntry :name "stored.txt" :data stored :method 0)
+                     (zw/ZipEntry :name "compressed.txt" :data repeat :method 8)
+                     (zw/ZipEntry :name "empty.txt" :data (bytesAlloc 0) :method 8)) 6))]
+    (match archive
+      ((err e) (do (assert false (str "ZIP writer returned error: " e)) false))
+      ((ok bytes)
+        (do
+          (match (zr/zipEntries bytes)
+            ((err e) (assert false (str "zipEntries error: " e)))
+            ((ok infos)
+              (let [(i0 (optionOr (listHead infos) (zr/ZipInfo :name "" :method 0 :crc 0 :compSize 0 :size 0 :offset 0)))
+                    (rest (optionOr (listTail infos) (list)))
+                    (i1 (optionOr (listHead rest) (zr/ZipInfo :name "" :method 0 :crc 0 :compSize 0 :size 0 :offset 0)))
+                    (rest2 (optionOr (listTail rest) (list)))
+                    (i2 (optionOr (listHead rest2) (zr/ZipInfo :name "" :method 0 :crc 0 :compSize 0 :size 0 :offset 0)))]
+                (do
+                  (match (zr/extractEntry bytes i0)
+                    ((err e) (assert false (str "extract stored error: " e)))
+                    ((ok b) (assert (= (bytesSha256 b) (bytesSha256 stored)) "extract stored sha")))
+                  (match (zr/extractEntry bytes i1)
+                    ((err e) (assert false (str "extract compressed error: " e)))
+                    ((ok b) (assert (= (bytesSha256 b) (bytesSha256 repeat)) "extract compressed sha")))
+                  (match (zr/extractEntry bytes i2)
+                    ((err e) (assert false (str "extract empty error: " e)))
+                    ((ok b) (assert (= (bytesLength b) 0) "extract empty length")))
+                  (let [(bad (cloneBytes bytes))
+                        (dataOff (+ i0.offset (+ 30 (bytesLength (stringToBytes i0.name)))))]
+                    (do
+                      (bytesSet bad dataOff (if (= (bytesGet bad dataOff) 0) 1 0))
+                      (match (zr/extractEntry bad i0)
+                        ((ok _) (assert false "corrupt crc must err"))
+                        ((err m) (assert (= m "zipCrcMismatch") "corrupt crc error")))))
+                  (match (zr/extractEntry bytes (zr/ZipInfo :name "x" :method 0 :crc 0 :compSize 0 :size 0 :offset 3))
+                    ((ok _) (assert false "bad local offset must err"))
+                    ((err m) (assert (= m "zipBadLocal") "bad local offset error")))))))
+          true))))
+
 fn ! runTests -> Bool
   (do
     (assert (testRoundTrip!) "round trip")
     (assert (testErrors!) "error cases")
     (assert (testCorrupt!) "corrupt archives")
     (assert (testInfo!) "info listing")
+    (assert (testExtract!) "extract entries")
     true)

@@ -1,5 +1,5 @@
 (module asl-tools/fleet/jobserver
-  :x [Grant Row rootDir snapshot startOf tokenCount classRank want wantWith wantCached acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs waitRow alive? zombieStat? zombie?]
+  :x [Grant Row reserveOf rootDir snapshot startOf tokenCount classRank want wantWith wantCached acquire acquireProc dropTicket psCommand maxHoldNs bind releaseIdxs releasePid heldCount backoffMs waitRow alive? zombieStat? zombie?]
   :i [])
 
 ; (:m :ref MACHINE-JOBSERVER :do "a machine-wide CPU token pool: N token files under <dir>/tokens claimed with fileCreateExclusive, a dead owner's token reclaimed by pid liveness, and one waiting ticket per waiter under <dir>/wait ordered by class rank then arrival, so a higher class gets the next free token first; the dir is a call argument or ~/.asl/run/jobserver, N is the :tokens row of <dir>/config.asn or half the cores (FABLE-GATE-ADMIT), never env")
@@ -371,6 +371,42 @@ fn backoffMs startNs: Int64 -> Int64
 fn ! takeFor cls: String root: String n: Int64 owner: Int64 ost: String now: Int64 -> (List Int64)
   (if (= cls "exclusive") (takeAll root n 0 owner cls ost now (list)) (firstFree root n 0 owner cls ost now))
 
+; (:m :ref MERGE-TOKEN-RESERVE :do "config row (:jobserver :tokens 5 :reserve (:rankMax 1 :n 2)): a request of a class ranked above rankMax waits unless more than n minus the tokens held by classes at rank <= rankMax are free, so low classes never take the last n tokens while merge or deploy has none; a held token is never preempted, the reserve only stops the pool filling with low classes (node2 2026-12-06: 3 writers and an admit held 4 of 5 and the merge train ran on 1 token for 10 min). No :reserve row = no cap; a malformed row or unknown key traps ERR_JOBSERVER_RESERVE naming the key")
+fn reserveOf cfg: String -> (List Int64)
+  (match (stringIndexOf cfg ":reserve")
+    ((none) (list))
+    ((some i)
+     (let [(rest (stringTrim (optionOr (stringSlice cfg (+ i 8) (stringLength cfg)) "")))
+           (body (optionOr (listHead (stringSplit rest ")")) ""))
+           (words (filter (fn [(w String)] -> Bool (not (stringEmpty? w))) (stringSplit (stringReplace body "(" " ") " ")))
+           (bad (listAny? (fn [(w String)] -> Bool (and (stringStartsWith? w ":") (and (!= w ":rankMax") (!= w ":n")))) words))
+           (rm (fieldInt body ":rankMax "))
+           (n (fieldInt body ":n "))]
+       (if (not (stringStartsWith? rest "(")) (trap "ERR_JOBSERVER_RESERVE" ":reserve must be (:rankMax R :n N)")
+       (if bad (trap "ERR_JOBSERVER_RESERVE" (str "unknown key in :reserve row: " body))
+       (match rm
+         ((none) (trap "ERR_JOBSERVER_RESERVE" ":reserve needs integer :rankMax"))
+         ((some r) (match n
+                     ((none) (trap "ERR_JOBSERVER_RESERVE" ":reserve needs integer :n"))
+                     ((some k) (if (or (< r 0) (or (> r 5) (< k 1))) (trap "ERR_JOBSERVER_RESERVE" ":reserve :rankMax must be 0..5 and :n >= 1") (list r k)))))))))))
+
+fn ! tokenAlive? root: String f: String -> Bool
+  (match (fieldInt (resultOr (fileReadString (str root "/tokens/" f)) "") ":ownerPid ") ((some p) (alive? p)) ((none) true))
+
+fn ! heldAtOrAbove root: String names: (List String) rankMax: Int64 -> Int64
+  (listLength (filter (fn [(f String)] -> Bool
+                        (let [(rk (classRank (fieldStr (resultOr (fileReadString (str root "/tokens/" f)) "") ":class \"")))]
+                          (and (>= rk 0) (and (<= rk rankMax) (tokenAlive? root f)))))
+                      names))
+
+fn ! reserveBlocks? root: String names: (List String) n: Int64 rank: Int64 -> Bool
+  (let [(r (reserveOf (resultOr (fileReadString (str root "/config.asn")) "")))]
+    (if (listEmpty? r) false
+      (let [(rankMax (optionOr (listGet r 0) 0))
+            (keep (optionOr (listGet r 1) 0))
+            (free (- n (listLength (filter (fn [(f String)] -> Bool (tokenAlive? root f)) names))))]
+        (and (> rank rankMax) (<= free (- keep (heldAtOrAbove root names rankMax)))))))
+
 fn maxHoldNs dir: String -> Int64
   (* 1000000000 (optionOr (fieldInt (resultOr (fileReadString (str (rootDir dir) "/config.asn")) "") ":maxHoldS ") 14400))
 
@@ -417,6 +453,7 @@ fn ! wantAt snap0: (List Row) cached: Bool dir: String cls: String key: String t
               ((and (> timeoutMs 0) (> (/ (- now start) 1000000) timeoutMs))
                (let [(_ (removeTicket root name))] (Grant :state "expired" :idxs (list) :startNs start)))
               ((not (head? root snap name start rank)) (let [(_ (noteWait root snap name start rank))] (Grant :state "wait" :idxs (list) :startNs start)))
+              ((reserveBlocks? root names n rank) (let [(_ (noteWait root snap name start rank))] (Grant :state "wait" :idxs (list) :startNs start)))
               (else
                (let [(first (takeFor cls root n owner ost now))
                      (idxs (if (and (listEmpty? first) (reapNow? root cached) (> (reapStale root (if cached (snapshot) snap) names (maxHoldNs dir)) 0)) (takeFor cls root n owner ost now) first))]

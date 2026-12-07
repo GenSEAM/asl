@@ -390,14 +390,40 @@ fn oneStallForm? entry: String -> Bool
          ((ok forms) (= (listLength forms) 1))
          ((err _) false)))
 
+; (:m :ref LEON-READSTREAK-PIN :do "the end index of the balanced form starting at i, quote aware, so a checkpoint lifts out of a receipt whose intent holds parens and escaped quotes")
+fn formEndOf s: String i: Int64 depth: Int64 inStr: Bool -> Int64
+  (let [ch (optionOr (stringSlice s i (+ i 1)) "")]
+    (cond
+      ((>= i (stringLength s)) i)
+      ((and inStr (= ch "\\")) (formEndOf s (+ i 2) depth inStr))
+      ((and inStr (= ch "\"")) (formEndOf s (+ i 1) depth false))
+      ((= ch "\"") (formEndOf s (+ i 1) depth true))
+      ((and (not inStr) (= ch "(")) (formEndOf s (+ i 1) (+ depth 1) false))
+      ((and (not inStr) (= ch ")")) (if (= depth 1) (+ i 1) (formEndOf s (+ i 1) (- depth 1) false)))
+      (else (formEndOf s (+ i 1) depth inStr))))
+
+; (:m :ref LEON-READSTREAK-PIN :do "the escalate checkpoint of a saved Leon receipt, empty when it has none or holds nothing: only the readStreak stops write one, so its presence alone says the last write ended on a read streak")
+fn checkpointOf row: String -> String
+  (match (stringIndexOf row ":checkpoint (")
+    ((none) "")
+    ((some k)
+      (let [(start (+ k (stringLength ":checkpoint ")))
+            (end (formEndOf row start 0 false))
+            (form (if (<= end start) "" (optionOr (stringSlice row start end) "")))]
+        (if (= form "(:read () :intent \"\")") "" form))))
+
+; (:m :ref LEON-READSTREAK-PIN :do "the prior note carries the checkpoint of the last readStreak write: the files already read and the intent or last red gate, so the retry starts warm and stops re-reading them (REBRIEF-DURING-WRITE walked conductor.asl slice by slice again after every stop)")
 fn ! priorNote! dir: String id: String -> String
-  (let [(rows (filter (fn [(l String)] -> Bool (not (stringEmpty? (stringTrim l)))) (stringLines (readOr (runPath dir id "prior" "txt")))))]
+  (let [(rows (filter (fn [(l String)] -> Bool (not (stringEmpty? (stringTrim l)))) (stringLines (readOr (runPath dir id "prior" "txt")))))
+        (checkpoint (checkpointOf (readOr (runPath dir id "leon" "asn"))))]
     (match (listLast rows)
-      ((none) "")
+      ((none) (if (stringEmpty? checkpoint) "" (str "(:prior :checkpoint " checkpoint " :branchHas commits)")))
       ((some last)
         (let [(entry (stringJoin (optionOr (listTail (stringSplit last "\t")) (list)) " "))]
           (str "(:prior :last " (if (oneStallForm? entry) entry (st/q entry))
-               " :history (" (stringJoin (map (fn [(l String)] -> String (st/q (priorEntry l))) (listTake rows (- (listLength rows) 1))) " ") ") :branchHas commits)")))))
+               " :history (" (stringJoin (map (fn [(l String)] -> String (st/q (priorEntry l))) (listTake rows (- (listLength rows) 1))) " ") ")"
+               (if (stringEmpty? checkpoint) "" (str " :checkpoint " checkpoint))
+               " :branchHas commits)")))))
 
 ; (:m :ref WRITE-FAIL-COUNT :do "a write failure counts whatever its signature text, since a write signature carries :turn and :reads that differ per attempt; the conductor's own non-writer failures (ladderHopSig? refuses them, the one list), lease and stall signatures are no writer failure: writeKept? marks them and fail! leaves the count unchanged for a different signature, so write write lease write still blocks; pool-lost ones are left out in fail!")
 ; (:m :ref WRITE-FAIL-COUNT :do "failures of the conductor or the janitor that ladderHopSig? does not list and that the writer did not cause, seen on node2 as the signature fail! receives: a stage whose process vanished (conductor restart, cgroup kill) or whose run row is gone start with these words, a stale branch recreate failure is the err of freshBase! passed as is")
@@ -449,8 +475,27 @@ fn failHeadPath dir: String id: String -> String
 
 fn ! failHeadSave! dir: String id: String wt: String stage: String sig: String -> Unit
   (let [(head (if (stringEmpty? wt) "" (headOf! wt)))
-        (_ (if (stringEmpty? head) false (let [(_ (dirCreate (runsDir dir)))] (ok? (fileWrite (failHeadPath dir id) (str head "\t" stage "\t" (verdictSig sig) "\n"))))))]
+        (_ (if (stringEmpty? head) false (let [(_ (dirCreate (runsDir dir)))] (ok? (fileWrite (failHeadPath dir id) (str head "\t" stage "\t" (verdictSig sig) "\n"))))))
+        (_ (if (and (= stage "admit") (not (stringEmpty? head))) (failBaseSave! dir id) false))]
     ())
+
+fn failBasePath dir: String id: String -> String
+  (runPath dir id "failBase" "txt")
+
+; (:m :ref REFUSED-HEAD-STALE-BASE :do "the head the admit trains run onto: the dev repo's HEAD (devRepo.path), else the source repo's, empty when neither is known; with the branch head it is the key of a refused admission, since a red the base itself carried is no verdict on a branch once the base moved")
+fn ! baseKeyOf! dir: String -> String
+  (let [(dev (stringTrim (readOr (devRepoPath dir))))
+        (repo (if (stringEmpty? dev) (stringTrim (readOr (repoPath dir))) dev))]
+    (if (stringEmpty? repo) "" (stringTrim (gitOut repo (list "rev-parse" "--short=9" "HEAD")).out)))
+
+fn ! failBaseSave! dir: String id: String -> Bool
+  (let [(b (baseKeyOf! dir))]
+    (if (stringEmpty? b) (ok? (pathRemove (failBasePath dir id))) (ok? (fileWrite (failBasePath dir id) (str b "\n")))))
+
+; (:m :ref REFUSED-HEAD-STALE-BASE :do "an operator requeue pays the admit debt of the unit: a failHead of stage admit is removed, any other stage is left")
+fn ! failHeadDropAdmit! dir: String id: String -> Bool
+  (let [(parts (stringSplit (stringTrim (readOr (failHeadPath dir id))) "\t"))]
+    (if (= (optionOr (listGet parts 1) "") "admit") (ok? (pathRemove (failHeadPath dir id))) false))
 
 ; (:m :ref COND-WORK-PRESENT-FIX :do "the unpaid debt of the unit at the head of wt, (stage . signature), empty strings when the recorded head differs from the current one or nothing was recorded")
 fn ! failDebt! dir: String id: String wt: String -> (Pair String String)
@@ -873,17 +918,28 @@ fn stageTokensFree pool: Int64 held: Int64 started: Int64 -> Int64
   (- pool (max held started))
 
 ; (:m :ref COND-ADMIT-TOKENS :do "an admit or merge stage starts only when the jobserver named by the (:writers :jobserver DIR) row has a free token (stageTokensFree above 0); otherwise it stays unlaunched in its state and the next tick asks again; no row or no :jobserver key means no token gate")
+; (:m :ref MERGE-TOKEN-RESERVE :do "a merging unit counts only held tokens and launched merges, never launched-but-waiting admits: its train takes tokens as class merge, a rank ahead of every admit, so a waiting admit cannot take a token the merge needs and counting it would only starve the launch (node2 2026-12-06: the merge train ran 10 min on 1 token behind admits)")
 fn ! stageNoToken? dir: String c: CUnit -> Bool
   (if (listContains? (list "admitting" "merging") c.st)
     (let [(jdir (quotedAfter (wrCfg dir) ":jobserver \""))]
       (if (stringEmpty? jdir) false
-        (<= (stageTokensFree (js/tokenCount jdir) (js/heldCount jdir) (listLength (filter (fn [(x CUnit)] -> Bool (and (!= x.id c.id) (and (listContains? (list "admitting" "merging") x.st) (!= x.launched 0)))) (readCUnits! dir)))) 0)))
+        (<= (stageTokensFree (js/tokenCount jdir) (js/heldCount jdir) (listLength (filter (fn [(x CUnit)] -> Bool (and (!= x.id c.id) (and (listContains? (if (= c.st "merging") (list "merging") (list "admitting" "merging")) x.st) (!= x.launched 0)))) (readCUnits! dir)))) 0)))
     false)
 
 ; (:m :ref STUCK-QUEUED-ADMIT :do "an admitting or merging unit that never launched for its current stage (launched 0, no run row, no progress file, not held by a base red) is queued behind the admission cap, the jobserver tokens or another merge, not stuck: its clock starts at launch, so the stuck sweep skips it (node2 2026-12-04: 11 of 27 admits in 8 h were moved by the sweep while queued)")
 fn ! runQueued? dir: String c: CUnit -> Bool
   (and (or (= c.st "admitting") (= c.st "merging"))
-       (and (= c.launched 0) (and (not (baseAwait? c)) (and (none? (runRow dir c.id (stageName c.st))) (not (fileExists? (progressPathOf dir c.id (stageName c.st))))))))
+       (and (= c.launched 0) (and (not (baseAwait? c)) (and (none? (runRow dir c.id (stageName c.st))) (not (ownProgressFresh? dir c))))))
+
+; (:m :ref STUCK-SWEEP-QUEUED-MERGE :do "whether a unit's own stage is still logging: only an admit has a progress file of its own and a file younger than stuckMin counts; runs/merge.progress is shared by the one serial merge lane and says nothing about a unit that has not launched, so a merging unit never counts by it (node2 2026-12-05: every unit queued behind the merge lane, or retrying after a trainDeadline, saw the old merge.progress, was swept to ready and burned a re-admit)")
+fn ! ownProgressFresh? dir: String c: CUnit -> Bool
+  (if (= c.st "merging") false
+    (let [(age (progressAgeS dir c.id (stageName c.st)))]
+      (and (>= age 0) (< age (* 60 (stuckMin dir))))))
+
+; (:m :ref HOLD-QUEUED-ADMIT :do "an admit that never launched (queued behind the admission cap or the jobserver tokens) has nothing in flight: a hold or a rebrief takes it out of the queue at once instead of waiting until the admit has run and burned its tokens")
+fn ! queuedAdmit? dir: String c: CUnit -> Bool
+  (and (= c.st "admitting") (runQueued? dir c))
 
 ; (:m :ref STUCK-QUEUED-ADMIT :do "minutes a unit may stay queued before one (:queueStale) row feeds the alarm, it is never moved: (:conductor :queueStaleMin N), default 180 (adopted)")
 fn ! queueStaleMin dir: String -> Int64
@@ -932,7 +988,21 @@ fn ! launchedNote! dir: String c: CUnit stage: String -> Unit
 ; (:m :ref DEPLOY-DRAIN-CLAIMS :do "a drain holds every stage but the write: a writer is a detached child the restarted loop resumes from its rows, while a merge or an admission cannot resume; on node2 2026-12-03 10:12-10:33 the 1200 s deploy grace started zero writers")
 fn ! launchNow! ctx: Ctx u: st/Task c: CUnit -> CUnit
   (if (paused? ctx.dir) (let [(c0 (with c :launched 0)) (_ (writeCUnit! ctx.dir c0))] c0)
-    (if (sliceRefused! ctx (stageName c.st) c) c (launchNow0! ctx u c)))
+    (let [(refused (if (= c.st "admitting") (refusedHeadSig! ctx.dir c) ""))]
+      (if (not (stringEmpty? refused)) (readmitRefused! ctx c refused)
+        (if (sliceRefused! ctx (stageName c.st) c) c (launchNow0! ctx u c)))))
+
+; (:m :ref REFUSED-HEAD-READMIT :do "the admitRed signature a branch head already carries: the debt of the last refused admission (failHead, stage admit) while the branch head is the one it was recorded at, empty for any other head or stage; only a new writer commit pays it")
+fn ! refusedHeadSig! dir: String c: CUnit -> String
+  (let [(d (failDebt! dir c.id c.wt))
+        (was (stringTrim (readOr (failBasePath dir c.id))))
+        (now (baseKeyOf! dir))]
+    (if (and (= (pairFirst d) "admit") (and (stringStartsWith? (pairSecond d) "admitRed:") (or (stringEmpty? was) (or (stringEmpty? now) (= was now))))) (pairSecond d) ""))
+
+; (:m :ref REFUSED-HEAD-READMIT :do "an admit for a head that already has a refused verdict never launches (node2 2026-12-05: TESTKIT-MODULE and STD-WORDS burned admits on the same red head): the unit goes back to the writer as a fix round with the stored violation, one (:admission :action readmitRefused) row, no train run; it counts as a fix round, so maxSame such rounds escalate it")
+fn ! readmitRefused! ctx: Ctx c: CUnit sig: String -> CUnit
+  (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:admission :unit " (st/q c.id) " :action readmitRefused :head " (st/q (if (stringEmpty? c.wt) "" (headOf! c.wt))) " :sig " (st/q (verdictSig sig)) " :at " (n (nowMs)) ")\n")))]
+    (admitRedFix! ctx c (with (failRes sig) :verdict "refused")))
 
 fn ! launchNow0! ctx: Ctx u: st/Task c: CUnit -> CUnit
   (if (or (and (draining? ctx.dir) (!= c.st "writing")) (or (deployHeld? ctx.dir c) (or (and ctx.hold (listContains? (list "gating" "reviewing" "admitting") c.st)) (or (baseHeld? ctx u c) (or (or (stageNoToken? ctx.dir c) (and (= c.st "admitting") (admitFull? ctx.dir c.id))) (and (= c.st "merging") (or (mergeBusy? ctx.dir c.id) (mergeYield! ctx c)))))))) (let [(c0 (with c :launched 0)) (_ (writeCUnit! ctx.dir c0))] c0)
@@ -1396,23 +1466,28 @@ fn ! redWakeMerging! ctx: Ctx c: CUnit verdict: String -> Bool
               (_ (move! ctx (with c :await "" :epoch epoch :waited 0 :esc 0) "merging" "redWake" "" 0 0 verdict 0))]
           true))))
 
-; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "the train stage goes to the waiting unit with the fewest merge outcomes at the moment a train would start: a unit about to launch, at its step or retrying inside its own finish!, leaves the stage free when another unit of the store waits in merging unlaunched, not held on a red base, with strictly fewer outcomes; that unit starts on its own step, the least one never yields and equals start in step order")
+; (:m :ref MERGE-SHORTEST-FIRST :do "the merge-turn key of a waiting unit, the one measure the lane orders and yields by: its selected-suite count (trainSuitesOf!) above its merge outcomes")
+fn ! mergeTurnKeyOf! dir: String id: String -> Int64
+  (+ (* 10000000 (trainSuitesOf! dir id)) (* 1000 (mergeCountIn (unitJournal dir id) id "merge")))
+
+; (:m :ref MERGE-SHORTEST-FIRST :do "the train stage goes to the waiting unit with the least merge-turn key at the moment a train would start: a unit about to launch, at its step or retrying inside its own finish!, leaves the stage free when another unit of the store waits in merging unlaunched, not held on a red base, with a strictly smaller key; that unit starts on its own step, the least one never yields and equals start in step order")
 fn ! mergeYield! ctx: Ctx c: CUnit -> Bool
   (let [(others (filter (fn [(x CUnit)] -> Bool (and (!= x.id c.id) (and (= x.st "merging") (and (= x.launched 0) (not (baseAwait? x)))))) (readCUnits! ctx.dir)))]
     (if (listEmpty? others) false
       (let [(_ ())
-            (mine (mergeCountIn (unitJournal ctx.dir c.id) c.id "merge"))
+            (mine (mergeTurnKeyOf! ctx.dir c.id))
             (ids (map (fn [(u st/Task)] -> String u.id) (resultOr (st/readUnits! ctx.dir) (list))))]
-        (and (> mine 0) (listAny? (fn [(x CUnit)] -> Bool (and (listContains? ids x.id) (< (mergeCountIn (unitJournal ctx.dir x.id) x.id "merge") mine))) others)))))
+        (and (> mine 0) (listAny? (fn [(x CUnit)] -> Bool (and (listContains? ids x.id) (< (mergeTurnKeyOf! ctx.dir x.id) mine))) others)))))
 
 ; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "the merging units that wait for the train stage take their places in the step order by merge outcomes so far, fewest first and store order among equals, so a unit that came back red several times does not start its next train ahead of units that never had one; every other unit keeps its place")
+; (:m :ref MERGE-SHORTEST-FIRST :do "the waiters order shortest first: the merge-turn key (mergeTurnKeyOf!) sorts below the wide and yield marks and above the store order, so a 2-suite merge steps before a 400-suite closure (node2 2026-12-06: ASL-ZIP-READER-2 and FABLE-CORE-07 sat over 4 h in merging while smaller merges waited)")
 fn ! mergeFair! ctx: Ctx units: (List st/Task) -> (List st/Task)
   (let [(cus (readCUnits! ctx.dir))
         (waits (fn [(u st/Task)] -> Bool (match (cuOf cus u.id) ((some c) (and (= c.st "merging") (= c.launched 0))) ((none) false))))
         (wait (filter waits units))]
     (if (< (listLength wait) 2) units
       (let [(_ ())
-            (keyed (map (fn [(p (Pair st/Task Int64))] -> (Pair st/Task Int64) (pair (pairFirst p) (+ (if (wideUnit! ctx.dir (pairFirst p).id) 1000000000 0) (+ (if (fileExists? (yieldPath ctx.dir (pairFirst p).id)) 500000000 0) (+ (* 100000 (mergeCountIn (unitJournal ctx.dir (pairFirst p).id) (pairFirst p).id "merge")) (pairSecond p))))))
+            (keyed (map (fn [(p (Pair st/Task Int64))] -> (Pair st/Task Int64) (pair (pairFirst p) (+ (if (wideUnit! ctx.dir (pairFirst p).id) 1000000000000 0) (+ (if (fileExists? (yieldPath ctx.dir (pairFirst p).id)) 100000000000 0) (+ (mergeTurnKeyOf! ctx.dir (pairFirst p).id) (pairSecond p))))))
                         (zipPairs wait (range 0 (listLength wait)))))
             (sorted (map (fn [(p (Pair st/Task Int64))] -> st/Task (pairFirst p)) (listSortBy (fn [(p (Pair st/Task Int64))] -> Int64 (pairSecond p)) keyed)))]
         (pairFirst (fold (fn [(acc (Pair (List st/Task) (List st/Task))) (u st/Task)] -> (Pair (List st/Task) (List st/Task))
@@ -2980,7 +3055,7 @@ fn ! holdPendingApply! ctx: Ctx -> Int64
             ((some c)
               (cond
                 ((held? c) (let [(_ (holdPendingDrop! ctx.dir id))] k))
-                ((listContains? (list "queued" "ready" "blocked") c.st)
+                ((or (listContains? (list "queued" "ready" "blocked") c.st) (queuedAdmit? ctx.dir c))
                   (let [(_ (holdUnit! ctx c "operator" (holdPendingOf ctx.dir id)))
                         (_ (holdPendingDrop! ctx.dir id))] (+ k 1)))
                 ((or (ended? c.st) (listContains? (list "closed" "quarantined") c.st)) (let [(_ (holdPendingDrop! ctx.dir id))] k))
@@ -3011,6 +3086,7 @@ fn ! holdDrain! ctx: Ctx -> Int64
                                   ((and rel (listContains? (holdPendingUnits ctx.dir) id)) (let [(_ (holdPendingDrop! ctx.dir id))] k))
                                   ((and rel (or (held? c) (rawHeld? c))) (if (releaseUnit! ctx c "operator") (+ k 1) k))
                                   ((and (not rel) (= c.st "merging")) (let [(_ (stopMerge! ctx c))] (if (holdUnit! ctx c "operator" (quotedAfter l ":why \"")) (+ k 1) k)))
+                                  ((and (not rel) (queuedAdmit? ctx.dir c)) (if (holdUnit! ctx c "operator" (quotedAfter l ":why \"")) (+ k 1) k))
                                   ((and (not rel) (listContains? (list "writing" "gating" "awaitReview" "reviewing" "admitting") c.st)) (let [(_ (holdPendingAdd! ctx.dir id (quotedAfter l ":why \"")))] k))
                                   ((and (not rel) (not (held? c)) (listContains? (list "queued" "ready" "blocked") c.st)) (if (holdUnit! ctx c "operator" (quotedAfter l ":why \"")) (+ k 1) k))
                                   (else (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:holdRefused :unit " (st/q id) " :state " (st/q c.st) " :verb " (if rel "release" "hold") ")\n")))] k)))))))
@@ -3142,6 +3218,7 @@ fn ! requeueOne! ctx: Ctx units: (List st/Task) id: String -> Bool
               (_ (pwReset! ctx.dir c.id))
               (_ (pathRemove (mergeRedPath ctx.dir c.id)))
               (_ (pathRemove (admitRedPath ctx.dir c.id)))
+              (_ (failHeadDropAdmit! ctx.dir c.id))
               (_ (deadlineForget! ctx.dir c.id))
               (_ (pathRemove (deadlineRetryPath ctx.dir c.id)))
               (_ (reviewDeferClear! ctx.dir c.id))
@@ -3517,7 +3594,7 @@ fn ! rebriefOne! ctx: Ctx units: (List st/Task) id: String -> Bool
     (match (listFind (fn [(u st/Task)] -> Bool (= u.id id)) units)
       ((none) (rebriefRefuse! ctx.dir id "unknown"))
       ((some u)
-        (if (inFlightState? now) (rebriefRefuse! ctx.dir id now)
+        (if (and (inFlightState? now) (not (match cu ((some c) (queuedAdmit? ctx.dir c)) ((none) false)))) (rebriefRefuse! ctx.dir id now)
           (match (listFind (fn [(r pi/PlanRow)] -> Bool (= r.id id)) (pi/rowsOfIn (readOr (rebriefRowPath ctx.dir id)) (match cu ((some c) c.lane) ((none) u.channel))))
             ((none) (rebriefRefuse! ctx.dir id "noRow"))
             ((some r)
@@ -5514,8 +5591,9 @@ fn mergeLimitOf row: String -> Int64
     (optionOr (stringToInt64 (stringReplace (sp/tokAfter row ":mergeLimitS") ")" "")) 2700)
     2700)
 
+; (:m :ref MERGE-TOKEN-RESERVE :do "the merge train takes its jobserver tokens as class merge (rank 1, ahead of admit rank 2 and writer rank 4), so a freed token serves a waiting merge before any admit or writer; a bare operator train keeps the default class train")
 fn trainArgvAll devRepo: String branches: (List String) row: String -> (List String)
-  (listAppend (listAppend (listAppend (list (str devRepo "/bin/asl") "train") (listAppend branches (list "--onto" "HEAD" "--repo" devRepo "--commit"))) (trainJobsArgs row)) (list "--store" (ledgerStoreOf devRepo) "--limit-s" (n (mergeLimitOf row))))
+  (listAppend (listAppend (listAppend (list (str devRepo "/bin/asl") "train") (listAppend branches (list "--onto" "HEAD" "--repo" devRepo "--commit"))) (trainJobsArgs row)) (list "--store" (ledgerStoreOf devRepo) "--class" "merge" "--limit-s" (n (mergeLimitOf row))))
 
 ; (:m :ref ADMIT-IS-MERGE :do "the merge train gets the admission logs of its units as --admitted: it skips what an admission proved green when the drift since the admitted tree reaches none of it and no toolchain file moved (train admitReuse!); no log, no flag")
 fn admittedArgs logs: (List String) -> (List String)
@@ -5717,7 +5795,7 @@ fn ! wtGcSweep! ctx: Ctx -> Int64
 ; (:m :ref MERGE-ADMISSION :do "the admission outcomes in the journal for status: admitted, refused, conflict and unverified counts")
 fn admissionCounts lines: (List String) -> String
   (let [(k (fn [(v String)] -> Int64 (listLength (filter (fn [(l String)] -> Bool (and (stringStartsWith? l "(:admission :unit ") (stringContains? l (str " :verdict " v " :ms ")))) lines))))]
-    (str "(:admission :admitted " (n (k "admit")) " :refused " (n (k "refused")) " :conflict " (n (k "conflict")) " :unverified " (n (k "unverified")) ")"))
+    (str "(:admission :admitted " (n (k "admit")) " :refused " (n (k "refused")) " :conflict " (n (k "conflict")) " :unverified " (n (k "unverified")) " :pending " (n (k "pending")) ")"))
 
 
 fn admitLogPath dir: String id: String -> String
@@ -5747,6 +5825,11 @@ fn withViolations sig: String line: String -> String
   (let [(v (violationForms line))]
     (if (stringEmpty? v) sig (str v " " sig)))
 
+; (:m :ref ADMIT-PENDING-UNMAPPED :do "the number of quoted items in the text of a receipt list (:unrun (\"a\" \"b\")): the receipt names suites by path, which holds no space")
+fn wordCount text: String -> Int64
+  (listLength (filter (fn [(w String)] -> Bool (not (stringEmpty? (stringTrim w)))) (stringSplit text " ")))
+
+; (:m :ref ADMIT-PENDING-UNMAPPED :do "a receipt with verdict pending (exit 1: suites unrun at the phase deadline or infra, no red the branch owns) is its own outcome with the unrun and infra counts in its signature, never the admitInfra of an unmapped exit")
 fn admitResOf exit: Int64 out: String ms: Int64 -> Res
 
   (let [(line (admissionLine out))
@@ -5761,6 +5844,9 @@ fn admitResOf exit: Int64 out: String ms: Int64 -> Res
         (with r0 :ms ms :verdict "refused" :sig (str "admitRed: " (verdictSig (withViolations (if (stringEmpty? (stringTrim reds)) (afterKey line ":assertLoss (") reds) line)))))
       ((and (= exit 3) (= verdict "conflict"))
         (with r0 :ms ms :verdict "conflict" :sig (str "admitConflict: " (verdictSig (admissionField line ":why")))))
+      ((and (= exit 1) (= verdict "pending"))
+        (with r0 :ms ms :exit exit :verdict "pending"
+              :sig (str "admitPending: unrun " (n (wordCount (afterKey line ":unrun ("))) " infra " (n (wordCount (afterKey line ":infra ("))) " deadlineRows " (n (listLength (filter (fn [(l String)] -> Bool (stringStartsWith? (stringTrim l) "(:trainDeadline :phase ")) (stringLines out)))))))
       (else (with r0 :ms ms :exit exit :verdict "unverified" :sig (str "admitInfra: exit " (n exit) " " (verdictSig (utf8Clip (stringTrim out) 300)))))))
 
 fn afterKey line: String key: String -> String
@@ -5820,9 +5906,13 @@ fn admitDiedMax -> Int64
 
 ; (:m :ref ADMIT-KILLED-NOT-PROMOTED :do "the ends of the admit stage without a result (killed, crashed, past its deadline: verdict fail) of a unit since its last operator requeue or reload, counted from its admitRetry journal rows")
 fn ! admitDeaths! dir: String id: String -> Int64
+  (admitRowCount! dir id "admitRetry")
+
+; (:m :ref ADMIT-PENDING-UNMAPPED :do "rows named tag of a unit since its last operator requeue or reload: the one count behind both admit retry caps, ends without a result (admitRetry) and pending verdicts (admitPending)")
+fn ! admitRowCount! dir: String id: String tag: String -> Int64
   (let [(qid (st/q id))
         (req (str "(:t :unit " qid " "))
-        (row (str "(:admitRetry :unit " qid " "))]
+        (row (str "(:" tag " :unit " qid " "))]
     (fold (fn [(k Int64) (l String)] -> Int64
             (cond
               ((stringStartsWith? l row) (+ k 1))
@@ -5832,15 +5922,27 @@ fn ! admitDeaths! dir: String id: String -> Int64
 
 ; (:m :ref ADMIT-KILLED-NOT-PROMOTED :do "an admit stage that ends without a result is no verdict: the unit goes back to admitting with launched 0 and one admitRetry journal row, and the next tick runs the admission again; after admitDiedMax such ends the next one blocks it as admitDied with one escalation; it never reaches merging without an admission verdict")
 fn ! admitDied! ctx: Ctx c: CUnit res: Res -> Unit
-  (let [(done (admitDeaths! ctx.dir c.id))
+  (admitRetryOf! ctx c res "admitRetry" "admitDied" (admitDiedMax) "the admit stage ended without a result")
+
+; (:m :ref ADMIT-PENDING-UNMAPPED :do "a pending verdict (suites unrun or infra, no red the branch owns) is no verdict either: the unit goes back to admitting with launched 0 and one admitPending row naming the unrun and infra counts, a rerun runs only the keys without a stored verdict; after admitPendingMax (:conductor :admitPendingMax N) in the store's ladder.asn, default 6 (adopted), range 1..100, such ends the next one blocks it as admitPending with one escalation; it never reaches merging and is never reported as admitInfra")
+fn ! admitPendingMax dir: String -> Int64
+  (let [(row (cdRowOf dir))]
+    (if (listEmpty? (cdErrors row)) (max 1 (optionOr (stringToInt64 (stringReplace (sp/tokAfter row ":admitPendingMax") ")" "")) 6)) 6))
+
+fn ! admitPending! ctx: Ctx c: CUnit res: Res -> Unit
+  (admitRetryOf! ctx c res "admitPending" "admitPending" (admitPendingMax ctx.dir) "the admission stayed pending")
+
+fn ! admitRetryOf! ctx: Ctx c: CUnit res: Res rowTag: String blockTag: String cap: Int64 what: String -> Unit
+  (let [(done (admitRowCount! ctx.dir c.id rowTag))
         (_ (dropLease! ctx c))]
-    (if (>= done (admitDiedMax))
-      (let [(sig (str "admitDied: " (verdictSig res.sig) " " (n (+ done 1)) " times"))
-            (c2 (escalate! ctx (with c :sig sig :epoch 0 :await "") sig (str "the admit stage ended without a result " (n (+ done 1)) " times")))
+    (if (>= done cap)
+      (let [(why (verdictSig res.sig))
+            (sig (str (if (stringStartsWith? why (str blockTag ": ")) why (str blockTag ": " why)) " " (n (+ done 1)) " times"))
+            (c2 (escalate! ctx (with c :sig sig :epoch 0 :await "") sig (str what " " (n (+ done 1)) " times")))
             (_ (move! ctx c2 "blocked" "admit" "" 0 0 (str "escalated: " sig) res.ms))]
         ())
-      (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:admitRetry :unit " (st/q c.id) " :why " (st/q (verdictSig res.sig)) " :n " (n (+ done 1)) " :at " (n (nowMs)) ")\n")))
-            (_ (move! ctx (with c :epoch 0) "admitting" "admit" "" 0 0 (str "admitRetry " (n (+ done 1)) ": " (verdictSig res.sig)) res.ms))]
+      (let [(_ (cj/appendRow! (journalPath ctx.dir) (str "(:" rowTag " :unit " (st/q c.id) " :why " (st/q (verdictSig res.sig)) " :n " (n (+ done 1)) " :at " (n (nowMs)) ")\n")))
+            (_ (move! ctx (with c :epoch 0) "admitting" "admit" "" 0 0 (str rowTag " " (n (+ done 1)) ": " (verdictSig res.sig)) res.ms))]
         ())))
 
 ; (:m :ref ADMIT-BASERED-UNCHARGED :do "an admission refused only on suites red on the dev head too holds the unit at admitting with await baseRed:HEAD SIG, no fix round and no failure count, one (:baseWait) journal row naming the suites and the rounds so far; it launches again when the dev head moves; with no dev head to key the hold on, the refusal is charged as before")
@@ -5862,11 +5964,13 @@ fn ! admitFinish! ctx: Ctx u: st/Task c: CUnit res: Res -> Unit
       (let [(_ (admitBaseHold! ctx u c res))] ())
     (if (or (= res.verdict "refused") (= res.verdict "conflict"))
       (let [(_ (admitRedFix! ctx c res))] ())
+    (if (= res.verdict "pending")
+      (admitPending! ctx c res)
     (if (= res.verdict "fail")
       (admitDied! ctx c res)
       (let [(c1 (move! ctx c "merging" "admit" "" 0 0 (if (= res.verdict "admit") (if (stringEmpty? res.sig) "admitted" (str "admitted " (verdictSig res.sig))) (str "admitUnverified: " (verdictSig res.sig))) res.ms))
             (_ (launch! ctx u c1))]
-        ()))))))
+        ())))))))
 
 ; (:m :ref ADMITCONFLICT-LOOP :do "git cherry output of a branch against a base: every commit marked - (a patch-equal commit is already on the base) or no commit at all means the base holds the branch's hunks; one + line means it does not")
 fn cherryApplied? out: String -> Bool
@@ -5957,15 +6061,29 @@ fn soloBound row: String key: String -> Int64
   (if (or (stringEmpty? row) (not (listEmpty? (trainErrors row)))) 0
     (max 0 (optionOr (stringToInt64 (stringReplace (sp/tokAfter row key) ")" "")) 0)))
 
+; (:m :ref MERGE-SHORTEST-FIRST :do "the train text a waiting unit is sized and weighed by: its admit log's estimate, else its newest kept attempt's, empty with neither; the one pick trainSuitesOf! and wideUnit! share")
+fn ! unitTrainText! dir: String id: String -> String
+  (let [(adm (readOr (admitLogPath dir id)))]
+    (if (and (<= (estimateSOf adm) 0) (= (tierTotal adm) 0)) (newestAttemptText! dir id) adm))
+
+; (:m :ref MERGE-SHORTEST-FIRST :do "the selected-suite count of the train a waiting unit would run next, the size the merge lane orders shortest first; 0 with no admit log and no kept attempt")
+fn ! trainSuitesOf! dir: String id: String -> Int64
+  (tierTotal (unitTrainText! dir id))
+
 fn ! wideUnit! dir: String id: String -> Bool
   (let [(row (trainRowOf dir))
         (maxSuites (soloBound row ":soloSuites"))
         (maxEstS (soloBound row ":soloEstS"))]
     (if (and (<= maxSuites 0) (<= maxEstS 0)) false
-      (let [(adm (readOr (admitLogPath dir id)))
-            (text (if (and (<= (estimateSOf adm) 0) (= (tierTotal adm) 0)) (newestAttemptText! dir id) adm))]
+      (let [(text (unitTrainText! dir id))]
         (or (and (> maxSuites 0) (>= (tierTotal text) maxSuites))
-            (and (> maxEstS 0) (>= (estimateSOf text) maxEstS))))))
+            (and (> maxEstS 0) (>= (widthEstimateSOf text) maxEstS))))))
+
+; (:m :ref BATCHPLAN-DROP-REASON :do "the seconds wideUnit! weighs: the tier's :rawEstimateS, the suites a train still runs, not its :estimateS, which adds the seconds already passed and the reserve (node2 2026-12-05: FABLE-WEB-05 planned 1079 s but printed 1588, FOREIGN-HANDLE-FLAKE 571 s but 1443, so under :soloEstS 1200 both rode solo); a row without :rawEstimateS keeps :estimateS")
+fn widthEstimateSOf out: String -> Int64
+  (let [(line (optionOr (listFind (fn [(l String)] -> Bool (stringStartsWith? l "(:trainEstimate ")) (map stringTrim (stringLines out))) ""))]
+    (if (not (stringContains? line " :rawEstimateS ")) (estimateSOf out)
+      (optionOr (stringToInt64 (stringReplace (sp/tokAfter line ":rawEstimateS") ")" "")) -1)))
 
 ; (:m :ref TRAIN-BATCH-BRANCHES :do "a merging unit may ride in another unit's train when it waits unlaunched with no await, and its last merge failure, if any, was a killed train (a :running tail): a unit whose last train was red runs alone, so its own verdict is never mixed with others'")
 fn batchable? c: CUnit -> Bool
@@ -6075,6 +6193,20 @@ fn ! additive! repo: String branch: String files: (List String) mods: (List Stri
       (not (listAny? clash dirs))))
 
 ; (:m :ref MERGE-GROUPING :do "batchPlan! sizes the pack by the leader's risk class: an additive leader (additive!) takes up to (:train :batchAdditive N) additive units, any other leader up to :batch shared ones, never mixed; units whose unmerged deps are all in the pack ride too (batchGroup)")
+; (:m :ref BATCHPLAN-DROP-REASON :do "every merge launch journals its pack plan, so no solo train is a silent abstain: (:batchPlan :leader ID :k K :solo WHY) when the leader may not lead, else :cands lists each other merging unit with the first rule that kept it out and :rides the passengers")
+fn ! batchPlanRow! dir: String leader: String k: Int64 solo: String drops: (List (Pair String String)) rides: (List String) -> Bool
+  (ok? (cj/appendRow! (journalPath dir)
+         (str "(:batchPlan :leader " (st/q leader) " :k " (n k) (if (stringEmpty? solo) "" (str " :solo " solo))
+              " :cands (" (stringJoin (map (fn [(d (Pair String String))] -> String (str "(:id " (st/q (pairFirst d)) " :drop " (pairSecond d) ")")) drops) " ") ")"
+              " :rides (" (stringJoin (map st/q rides) " ") ") :at " (n (/ (nowNs) 1000000)) ")\n")))
+
+; (:m :ref BATCHPLAN-DROP-REASON :do "why a merging unit x cannot ride behind leader c before its files are read: empty when it is a candidate")
+fn ! candDrop! dir: String c: CUnit x: CUnit -> String
+  (if (> x.launched 0) "launched"
+    (if (!= x.await c.await) "await"
+      (if (not (batchableNow! dir x)) "notBatchable"
+        (if (wideUnit! dir x.id) "wide" ""))))
+
 fn ! batchPlan! ctx: Ctx u: st/Task c: CUnit -> (List String)
   (let [(_ (lanesIgnored! ctx.dir))
         (row (trainRowOf ctx.dir))
@@ -6082,10 +6214,14 @@ fn ! batchPlan! ctx: Ctx u: st/Task c: CUnit -> (List String)
         (kAdd (trainBatchAdditiveOf row kShared))
         (repo (stringTrim (readOr (repoPath ctx.dir))))
         (_ (pathRemove (batchPath ctx.dir c.id)))
-        (_ (pathRemove (passPath ctx.dir c.id)))]
-    (if (or (and (<= kShared 1) (<= kAdd 1)) (or (stringEmpty? repo) (or (not (batchableNow! ctx.dir (with c :launched 0))) (wideUnit! ctx.dir c.id)))) (list)
+        (_ (pathRemove (passPath ctx.dir c.id)))
+        (solo (if (and (<= kShared 1) (<= kAdd 1)) "batchOff"
+                (if (stringEmpty? repo) "noRepo"
+                  (if (not (batchableNow! ctx.dir (with c :launched 0))) "leaderNotBatchable"
+                    (if (wideUnit! ctx.dir c.id) "leaderWide" "")))))]
+    (if (not (stringEmpty? solo)) (let [(_ (batchPlanRow! ctx.dir c.id kShared solo (list) (list)))] (list))
       (match (branchFiles! repo u c)
-        ((none) (list))
+        ((none) (let [(_ (batchPlanRow! ctx.dir c.id kShared "leaderFilesUnknown" (list) (list)))] (list)))
         ((some mine)
           (let [(mods (mainNames! repo "^\\(module " "*.asl" "(module "))
                 (pkgNames (mainNames! repo "^\\(:package " "*manifest.asn" "(:package "))
@@ -6093,11 +6229,14 @@ fn ! batchPlan! ctx: Ctx u: st/Task c: CUnit -> (List String)
                 (k (if leaderAdd kAdd kShared))
                 (units (resultOr (st/readUnits! ctx.dir) (list)))
                 (cus (readCUnits! ctx.dir))
+                (pre (map (fn [(x CUnit)] -> (Pair String String) (pair x.id (candDrop! ctx.dir c x)))
+                          (filter (fn [(x CUnit)] -> Bool (and (!= x.id c.id) (= x.st "merging"))) cus)))
+                (open (map (fn [(d (Pair String String))] -> String (pairFirst d)) (filter (fn [(d (Pair String String))] -> Bool (stringEmpty? (pairSecond d))) pre)))
                 (cands (map (fn [(x CUnit)] -> (Pair String (Option (List String)))
                               (match (listFind (fn [(t st/Task)] -> Bool (= t.id x.id)) units)
                                 ((none) (pair x.id (none)))
                                 ((some t) (pair x.id (branchFiles! repo t x)))))
-                            (filter (fn [(x CUnit)] -> Bool (and (!= x.id c.id) (and (= x.await c.await) (and (batchableNow! ctx.dir x) (not (wideUnit! ctx.dir x.id)))))) cus)))
+                            (filter (fn [(x CUnit)] -> Bool (listContains? open x.id)) cus)))
                 (addIds (map (fn [(cd (Pair String (Option (List String))))] -> String (pairFirst cd))
                              (filter (fn [(cd (Pair String (Option (List String))))] -> Bool
                                        (match (pairSecond cd)
@@ -6109,7 +6248,25 @@ fn ! batchPlan! ctx: Ctx u: st/Task c: CUnit -> (List String)
                                 ((none) (list))
                                 ((some t) (filter (fn [(d String)] -> Bool (match (cuOf cus d) ((some x) (!= x.st "merged")) ((none) true))) t.after)))))
                 (picked (if (<= k 1) (list) (batchGroup k c.id mine leaderAdd cands (fn [(id String)] -> Bool (listContains? addIds id)) unmergedOf)))
-                (_ (if (listEmpty? picked) false (ok? (fileWrite (batchPath ctx.dir c.id) (str "(:batch :leader " (st/q c.id) " :units (" (stringJoin (map st/q picked) " ") "))\n")))))]
+                (_ (if (listEmpty? picked) false (ok? (fileWrite (batchPath ctx.dir c.id) (str "(:batch :leader " (st/q c.id) " :units (" (stringJoin (map st/q picked) " ") "))\n")))))
+                (filesOf (fn [(id String)] -> (Option (List String))
+                           (match (listFind (fn [(cd (Pair String (Option (List String))))] -> Bool (= (pairFirst cd) id)) cands) ((some cd) (pairSecond cd)) ((none) (none)))))
+                (packFiles (listAppend mine (listFlatMap (fn [(id String)] -> (List String) (optionOr (filesOf id) (list))) picked)))
+                (packPkgs (filter (fn [(p String)] -> Bool (not (stringEmpty? p))) (map pkgDirOf packFiles)))
+                (why (fn [(id String)] -> String
+                       (match (filesOf id)
+                         ((none) "filesUnknown")
+                         ((some fs)
+                           (if (<= k 1) "classBatchOff"
+                             (if (not (= (listContains? addIds id) leaderAdd)) "class"
+                               (if (not (listAll? (fn [(d String)] -> Bool (or (= d c.id) (listContains? picked d))) (unmergedOf id))) "deps"
+                                 (if (listAny? (fn [(f String)] -> Bool (and (not (mergeShared? f)) (listContains? packFiles f))) fs) "clash"
+                                   (if (and leaderAdd (listAny? (fn [(f String)] -> Bool (let [(p (pkgDirOf f))] (and (not (stringEmpty? p)) (listContains? packPkgs p)))) fs)) "pkg"
+                                     (if (>= (+ 1 (listLength picked)) k) "full" "unpicked"))))))))))
+                (drops (listAppend (filter (fn [(d (Pair String String))] -> Bool (not (stringEmpty? (pairSecond d)))) pre)
+                                   (map (fn [(id String)] -> (Pair String String) (pair id (why id)))
+                                        (filter (fn [(id String)] -> Bool (not (listContains? picked id))) open))))
+                (_ (batchPlanRow! ctx.dir c.id k "" drops picked))]
             picked)))))
 
 fn idList cus: (List CUnit) pred: (fn [CUnit] -> Bool) -> String
@@ -7519,7 +7676,8 @@ fn cdRowOf dir: String -> String
 ; (:m :ref COND-REBASE-WAKE-LOOP :do "config check of a (:conductor ...) row: an unknown key or :staleWakeMax outside 1..100 is an error; no error means the row is used")
 fn cdErrors row: String -> (List String)
   (let [(keys (filter (fn [(t String)] -> Bool (stringStartsWith? t ":")) (stringSplit row " ")))
-        (bad (filter (fn [(k String)] -> Bool (not (listContains? (list ":staleWakeMax" ":blockedRetryMax" ":retryBackoffS" ":starvedWakeMin" ":stuckMin" ":waitMin" ":queueStaleMin" ":infraFree" ":needsPlan" ":infraOwnAfter" ":redNoRetry" ":redDwellS" ":trainTimeoutRetry" ":baseGreenPark") k))) keys))
+        (bad (filter (fn [(k String)] -> Bool (not (listContains? (list ":staleWakeMax" ":blockedRetryMax" ":retryBackoffS" ":starvedWakeMin" ":stuckMin" ":waitMin" ":queueStaleMin" ":infraFree" ":needsPlan" ":infraOwnAfter" ":redNoRetry" ":redDwellS" ":trainTimeoutRetry" ":baseGreenPark" ":admitPendingMax") k))) keys))
+        (p (optionOr (stringToInt64 (stringReplace (sp/tokAfter row ":admitPendingMax") ")" "")) 6))
         (o (optionOr (stringToInt64 (sp/tokAfter row ":infraOwnAfter")) 3))
         (m (optionOr (stringToInt64 (sp/tokAfter row ":staleWakeMax")) 1))
         (r (optionOr (stringToInt64 (sp/tokAfter row ":blockedRetryMax")) 2))
@@ -7538,7 +7696,9 @@ fn cdErrors row: String -> (List String)
               (if (or (< w 1) (> w 10080)) (list (str ":starvedWakeMin " (n w) " outside 1..10080")) (list))
               (listAppend
                 (if (or (< o 1) (> o 100)) (list (str ":infraOwnAfter " (n o) " outside 1..100")) (list))
-                (if (or (< d 60) (> d 604800)) (list (str ":redDwellS " (n d) " outside 60..604800")) (list)))))))))
+                (listAppend
+                  (if (or (< d 60) (> d 604800)) (list (str ":redDwellS " (n d) " outside 60..604800")) (list))
+                  (if (or (< p 1) (> p 100)) (list (str ":admitPendingMax " (n p) " outside 1..100")) (list))))))))))
 
 ; (:m :ref COND-REBASE-WAKE-LOOP :do "how many failed wakes a stale unit gets before it parks behind its lead row: (:conductor :staleWakeMax N) in the store's ladder.asn, default 1 (adopted), a row cdErrors rejects means the default")
 fn ! staleWakeMax dir: String -> Int64

@@ -1252,6 +1252,10 @@ fn ! ownedChanged! owns: (List String) rootDir: String startHead: (Option String
 fn readOnlyOps -> (List String)
   (list "read" "query" "q" "check" "outline" "tree" "diff" "tools" "help" "gitDiff" "gitLog" "gitShow" "gitStatus" "note" "observe" "search" "research" "crawl" "intent" "intel")
 
+; (:m :ref LEON-READSTREAK-PIN :do "the forced edit-or-escalate rung: repeats of the same read or query since the last write that reach 4 after the reread ask was ignored refuse further reads and queries for the rest of the run (LEON-EFF-1: 74 readStreak events a day, the top one re-issued a single query 9x)")
+fn rereadCapTurns -> Int64
+  4
+
 fn unchangedTurn? names: (List String) wrote: Bool -> Bool
   (and (not wrote) (and (not (listEmpty? names)) (listAll? (fn [n] (listContains? (listAppend (readOnlyOps) (list "write" "edit" "replaceDef")) n)) names)))
 
@@ -1792,6 +1796,7 @@ fn resolvedOut out: ex/ExecOut from: (Option String) -> ex/ExecOut
     ((none) out))
 
 ; (:m :ref LEONFIX-04 :do "a reply run of edits of one module reaches one batch unit through replyUnits!, so a run of edits that persists counts as one edit write and leaves writesPersisted true")
+; (:m :ref LEON-READSTREAK-PIN :do "past the repeat cap a read or query op is refused without running, naming the cap and the way out, so a model that ignores the reread ask cannot burn reads to the streak stop")
 fn ! liveExecOps! ops: (List (List (Pair String c/KvVal))) ra: RunArgs rootDir: String repoRoot: String sid: String journal: String env: ex/ExecEnv run: rl/LoopRun -> (Pair rl/LoopRun (Pair String Bool))
   (if (listEmpty? ops)
     (pair run (pair "" false))
@@ -1818,17 +1823,23 @@ fn ! liveExecOps! ops: (List (List (Pair String c/KvVal))) ra: RunArgs rootDir: 
                                   (tx/aslRun (ao/runExit r) (ao/runStdout r) (ao/runStderr r))))
           ; (:m :ref LEON-POOL-ASK-OP :do "(:ask) and (:answer) are pool ops: poolOps runs them and exec never sees them")
           pooled (po/poolOp? op)
+          rereadCapped (and env.rereadCap (listContains? (listAppend (list "read") (ctx/queryOps)) opName))
           out (if superseded
             (ex/ExecOut :rec (list (pair "id" (ex/vStr sid)) (pair "op" (ex/vStr "delete")) (pair "status" (ex/vStr "ok")) (pair "file" (ex/vStr target))
                 (pair "message" (ex/vStr "not deleted: a later write in this reply replaces the file"))) :procs run.procs)
-            (if pooled (ex/ExecOut :rec (list) :procs run.procs) (match before
+            (if rereadCapped
+              (ex/ExecOut :rec (list (pair "id" (ex/vStr sid)) (pair "op" (ex/vStr opName)) (pair "status" (ex/vStr "rejected"))
+                (pair "error" (ex/vStr "ERR_REREAD_CAP"))
+                (pair "message" (ex/vStr (str "not run: " (stringFromInt64 (rereadCapTurns)) " repeated reads or queries since the last write; the context above already holds what this returns")))
+                (pair "hint" (ex/vStr "edit one of the owned files with (:edit), or stop with (:escalate) naming what is missing; do not read again"))) :procs run.procs)
+              (if pooled (ex/ExecOut :rec (list) :procs run.procs) (match before
             ((err e) (ex/ExecOut :rec (list (pair "id" (ex/vStr sid)) (pair "op" (ex/vStr opName))
                 (pair "status" (ex/vStr "rejected")) (pair "error" (ex/vStr "ERR_JOURNAL"))
                 (pair "message" (ex/vStr e))) :procs run.procs))
             ((ok written)
               (ex/execOp! (withRemote op ra.remote) (ex/withCreated env (rl/createdPaths run.written)) run.procs (fn [] (resultOr (newSessionId) sid))
                 (fn [path] (listContains? (rl/writtenPaths written) path))
-                (fn [path patch mode] (listContains? (rl/writtenPaths written) path)) runOp)))))
+                (fn [path patch mode] (listContains? (rl/writtenPaths written) path)) runOp))))))
           out (resolvedOut out (pairSecond resolvedOp))
           receipt (if pooled (po/poolOpReceipt! ra.pool op) (ex/formatOpReceipt out.rec env.readCap))
           _opRow (liveOpRow! journal run.state.turn opName target (readAtOf op) out (or pooled (liveTerminalOp? op)))
@@ -2471,6 +2482,8 @@ fn ! liveTurn! ra: RunArgs repoRoot: String rootDir: String path: String system:
     (liveApply! ra repoRoot rootDir path env wrapped ask (pairFirst retried) (pairSecond retried) turnStartNs (nsToMs (- modelEndNs modelStartNs)) false))
 
 ; (:m :ref LEONFIX-04 :do "replyUnits! groups a run of edits of one module after the gate stop drops gate steps and before execution, so the run is one check unit whatever order the reply wrote it in")
+; (:m :ref LEON-READSTREAK-PIN :do "the repeats since the last write before this turn: at the cap the turn's reads and queries are refused (the forced edit-or-escalate turn), the ask already having fired at 2")
+; (:m :ref LEON-READSTREAK-PIN :do "a tool op answered ERR_NATIVE_STALE fails the run at once with the named error: no check or test can run until the native build is rebuilt, so burning reads to the streak stop helps no one (NOARROW-RETURN-CHECK: 58 reads, every bin/asl stale)")
 fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: ls/LoopEnv wrapped: rl/ProviderRun ask: LiveAsk response: pv/Turn retries: Int64 turnStartNs: Int64 modelMs: Int64 poolRow: Bool -> (Pair rl/ProviderRun ls/Step)
   (let [run wrapped.run
         state run.state
@@ -2524,9 +2537,11 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   ; (:m :ref LOOP-BASELINE-STORED-GATE :do "the first turn of a run, when it only asks for gates on the owned tree the baseline ran on, gets the baseline verdicts back: the gate step answers :same true :since 0 and the turn's own gate pass takes the same results, so no gate process starts; the turn counts toward every stop exactly as a gate turn that ran did. Grade D1: only that turn, because a gate may depend on state outside :owns (a package, a fixture) that the digest does not see, and a verdict seconds old is the measured loss (gateFirst); every later gate step starts the process")
                   gateAsk (and (= turn (+ state.startTurn 1)) (and (not (listEmpty? state.gateMemo)) (gateAskTurn? operations ra.gates)))
                   memoLive (if gateAsk (memoValid state.gateMemo (worktreeDigest! ra.owns rootDir)) (list))
-                  execEnv (ex/withGateSame (ex/withNet (ex/makeExecEnv rootDir repoRoot (optionOr (modeOf ra.modeHint) "auto") ra.owns state.writesPersisted ra.base
+                  rereadSeenBefore (rereadSeen (listReverse wrapped.history))
+                  rereadCapDue (>= rereadSeenBefore (rereadCapTurns))
+                  execEnv (ex/withRereadCap (ex/withGateSame (ex/withNet (ex/makeExecEnv rootDir repoRoot (optionOr (modeOf ra.modeHint) "auto") ra.owns state.writesPersisted ra.base
                     ra.gates effects "" (list) (ctx/readPayloadChars (optionOr servedCtx 24000))
-                    ra.timeout none run.session none) ra.net) (map memoRec memoLive))
+                    ra.timeout none run.session none) ra.net) (map memoRec memoLive)) rereadCapDue)
                   parseDefect (and (listEmpty? moduleOps) (or (listEmpty? operations)
                     (or (listEmpty? facts.forms) (stringEmpty? (stringTrim normalized)))))
                   unnamedNow (unnamedOnly? operations)
@@ -2567,7 +2582,7 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   historyToolCap (ctx/contextToolCapBytesFor! rootDir)
                   historyTokens (optionOr servedCtx 24000)
                   ; (:m :ref LEONFIX-READSTREAK :do "the kept turns as the next prompt will render them, so a notice never points at a turn the coming compaction drops")
-                  keptNow (if (stringContains? opReceipts " :op \"read\" :status :ok")
+                  keptNow (if (or (stringContains? opReceipts " :op \"read\" :status :ok") (ctx/queryReceiptsIn? opReceipts))
                     (ctx/keptBefore (ctx/freezeTranscriptHistory (listAppend (pairSecond (dd/freshEpoch wrapped.history)) (list (j/jobj (list (pair "turn" (j/jint turn)) (pair "got" (j/jstr ""))))))
                       historyKeep historyToolCap (ctx/contextKeptCapBytes historyTokens historyKeep historyToolCap) (ctx/contextWindowLatestCapBytes historyTokens)))
                     (list))
@@ -2576,6 +2591,7 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   rereadOnly (and (> rereadN 0) (and (not wrote) (and (= rereadN (listLength operations)) (listAll? (fn [o] (= (liveOpName o) "read")) operations))))
                   rereadSeenN (if (> rereadN 0) (+ rereadN (rereadSeen (listReverse wrapped.history))) 0)
                   _rereadRow (if (> rereadN 0) (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :reread :n " (stringFromInt64 rereadN) " :seen " (stringFromInt64 rereadSeenN) ")\n"))) true)
+                  _rereadCapRow (if (stringContains? opReceipts "ERR_REREAD_CAP") (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :rereadCap :seen " (stringFromInt64 rereadSeenBefore) ")\n"))) true)
                   got (str normalized (if (stringEmpty? opReceipts) "" (str "\n" (pairFirst reread))) (if (ctx/rereadAskDue rereadSeenN rereadN) (str "\n" (ctx/rereadAsk rereadSeenN ra.owns)) "") (if (> (+ droppedOps facts.repeated) 0) (str "\n" (duplicateOpsNote (+ droppedOps facts.repeated))) "") (if (stringEmpty? poolAsks) "" (str "\n" poolAsks)) (if (and malformedNow (not malformedStop)) (str "\n" (if unnamedNow (unnamedHint) (malformedHint))) "") (if (= repeats (- (repeatFailureCap) 1)) (str "\n" (repeatHint opReceipts repeats)) ""))
                   gateLeft (wallLeft env.wallBudget (- (env.now) state.runStarted))
                   wantGates (not (or parseDefect (unchangedTurn? (map liveOpName operations) wrote)))
@@ -2791,6 +2807,9 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   modelReason (optionOr (modelEscalationReason operations) "")
                   modelStop (and (some? modelEscalation) (and (not terminal) (listEmpty? escalateHeld)))
                   _ (if modelStop (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :modelEscalated :reason \"" (c/escapeAsn modelReason) "\")\n"))) true)
+                  nativeStaleStop (and (not terminal) (stringContains? (stringJoin (filter (fn [l] (not (stringContains? l ":echoed true"))) (stringSplit opReceipts "\n")) "\n") " :error :ERR_NATIVE_STALE"))
+                  nativeStaleReason "the native build is stale: a tool op answered ERR_NATIVE_STALE and no check or test can run until it is rebuilt"
+                  _nativeStaleRow (if nativeStaleStop (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :nativeStale :reason \"" (c/escapeAsn nativeStaleReason) "\")\n"))) true)
                   stalledStop (and (not terminal) (and notFoundTurn (>= notFoundStreak policy.refusedAt)))
                   stalledCause (if (writeAttempt? operations) "refusedWrites" "notFound")
                   stalledReason (str (stringFromInt64 notFoundStreak) " turns in a row persisted nothing (" stalledCause ")")
@@ -2805,6 +2824,9 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                   wallReason (str (stringFromInt64 (optionOr gateLeft 0)) " s of the wall budget left, under the " (stringFromInt64 gateMin) " s a gate run needs")
                   _ (if wallHalt (ok? (fileAppend path (str "(:turn " (stringFromInt64 turn) " :signal :wallBudget :reason \"" wallReason "\")\n"))) true)
                   nextRun (cond
+                    (nativeStaleStop
+                      (rl/withState nextRun0 (withCounts (rl/withHeadState nextRun0.state turn nextRun0.state.readStreak writesPersisted deliver allGates lastGates
+                        "failed" (some "nativeStale") (some (str "(:escalate :reason \"" nativeStaleReason "\")")) state.runStarted) counts)))
                     (modelStop
                       (rl/withState nextRun0 (withCounts (rl/withHeadState nextRun0.state turn nextRun0.state.readStreak writesPersisted deliver allGates lastGates
                         "escalated" (some "modelEscalated") modelEscalation state.runStarted) counts)))
@@ -2828,7 +2850,7 @@ fn ! liveApply! ra: RunArgs repoRoot: String rootDir: String path: String env: l
                         "escalated" (some "repeatFailure") (some (str "(:escalate :reason \"" repeatReason "\")")) state.runStarted) counts)))
                     (else (rl/withState nextRun0 (with (withMalformedStreak (withDoneStreak (withCounts nextRun0.state counts) doneStreak) malformedStreak) :notFoundStreak notFoundStreak))))]
               (pair (rl/ProviderRun :run nextRun :provider response.provider :history history)
-                    (if (or terminal (or repeatStop (or wallHalt (or doneStop (or malformedStop (or modelStop (or stalledStop readOnlyStop))))))) (stop) (nextTurn)))))))))
+                    (if (or terminal (or repeatStop (or wallHalt (or doneStop (or malformedStop (or modelStop (or stalledStop (or nativeStaleStop readOnlyStop)))))))) (stop) (nextTurn)))))))))
 
 fn ! liveJournal ra: RunArgs rootDir: String -> (Result (Pair String String) String)
   (match (dirCreate (pyJoin rootDir ".asl/run/agentLoop"))

@@ -1,6 +1,6 @@
 (module asl-cli/verify
-  :x [checkFiles! checkRoots nativeCheckPaths! nativeCheckStaged! checkStaged! Staged normalisePaths formatDiag formatDiags formatDiagsHinted! diagHints! indentFields! balanceReceipt! checkBatch!]
-  :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-gates/src/dyck :a dyck) (asl-forms/indent :a ind) (asl-checker/checkCached :a cc) (asl-checker/types :a ty) (asl-checker/hints :a hn)])
+  :x [checkFiles! checkRoots nativeCheckPaths! nativeCheckStaged! checkStaged! Staged normalisePaths formatDiag formatDiags formatDiagsHinted! diagHints! balanceReceipt! checkBatch! parsePreflight!]
+  :i [(asl/packages/asl-cli/src/system :a sys) (asl/packages/asl-gates/src/dyck :a dyck) (asl-forms/indent :a ind) (asl-checker/checkCached :a cc) (asl-checker/types :a ty) (asl-checker/hints :a hn) (asl/packages/asl-cli/src/nativeRefresh :a nr)])
 
 fn checkRoots -> (List String)
   (list "." "asl/packages" "asl")
@@ -15,26 +15,16 @@ fn formatDiags diags: (List ty/Diagnostic) -> String
 fn balanceError rc: Int64 -> String
   (if (= rc 2) "ERR_NO_FILE" "ERR_UNBALANCED")
 
-; (:m :ref PAREN-CHECK-DIAG :do "an unbalanced file's receipt carries the closer edits its indentation implies, each naming its opener and deciding line, and the (:fix) form that stages them; none when indentation implies no edit")
-fn indentFields! path: String -> String
-  (match (fileReadString path)
-    ((err _) "")
-    ((ok text)
-      (let [(g (ind/guideBroken text))]
-        (if (listEmpty? g.edits)
-          (ind/itemDiag text)
-          (str (ind/itemDiag text) " :indent " (ind/editsAsnIn text g.edits) " :fix \"(:fix :file \\\"" (dyck/esc (dyck/esc path)) "\\\" :by :indent :apply true)\"")))))
-
 fn balanceReceipt! path: String -> String
-  (pairSecond (dyck/reportFile! path (fn [(p String)] -> String (indentFields! p))))
+  (pairSecond (dyck/reportFile! path (fn [(p String)] -> String (ind/indentFields! p p))))
 
 ; (:m :ref PAREN-CHECK-HOST-MSG :do "a reader balance error (ERR_READ_UNBALANCED, or the checker's parse code with an unmatched/unclosed/closes/unterminated message, which asl test and run hit with no balance pass first) is followed by one (:indentFix ...) line per file naming the closer edits indentation implies; the diagnostic lines themselves keep their path:line:col CODE form")
 fn unbalancedRead? d: ty/Diagnostic -> Bool
   (or (or (stringStartsWith? d.code "ERR_READ_UNBALANCED") (= d.code "ERR_UNBALANCED"))
-      (and (= d.code "parse") (listAny? (fn [(w String)] -> Bool (stringContains? d.message w)) (list "unmatched" "unclosed" " closes " "unterminated"))))
+      (and (or (= d.code "parse") (= d.code "ERR_PARSE")) (listAny? (fn [(w String)] -> Bool (stringContains? d.message w)) (list "unmatched" "unclosed" " closes " "unterminated"))))
 
 fn ! indentLine! path: String -> String
-  (let [(fields (indentFields! path))]
+  (let [(fields (ind/indentFields! path path))]
     (if (stringEmpty? fields) "" (str "(:indentFix :file \"" (dyck/esc path) "\"" fields ")")))
 
 ; (:m :ref FABLE-LANG-02 :do "one (:headerFix) line per fn header of a failing file whose shape is not the canonical column-0 fn line, carrying that function's canonical header")
@@ -57,8 +47,14 @@ fn ! diagIndentHints! diags: (List ty/Diagnostic) -> (List String)
 fn ! formatDiagsHinted! diags: (List ty/Diagnostic) -> String
   (stringJoin (listAppend (map formatDiag diags) (diagHints! diags)) "\n")
 
+; (:m :ref PARSE-PREFLIGHT :do "asl test, run and check call this first: the sources changed in the working tree of the current directory (git diff against HEAD plus untracked, asl-cli/nativeRefresh parsePreflightWith!) are read-parsed in seconds and an unparsable one ends the command with its path:line:col and the indentFix hint before any compile, so a broken file the test does not import is never passed over; a directory outside any git tree has no changed set and is passed")
+fn ! parsePreflight! -> Int64
+  (match (sys/capture! (list "git" "rev-parse" "--show-toplevel") (none))
+    ((err _) 0)
+    ((ok c) (if (!= c.exitCode 0) 0 (nr/preflightGate! (stringTrim c.stdout) false))))
+
 fn ! balance! paths: (List String) -> Int64
-  (match (dyck/mainWith paths (fn [(p String)] -> String (indentFields! p))) ((ok rc) rc) ((err e) (do (sys/sayErr! e) 2)))
+  (match (dyck/mainWith paths (fn [(p String)] -> String (ind/indentFields! p p))) ((ok rc) rc) ((err e) (do (sys/sayErr! e) 2)))
 
 fn ! checkOther! paths: (List String) -> Int64
   (if (listEmpty? paths)

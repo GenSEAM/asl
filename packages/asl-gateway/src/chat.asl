@@ -1,6 +1,6 @@
 (module aslGateway/chat
   :x [rowDeadlines stallText ChatRequest upstreamTools parkedHoldMs
-      sseToChat jdel streamState
+      sseToChat jdel streamState streamJudge respSample
       streamBody
       gatewayOriginHeader
       ChatWorld
@@ -2238,7 +2238,7 @@ fn sseStep acc: SseFold d: String -> SseFold
     (match (pt/jsonLoads d)
       ((err _) (with acc :ok false))
       ((ok chunk)
-       (if (or (not (isObj? chunk)) (has? chunk "error"))
+       (if (or (not (isObj? chunk)) (match (getOr chunk "error" (j/jnull)) ((j/jnull) false) (_ true)))
          (with acc :ok false)
          (let [(choice (match (getOr chunk "choices" (j/jnull)) ((j/jarr xs) (optionOr (listHead xs) (j/jnull))) (_ (j/jnull))))
                (delta (getOr choice "delta" (j/jnull)))
@@ -2260,7 +2260,7 @@ fn sseStep acc: SseFold d: String -> SseFold
 fn sseErrorEvent? body: String -> Bool
   (some? (listFind (fn [(l String)] -> Bool (= (stringReplace (stringTrim l) " " "") "event:error")) (stringSplit (stringReplace body "\r\n" "\n") "\n")))
 
-; (:m :ref GW-SYNTHETIC-INFINITE-STREAM :do "folds an OpenAI SSE reply into one chat.completion: content and reasoning deltas concatenated in order, tool call deltas joined per index, the last finish_reason, usage from the chunk that carries it; none when no event parses, any data payload is not a JSON object or carries an error key, an event: error arrives, or no chunk gave a finish_reason (a truncated stream), so a broken stream is never a partial answer")
+; (:m :ref GW-SYNTHETIC-INFINITE-STREAM :do "folds an OpenAI SSE reply into one chat.completion: content and reasoning deltas concatenated in order, tool call deltas joined per index, the last finish_reason, usage from the chunk that carries it; none when no event parses, any data payload is not a JSON object or carries a non-null error key, an event: error arrives, or no chunk gave a finish_reason (a truncated stream), so a broken stream is never a partial answer")
 fn sseToChat body: String -> (Option String)
   (let [(ds (sseData body))
         (f (fold sseStep (SseFold :ok true :id "" :model "" :content (list) :reasoning (list) :finish "" :usage (j/jnull) :calls (list)) ds))]
@@ -2280,16 +2280,28 @@ fn sseToChat body: String -> (Option String)
                                       (if (isObj? f.usage) (list (pair "usage" f.usage)) (list)))))]
         (some (pt/jsonDumps chat -1)))))
 
-; (:m :ref GW-EMPTY-FAST :do "what the complete SSE events of a partial chat stream show: runaway (reasoning, no content, no tool call), wait (nothing decisive yet, so the check is asked again), or settled (content or a tool call arrived, or the stream does not parse, so the bound is dropped and an odd stream is never cut); the trailing event may be cut mid-line so it is dropped")
-fn streamState partial: String -> String
+; (:m :ref GW-EMPTY-FAST :do "what the complete SSE events of a partial chat stream show: runaway (reasoning seen, no content, no tool call), wait (nothing decisive yet, so the check is asked again at the next pump), or settled (content or a tool call arrived, or an event carries a non-null error); the trailing event may be cut mid-line so it is dropped, and a complete event that does not parse as a JSON object is skipped as undecided, never a reason to drop the bound for the rest of the call (REASONING-CUT-SILENT: one odd event used to turn the cut off, so real streams ran to max_tokens); runaway needs the folded reasoning text to reach capChars (REASONING-CUT-SILENT: the raw stream bytes carry about 100 to 200 wrapper bytes per token and cut Flash calls at 200 tokens), the second value is the reasoning chars seen so far so the caller can place its next look; capChars 0 judges any reasoning a runaway")
+fn streamJudge partial: String capChars: Int64 -> (Pair String Int64)
   (let [(events (stringSplit (stringReplace partial "\r\n" "\n") "\n\n"))
         (whole (listReverse (optionOr (listTail (listReverse events)) (list))))
-        (f (fold sseStep (SseFold :ok true :id "" :model "" :content (list) :reasoning (list) :finish "" :usage (j/jnull) :calls (list)) (sseData (stringJoin whole "\n\n"))))]
+        (chunks (filter (fn [(d String)] -> Bool (match (pt/jsonLoads d) ((ok c) (isObj? c)) ((err _) false))) (sseData (stringJoin whole "\n\n"))))
+        (f (fold sseStep (SseFold :ok true :id "" :model "" :content (list) :reasoning (list) :finish "" :usage (j/jnull) :calls (list)) chunks))
+        (rchars (fold (fn [(n Int64) (s String)] -> Int64 (+ n (stringLength s))) 0 f.reasoning))]
     (cond
-      ((not f.ok) "settled")
-      ((or (not (listEmpty? f.content)) (not (listEmpty? f.calls))) "settled")
-      ((listEmpty? f.reasoning) "wait")
-      (else "runaway")))
+      ((not f.ok) (pair "settled" rchars))
+      ((or (not (listEmpty? f.content)) (not (listEmpty? f.calls))) (pair "settled" rchars))
+      ((listEmpty? f.reasoning) (pair "wait" 0))
+      ((>= rchars capChars) (pair "runaway" rchars))
+      (else (pair "wait" rchars))))
+
+fn streamState partial: String -> String
+  (pairFirst (streamJudge partial 0))
+
+; (:m :ref REASONING-CUT-SILENT :do "the first 4096 chars of what a call answered, for the failBodies capture of an emptyLength or reasoningRunaway call: the data lines of an SSE stream (no status line, no headers), else the body as is; the request is captured elsewhere, so the next cause can be read from the reply")
+fn respSample body: String -> String
+  (let [(ds (sseData body))
+        (text (if (listEmpty? ds) body (stringJoin (map (fn [(d String)] -> String (str "data: " d)) ds) "\n")))]
+    (optionOr (stringSlice text 0 4096) text))
 
 (schema AnthropicFold
   (:f texts (List String))
@@ -2408,10 +2420,10 @@ fn lengthUsage a: Attempt resp: j/Json -> j/Json
       use))
 
 ; (:m :ref GW-SYN-EMPTY-CONTENT :do "an empty reply whose finish_reason is length spent its max_tokens before any content (a reasoning model thinking past the cap): it is its own outcome emptyLength (one ledger row per attempt) with a message naming the cap; first GW-ABSORB-GLITCH retries the same model at once, :retry :emptyLength times (default 1), the retry sending effort none; then a cascade moves to the next member, a single member answers 502 ERR_EMPTY_LENGTH")
-fn lengthStopped cx: Ctx l: Loop a: Attempt p: Projection -> ChatStep
+fn lengthStopped cx: Ctx l: Loop a: Attempt p: Projection raw: String -> ChatStep
   (let [(chars (stringLength (optionOr (reasoningFallbackText (firstMessage p.resp)) "")))
         (why (str "ERR_EMPTY_LENGTH: model " a.model " stopped at its max_tokens (finish_reason length) after " (stringFromInt64 chars) " reasoning chars and no content; raise :maxTokens or lower :effort on its row"))]
-    (tellAll (list (effCaptureBody a.alias "emptyLength" a.data) (effUsageNote a.upstream.provider a.alias (if (< l.emptyRetries (retryPolicyFor cx a).emptyLength) "emptyLengthRetried" "emptyLength") (lengthUsage a p.resp)))
+    (tellAll (list (effCaptureBody a.alias "emptyLength" a.data) (effCaptureBody a.alias "emptyLengthResp" (respSample raw)) (effUsageNote a.upstream.provider a.alias (if (< l.emptyRetries (retryPolicyFor cx a).emptyLength) "emptyLengthRetried" "emptyLength") (lengthUsage a p.resp)))
       (fn [] -> ChatStep
         (if (< l.emptyRetries (retryPolicyFor cx a).emptyLength)
           (tell (effLog (str "[Gateway Retry] " a.model " stopped at its max_tokens with no content. Retrying at once without reasoning effort...\n"))
@@ -2440,7 +2452,7 @@ fn httpAnswered cx: Ctx l: Loop a: Attempt status: Int64 headers: (List (Pair St
       ((some p)
        (if (and (emptyContent? p.content) (not (toolCalls? (firstMessage p.resp))))
          (if (and (= (finishReason p.resp) "length") (not (zeroUsage? p.resp)))
-           (lengthStopped cx l a p)
+           (lengthStopped cx l a p body)
          (tell (usageNote prov alias (if (zeroUsage? p.resp) "upstreamCut" "empty"))
            (fn [] -> ChatStep
              (let [(action (u/emptyContentAction cx.cascadeLen l.emptyRetries))]

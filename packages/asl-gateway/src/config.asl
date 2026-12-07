@@ -5,6 +5,9 @@
       scalarFloat
       scalarStr
       scalarToString
+      modelKey
+      modelKeysOf
+      modelRowKeys
       GatewayParams
       emptyGatewayParams
       defaultStreamFirstByteSec
@@ -714,17 +717,17 @@ fn gatewayGroupsFromProps g: (Map String rd/SExpr) -> (List GatewayGroup)
   (map groupOfProps (rowProps g "groups" ":group"))
 
 fn priceOfProps p: (Map String rd/SExpr) -> (Pair String (Pair Float64 Float64))
-  (pair (limitStr p "id") (pair (limitFloat p "priceInPerM") (limitFloat p "priceOutPerM")))
+  (pair (limitStr p (modelKey "price" "id")) (pair (limitFloat p (modelKey "price" "priceInPerM")) (limitFloat p (modelKey "price" "priceOutPerM"))))
 
 ; (:m :ref GW-LIMIT-SCOPES :do "the group rows, each provider's :base and each model's price per million tokens, read from the config text the server already holds")
 fn gatewayLimitScopeFromProps g: (Map String rd/SExpr) -> LimitScope
   (LimitScope :groups (gatewayGroupsFromProps g)
               :bases (map (fn [(p (Map String rd/SExpr))] -> (Pair String String) (pair (limitStr p "id") (limitStr p "base"))) (rowProps g "providers" ":provider"))
               :prices (map priceOfProps (rowProps g "models" ":model"))
-              :cachedPrices (map (fn [(p (Map String rd/SExpr))] -> (Pair String Float64) (pair (limitStr p "id") (limitFloat p "priceCachedPerM")))
-                                 (filter (fn [(p (Map String rd/SExpr))] -> Bool (some? (mapGet p "priceCachedPerM"))) (rowProps g "models" ":model")))
-              :flatBilling (map (fn [(p (Map String rd/SExpr))] -> String (limitStr p "id"))
-                                (filter (fn [(p (Map String rd/SExpr))] -> Bool (= (limitStr p "billing") "flat")) (rowProps g "models" ":model"))))
+              :cachedPrices (map (fn [(p (Map String rd/SExpr))] -> (Pair String Float64) (pair (limitStr p (modelKey "price" "id")) (limitFloat p (modelKey "price" "priceCachedPerM"))))
+                                 (filter (fn [(p (Map String rd/SExpr))] -> Bool (some? (mapGet p (modelKey "price" "priceCachedPerM")))) (rowProps g "models" ":model")))
+              :flatBilling (map (fn [(p (Map String rd/SExpr))] -> String (limitStr p (modelKey "price" "id")))
+                                (filter (fn [(p (Map String rd/SExpr))] -> Bool (= (limitStr p (modelKey "price" "billing")) "flat")) (rowProps g "models" ":model"))))
 
 fn gatewayLimitScopeFromText text: String -> LimitScope
   (match (ast/readForms (lx/tokenize text))
@@ -978,8 +981,8 @@ fn asnFigure expr: rd/SExpr -> AsnScalar
     (_ (asnScalar expr)))
 
 
-fn checkTopP props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "topP")
+fn checkTopP key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
@@ -987,36 +990,36 @@ fn checkTopP props: (Map String rd/SExpr) what: String cur: GatewayParams errs: 
           ((scalarFloat f)
             (if (and (not (< f 0.0)) (not (> f 1.0)))
               (pair (with cur :topP (some f)) errs)
-              (pair cur (cons (str what ": :topP must be a number in 0..1") errs))))
+              (pair cur (cons (str what ": :" key " must be a number in 0..1") errs))))
           ((scalarInt n)
             (if (and (not (< n 0)) (not (> n 1)))
               (pair (with cur :topP (some (int64ToFloat64 n))) errs)
-              (pair cur (cons (str what ": :topP must be a number in 0..1") errs))))
-          (_ (pair cur (cons (str what ": :topP must be a number in 0..1") errs)))))))
+              (pair cur (cons (str what ": :" key " must be a number in 0..1") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be a number in 0..1") errs)))))))
 
-fn checkTemperature props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "temperature")
+fn checkTemperature key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
         (match sc
           ((scalarFloat f) (pair (with cur :temperature (some f)) errs))
           ((scalarInt n) (pair (with cur :temperature (some (int64ToFloat64 n))) errs))
-          ((scalarStr s) (if (= s "none") (pair (with cur :noTemperature (some true)) errs) (pair cur (cons (str what ": :temperature must be a number or none") errs))))
-          (_ (pair cur (cons (str what ": :temperature must be a number or none") errs)))))))
+          ((scalarStr s) (if (= s "none") (pair (with cur :noTemperature (some true)) errs) (pair cur (cons (str what ": :" key " must be a number or none") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be a number or none") errs)))))))
 
-fn checkTemperatureFixed props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "temperatureFixed")
+fn checkTemperatureFixed key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
-      (let [(clash (if (mapHas? props "temperature") (list (str what ": :temperatureFixed and :temperature are exclusive on one row")) (list)))]
+      (let [(clash (if (mapHas? props "temperature") (list (str what ": :" key " and :temperature are exclusive on one row")) (list)))]
         (match (asnFigure expr)
           ((scalarFloat f) (pair (with cur :temperatureFixed (some f)) (listAppend clash errs)))
           ((scalarInt n) (pair (with cur :temperatureFixed (some (int64ToFloat64 n))) (listAppend clash errs)))
-          (_ (pair cur (cons (str what ": :temperatureFixed must be a number") (listAppend clash errs))))))))
+          (_ (pair cur (cons (str what ": :" key " must be a number") (listAppend clash errs))))))))
 
-fn checkEffort props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "effort")
+fn checkEffort key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
@@ -1024,26 +1027,26 @@ fn checkEffort props: (Map String rd/SExpr) what: String cur: GatewayParams errs
           ((scalarStr s)
             (if (or (= s "low") (or (= s "medium") (or (= s "high") (or (= s "xhigh") (= s "none")))))
               (pair (with cur :effort (some s)) errs)
-              (pair cur (cons (str what ": :effort must be low, medium, high, xhigh or none") errs))))
-          (_ (pair cur (cons (str what ": :effort must be low, medium, high, xhigh or none") errs)))))))
+              (pair cur (cons (str what ": :" key " must be low, medium, high, xhigh or none") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be low, medium, high, xhigh or none") errs)))))))
 
 ; (:m :ref GWREASON :do "a model row's :effortDialect names how its :effort reaches the provider; absent means the provider's built-in default")
 fn effortDialects -> (List String)
   (list "reasoningEffort" "openrouter" "chatTemplateThinking" "glmThinking" "gemini" "off")
 
-fn checkEffortDialect props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "effortDialect")
+fn checkEffortDialect key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (match (asnFigure expr)
         ((scalarStr s)
           (if (listContains? (effortDialects) s)
             (pair (with cur :effortDialect (some s)) errs)
-            (pair cur (cons (str what ": :effortDialect must be one of reasoningEffort, openrouter, chatTemplateThinking, glmThinking, gemini, off") errs))))
-        (_ (pair cur (cons (str what ": :effortDialect must be one of reasoningEffort, openrouter, chatTemplateThinking, glmThinking, gemini, off") errs))))))
+            (pair cur (cons (str what ": :" key " must be one of reasoningEffort, openrouter, chatTemplateThinking, glmThinking, gemini, off") errs))))
+        (_ (pair cur (cons (str what ": :" key " must be one of reasoningEffort, openrouter, chatTemplateThinking, glmThinking, gemini, off") errs))))))
 
-fn checkMaxTokens props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "maxTokens")
+fn checkMaxTokens key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
@@ -1051,33 +1054,35 @@ fn checkMaxTokens props: (Map String rd/SExpr) what: String cur: GatewayParams e
           ((scalarInt n)
             (if (> n 0)
               (pair (with cur :maxTokens (some n)) errs)
-              (pair cur (cons (str what ": :maxTokens must be a positive number") errs))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
           ((scalarFloat f)
             (if (and (> f 0.0) (some? (float64ToInt64 f)))
               (pair (with cur :maxTokens (float64ToInt64 f)) errs)
-              (pair cur (cons (str what ": :maxTokens must be a positive number") errs))))
-          (_ (pair cur (cons (str what ": :maxTokens must be a positive number") errs)))))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be a positive number") errs)))))))
 
-fn checkContextBudget props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (let [(key (if (mapHas? props "contextBudget") "contextBudget" "contextTokens"))
-        (found (match (mapGet props "contextBudget") ((some e) (some e)) ((none) (mapGet props "contextTokens"))))]
-    (match found
-      ((none) (pair cur errs))
-      ((some expr)
-        (let [(sc (asnFigure expr))]
-          (match sc
-            ((scalarInt n)
-              (if (> n 0)
-                (pair (with cur :contextBudget (some n)) errs)
-                (pair cur (cons (str what ": :" key " must be a positive number") errs))))
-            ((scalarFloat f)
-              (if (and (> f 0.0) (some? (float64ToInt64 f)))
-                (pair (with cur :contextBudget (float64ToInt64 f)) errs)
-                (pair cur (cons (str what ": :" key " must be a positive number") errs))))
-            (_ (pair cur (cons (str what ": :" key " must be a positive number") errs))))))))
+fn checkContextBudget key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
+    ((none) (pair cur errs))
+    ((some expr)
+      (let [(sc (asnFigure expr))]
+        (match sc
+          ((scalarInt n)
+            (if (> n 0)
+              (pair (with cur :contextBudget (some n)) errs)
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
+          ((scalarFloat f)
+            (if (and (> f 0.0) (some? (float64ToInt64 f)))
+              (pair (with cur :contextBudget (float64ToInt64 f)) errs)
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be a positive number") errs)))))))
 
-fn checkTimeoutSec props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "timeoutSec")
+; (:m :ref REASONING-CUT-SILENT :do ":contextTokens is the older spelling of :contextBudget; it applies only when the row has no :contextBudget")
+fn checkContextTokens key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (if (mapHas? props "contextBudget") (pair cur errs) (checkContextBudget key props what cur errs))
+
+fn checkTimeoutSec key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
@@ -1085,15 +1090,15 @@ fn checkTimeoutSec props: (Map String rd/SExpr) what: String cur: GatewayParams 
           ((scalarFloat f)
             (if (> f 0.0)
               (pair (with cur :timeoutSec (some f)) errs)
-              (pair cur (cons (str what ": :timeoutSec must be a positive number") errs))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
           ((scalarInt n)
             (if (> n 0)
               (pair (with cur :timeoutSec (some (int64ToFloat64 n))) errs)
-              (pair cur (cons (str what ": :timeoutSec must be a positive number") errs))))
-          (_ (pair cur (cons (str what ": :timeoutSec must be a positive number") errs)))))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be a positive number") errs)))))))
 
-fn checkFirstByteSec props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "firstByteSec")
+fn checkFirstByteSec key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
@@ -1101,16 +1106,16 @@ fn checkFirstByteSec props: (Map String rd/SExpr) what: String cur: GatewayParam
           ((scalarFloat f)
             (if (> f 0.0)
               (pair (with cur :firstByteSec (some f)) errs)
-              (pair cur (cons (str what ": :firstByteSec must be a positive number") errs))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
           ((scalarInt n)
             (if (> n 0)
               (pair (with cur :firstByteSec (some (int64ToFloat64 n))) errs)
-              (pair cur (cons (str what ": :firstByteSec must be a positive number") errs))))
-          (_ (pair cur (cons (str what ": :firstByteSec must be a positive number") errs)))))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be a positive number") errs)))))))
 
 ; (:m :ref TLE-2-PROVIDER-WAIT :do "reads :idleSec of a provider or model row: a positive number of seconds, else an error naming the row")
-fn checkIdleSec props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "idleSec")
+fn checkIdleSec key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
@@ -1118,41 +1123,50 @@ fn checkIdleSec props: (Map String rd/SExpr) what: String cur: GatewayParams err
           ((scalarFloat f)
             (if (> f 0.0)
               (pair (with cur :idleSec (some f)) errs)
-              (pair cur (cons (str what ": :idleSec must be a positive number") errs))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
           ((scalarInt n)
             (if (> n 0)
               (pair (with cur :idleSec (some (int64ToFloat64 n))) errs)
-              (pair cur (cons (str what ": :idleSec must be a positive number") errs))))
-          (_ (pair cur (cons (str what ": :idleSec must be a positive number") errs)))))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be a positive number") errs)))))))
 
 ; (:m :ref NATIVE-TOOLS-DEFAULT :do "a model row's :nativeTools false marks a route that rejects or mishandles native tools: the gateway strips tools and tool_choice from the body it sends there, so the caller's text contract carries the turn; absent means tools pass through")
-fn checkNativeTools props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "nativeTools")
+fn checkNativeTools key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (match (asnFigure expr)
         ((scalarBool b) (pair (with cur :nativeTools (some b)) errs))
-        (_ (pair cur (cons (str what ": :nativeTools must be true or false") errs))))))
+        (_ (pair cur (cons (str what ": :" key " must be true or false") errs))))))
 
-fn checkStream props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "stream")
+fn checkStream key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (match (asnFigure expr)
         ((scalarBool b) (pair (with cur :stream (some b)) errs))
-        (_ (pair cur (cons (str what ": :stream must be true or false") errs))))))
+        (_ (pair cur (cons (str what ": :" key " must be true or false") errs))))))
 
-fn checkReasoning props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "reasoning")
+; (:m :ref REASONING-CUT-SILENT :do "a model row :reasoningCap N (tokens, > 0) is read like the route value: the row wins over the provider :retry :reasoningCap and a route :reasoningCap wins over the row; before this the row key was silently dropped and the cut never applied to that alias")
+fn checkReasoningCap key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
+    ((none) (pair cur errs))
+    ((some expr)
+      (match (asnFigure expr)
+        ((scalarInt n) (if (> n 0) (pair (with cur :reasoningCap (some n)) errs) (pair cur (cons (str what ": :" key " must be a positive integer") errs))))
+        (_ (pair cur (cons (str what ": :" key " must be a positive integer") errs))))))
+
+fn checkReasoning key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
         (match sc
           ((scalarBool b) (pair (with cur :reasoning (some b)) errs))
-          (_ (pair cur (cons (str what ": :reasoning must be true or false") errs)))))))
+          (_ (pair cur (cons (str what ": :" key " must be true or false") errs)))))))
 
-fn checkRpm props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "rpm")
+fn checkRpm key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
@@ -1160,36 +1174,30 @@ fn checkRpm props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (
           ((scalarFloat f)
             (if (> f 0.0)
               (pair (with cur :rpm (some f)) errs)
-              (pair cur (cons (str what ": :rpm must be a positive number") errs))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
           ((scalarInt n)
             (if (> n 0)
               (pair (with cur :rpm (some (int64ToFloat64 n))) errs)
-              (pair cur (cons (str what ": :rpm must be a positive number") errs))))
-          (_ (pair cur (cons (str what ": :rpm must be a positive number") errs)))))))
+              (pair cur (cons (str what ": :" key " must be a positive number") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be a positive number") errs)))))))
+
+; (:m :ref REASONING-CUT-SILENT :do "the one list of params keys and the check that reads each; gatewayParams folds over it and modelRowKeys derives its params rows from it, so a params key cannot be declared without a check or checked without being declared")
+fn paramChecks -> (List (Pair String (fn [String (Map String rd/SExpr) String GatewayParams (List String)] -> (Pair GatewayParams (List String)))))
+  (list (pair "topP" checkTopP) (pair "temperature" checkTemperature) (pair "effort" checkEffort) (pair "maxTokens" checkMaxTokens)
+        (pair "contextBudget" checkContextBudget) (pair "contextTokens" checkContextTokens) (pair "timeoutSec" checkTimeoutSec)
+        (pair "firstByteSec" checkFirstByteSec) (pair "idleSec" checkIdleSec) (pair "reasoning" checkReasoning) (pair "rpm" checkRpm)
+        (pair "api" checkApi) (pair "effortDialect" checkEffortDialect) (pair "prefill" checkPrefill) (pair "retry" checkRetry)
+        (pair "nativeTools" checkNativeTools) (pair "temperatureFixed" checkTemperatureFixed) (pair "stream" checkStream) (pair "reasoningCap" checkReasoningCap))
 
 fn gatewayParams props: (Map String rd/SExpr) what: String -> (Pair GatewayParams (List String))
-  (let [(s0 (pair (emptyGatewayParams) (list)))
-        (s0b (checkTopP props what (pairFirst s0) (pairSecond s0)))
-        (s1 (checkTemperature props what (pairFirst s0b) (pairSecond s0b)))
-        (s2 (checkEffort props what (pairFirst s1) (pairSecond s1)))
-        (s3 (checkMaxTokens props what (pairFirst s2) (pairSecond s2)))
-        (s4 (checkContextBudget props what (pairFirst s3) (pairSecond s3)))
-        (s5 (checkTimeoutSec props what (pairFirst s4) (pairSecond s4)))
-        (s5b (checkFirstByteSec props what (pairFirst s5) (pairSecond s5)))
-        (s5c (checkIdleSec props what (pairFirst s5b) (pairSecond s5b)))
-        (s6 (checkReasoning props what (pairFirst s5c) (pairSecond s5c)))
-        (s7 (checkRpm props what (pairFirst s6) (pairSecond s6)))
-        (s8 (checkApi props what (pairFirst s7) (pairSecond s7)))
-        (s8b (checkEffortDialect props what (pairFirst s8) (pairSecond s8)))
-        (s8c (checkPrefill props what (pairFirst s8b) (pairSecond s8b)))
-        (s9 (checkRetry props what (pairFirst s8c) (pairSecond s8c)))
-        (s9b (checkNativeTools props what (pairFirst s9) (pairSecond s9)))
-        (s9c (checkTemperatureFixed props what (pairFirst s9b) (pairSecond s9b)))
-        (s9d (checkStream props what (pairFirst s9c) (pairSecond s9c)))]
-    (pair (pairFirst s9d) (listReverse (pairSecond s9d))))
+  (let [(done (fold (fn [(acc (Pair GatewayParams (List String))) (c (Pair String (fn [String (Map String rd/SExpr) String GatewayParams (List String)] -> (Pair GatewayParams (List String)))))] -> (Pair GatewayParams (List String))
+                      (let [(check (pairSecond c))]
+                        (check (pairFirst c) props what (pairFirst acc) (pairSecond acc))))
+                    (pair (emptyGatewayParams) (list)) (paramChecks)))]
+    (pair (pairFirst done) (listReverse (pairSecond done))))
 
-fn checkApi props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "api")
+fn checkApi key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (let [(sc (asnFigure expr))]
@@ -1197,20 +1205,20 @@ fn checkApi props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (
           ((scalarStr s)
             (if (or (= s "chat") (= s "responses"))
               (pair (with cur :api (some s)) errs)
-              (pair cur (cons (str what ": :api must be chat or responses") errs))))
-          (_ (pair cur (cons (str what ": :api must be chat or responses") errs)))))))
+              (pair cur (cons (str what ": :" key " must be chat or responses") errs))))
+          (_ (pair cur (cons (str what ": :" key " must be chat or responses") errs)))))))
 
 ; (:m :ref PREFILL-OFF :do ":prefill false: the model rejects a trailing assistant message (vercel beam 400 missing reasoning_content, gemini flash-lite, ifm), so the gateway drops Leon's attractor prefill for it; Leon's continueReply already takes a whole reply when no prefill was honoured")
-fn checkPrefill props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "prefill")
+fn checkPrefill key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (match (asnFigure expr)
         ((scalarBool b) (pair (with cur :prefill (some b)) errs))
-        (_ (pair cur (cons (str what ": :prefill must be true or false") errs))))))
+        (_ (pair cur (cons (str what ": :" key " must be true or false") errs))))))
 
-fn checkRetry props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
-  (match (mapGet props "retry")
+fn checkRetry key: String props: (Map String rd/SExpr) what: String cur: GatewayParams errs: (List String) -> (Pair GatewayParams (List String))
+  (match (mapGet props key)
     ((none) (pair cur errs))
     ((some expr)
       (match (parseRetryPolicy expr what)
@@ -1235,6 +1243,7 @@ fn paramPresent? params: GatewayParams k: String -> Bool
     ((= k "nativeTools") (some? params.nativeTools))
     ((= k "temperatureFixed") (some? params.temperatureFixed))
     ((= k "stream") (some? params.stream))
+    ((= k "reasoningCap") (some? params.reasoningCap))
     (else false))
 
 fn scalarAsnValue sc: AsnScalar -> String
@@ -1253,7 +1262,7 @@ fn paramsShown props: (Map String rd/SExpr) params: GatewayParams -> (List (Pair
                 (listAppend acc (list (pair k (scalarAsnValue (asnFigure expr)))))
                 acc))))
         (list)
-        (list "temperature" "topP" "effort" "effortDialect" "maxTokens" "contextBudget" "timeoutSec" "firstByteSec" "idleSec" "reasoning" "rpm" "api" "prefill" "nativeTools" "temperatureFixed" "stream"))
+        (modelKeysOf "params"))
 
 fn shownHasKey? shown: (List (Pair String String)) k: String -> Bool
   (listAny? (fn [(p (Pair String String))] -> Bool (= (pairFirst p) k)) shown)
@@ -1866,7 +1875,7 @@ fn applyOneModel acc: ModelAccumulator m: (Map String rd/SExpr) providers: (Map 
                 (ownParams (pairFirst ownParamsRes))
                 (ownShown (paramsShown m ownParams))
                 (paramErrs (pairSecond ownParamsRes))
-                (errs4 (listAppend errs3 paramErrs))
+                (errs4 (listAppend (listAppend errs3 paramErrs) (unknownModelKeyErrors mid m)))
                 (providerKnown (or (stringEmpty? pid) (mapHas? providers pid)))
                 (calRes (if (not providerKnown)
                           (pair (none) (pair (pair ownParams ownShown) acc.warns))
@@ -1891,6 +1900,28 @@ fn applyOneModel acc: ModelAccumulator m: (Map String rd/SExpr) providers: (Map 
               :order (if providerKnown (listAppendOne acc.order mid) acc.order)
               :errs (match statusRes ((err e) (listAppendOne errs4 e)) ((ok _) errs4))
               :warns finalWarns))))))
+
+; (:m :ref REASONING-CUT-SILENT :do "the one declared key table of a (:model) row: each key with the readers that read it (model: applyOneModel and the alias tables, params: gatewayParams and paramsShown, pool: balancer parsePoolModel and calAsOf, price: the limit scope reader); a row key outside it is a config error naming alias and key, and the readers take their keys through modelKey so a key dropped here is read by nobody and fails their tests")
+fn modelRowKeys -> (List (Pair String String))
+  (listAppend
+    (list (pair "id" "model pool price") (pair "provider" "model pool") (pair "name" "model") (pair "calibration" "model") (pair "status" "model")
+          (pair "why" "pool") (pair "tier" "pool") (pair "costMicros" "pool") (pair "budgets" "pool") (pair "calAs" "pool") (pair "quality" "pool")
+          (pair "priceInPerM" "price") (pair "priceOutPerM" "price") (pair "priceCachedPerM" "price") (pair "billing" "price"))
+    (map (fn [(c (Pair String (fn [String (Map String rd/SExpr) String GatewayParams (List String)] -> (Pair GatewayParams (List String)))))] -> (Pair String String) (pair (pairFirst c) "params")) (paramChecks)))
+
+fn modelKeyReadBy? reader: String row: (Pair String String) -> Bool
+  (listContains? (stringSplit (pairSecond row) " ") reader)
+
+fn modelKeysOf reader: String -> (List String)
+  (map pairFirst (filter (fn [(row (Pair String String))] -> Bool (modelKeyReadBy? reader row)) (modelRowKeys)))
+
+fn modelKey reader: String key: String -> String
+  (if (listAny? (fn [(row (Pair String String))] -> Bool (and (= (pairFirst row) key) (modelKeyReadBy? reader row))) (modelRowKeys)) key (trap "ERR_TYPE" (str "modelKey: no reader " reader " reads model key " key)))
+
+fn unknownModelKeyErrors mid: String m: (Map String rd/SExpr) -> (List String)
+  (let [(known (map pairFirst (modelRowKeys)))]
+    (map (fn [(k String)] -> String (str "model " mid ": unknown key :" k " (no model row reader reads it)"))
+         (filter (fn [(k String)] -> Bool (not (listContains? known k))) (listSort (mapKeys m)))))
 
 ; (:m :ref GATEWAY-GONE-MODEL-ROWS :do "a model row's :status: absent or active is live, gone marks a model the provider no longer serves; any other value is a config error")
 fn modelStatusGone m: (Map String rd/SExpr) mid: String -> (Result Bool String)

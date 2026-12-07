@@ -1,5 +1,5 @@
 (module asl-cli/system
-  :x [Context Captured context! childEnv! childEnvOf execv! run! runWith! runMerged! runAt! capture! captureWith! findCommand! onPath! executable? isFile? isDir? trimLeft stripTrailingNewlines hostAbsent say! sayErr! parentOf baseName]
+  :x [Context Captured context! childEnv! childEnvOf execv! run! runWith! runMerged! runAt! capture! captureWith! captureBounded! findCommand! onPath! executable? isFile? isDir? trimLeft stripTrailingNewlines hostAbsent say! sayErr! parentOf baseName]
   :i [(asl-text/say :a out) (asl/packages/asl-proc/src/jobPool :a jp)])
 
 (schema Context
@@ -164,12 +164,22 @@ fn ! emit! chunk: String toErr: Bool mode: Int64 -> (Result Unit String)
     ((and toErr (= mode 1)) (match (fdWrite 2 chunk) ((err e) (err (str "write stderr: " e))) ((ok n) (if (< n (stringLength chunk)) (emit! (optionOr (stringSlice chunk n (stringLength chunk)) "") true 1) (ok ())))))
     (else (do (print chunk) (ok ()))))
 
-fn ! pump! sp: SpawnedProc st: Relay mode: Int64 -> (Result Relay String)
+; (:m :ref PARSE-PREFLIGHT :do "a deadline of 0 never expires; past a deadline the child is killed and reaped and the call is an error, so a wedged git cannot hang every test, run and check")
+fn ! waitMs deadlineNs: Int64 -> Int64
+  (if (<= deadlineNs 0) -1 (let [(left (/ (- deadlineNs (monotonicNs)) 1000000))] (if (< left 1) 1 left)))
+
+fn ! finish! sp: SpawnedProc st: Relay -> (Result Relay String)
   (if (and (some? st.code) (and (not st.outOpen) (not st.errOpen)))
     (ok st)
+    (do (procKill sp.pid "SIGKILL") (procWaitPid sp.pid false) (if st.outOpen (fdClose sp.stdout) (ok ())) (if st.errOpen (fdClose sp.stderr) (ok ()))
+        (err (str "timed out: " (stringFromInt64 sp.pid)))))
+
+fn ! pump! sp: SpawnedProc st: Relay mode: Int64 deadlineNs: Int64 -> (Result Relay String)
+  (if (or (and (some? st.code) (and (not st.outOpen) (not st.errOpen))) (and (> deadlineNs 0) (>= (monotonicNs) deadlineNs)))
+    (finish! sp st)
     (let [(fds (listAppend (if st.outOpen (list (pair sp.stdout 1)) (list)) (if st.errOpen (list (pair sp.stderr 1)) (list))))
           (pids (if (none? st.code) (list sp.pid) (list)))]
-      (match (procPoll fds pids -1)
+      (match (procPoll fds pids (waitMs deadlineNs))
         ((err e) (err (str "procPoll: " e)))
         ((ok ready)
           (let [(outR (if (and st.outOpen (readyFd? (pairFirst ready) sp.stdout)) (readSide! sp.stdout) (ok (some ""))))
@@ -189,15 +199,18 @@ fn ! pump! sp: SpawnedProc st: Relay mode: Int64 -> (Result Relay String)
                           ((ok _)
                             (pump! sp (Relay :outOpen (and st.outOpen (some? o)) :errOpen (and st.errOpen (some? x)) :code code
                                              :out (if (> mode 0) "" (str st.out (optionOr o ""))) :errText (if (> mode 0) "" (str st.errText (optionOr x ""))))
-                                   mode))))))))))))))
+                                   mode deadlineNs))))))))))))))
 
 fn ! spawn! argv: (List String) cwd: (Option String) mode: Int64 extra: (List String) -> (Result Relay String)
+  (spawnLimited! argv cwd mode extra 0)
+
+fn ! spawnLimited! argv: (List String) cwd: (Option String) mode: Int64 extra: (List String) limitMs: Int64 -> (Result Relay String)
   (match (procSpawnv argv cwd (some (childEnv! extra)))
     ((err e) (err (str (optionOr (listHead argv) "") ": " e)))
     ((ok sp)
       (match (fdClose sp.stdin)
         ((err e) (err (str "close stdin: " e)))
-        ((ok _) (pump! sp (Relay :outOpen true :errOpen true :code (none) :out "" :errText "") mode)))))
+        ((ok _) (pump! sp (Relay :outOpen true :errOpen true :code (none) :out "" :errText "") mode (if (> limitMs 0) (+ (monotonicNs) (* limitMs 1000000)) 0))))))
 
 fn ! run! argv: (List String) -> Int64
   (runWith! argv (list))
@@ -223,6 +236,11 @@ fn ! capture! argv: (List String) cwd: (Option String) -> (Result Captured Strin
 
 fn ! captureWith! argv: (List String) cwd: (Option String) extra: (List String) -> (Result Captured String)
   (match (spawn! argv cwd 0 extra)
+    ((err e) (err e))
+    ((ok st) (ok (Captured :exitCode (optionOr st.code 1) :stdout st.out :stderr st.errText))))
+
+fn ! captureBounded! argv: (List String) cwd: (Option String) limitMs: Int64 -> (Result Captured String)
+  (match (spawnLimited! argv cwd 0 (list) limitMs)
     ((err e) (err e))
     ((ok st) (ok (Captured :exitCode (optionOr st.code 1) :stdout st.out :stderr st.errText))))
 

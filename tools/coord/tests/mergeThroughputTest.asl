@@ -49,9 +49,9 @@ fn ! testRows -> Bool
         (assert (not (listEmpty? (cd/trainErrors "(:train :jobs 0)"))) "zero jobs is rejected")
         (assert (not (listEmpty? (cd/trainErrors "(:train :jobs 65)"))) "more than 64 jobs is rejected")
         (assert (not (listEmpty? (cd/trainErrors "(:train :jobs 6 :nice 3)"))) "an unknown train key is rejected")
-        (assert (= (cd/trainArgv "/d" "sh/X" "") (list "/d/bin/asl" "train" "sh/X" "--onto" "HEAD" "--repo" "/d" "--commit" "--limit-s" "2700")) "no row: the train argv of today")
+        (assert (= (cd/trainArgv "/d" "sh/X" "") (list "/d/bin/asl" "train" "sh/X" "--onto" "HEAD" "--repo" "/d" "--commit" "--store" "/d/.asl/mem/work" "--class" "merge" "--limit-s" "2700")) "no row: the train argv of today")
         (assert (= (cd/trainArgv "/d" "sh/X" "(:train :jobs 0)") (cd/trainArgv "/d" "sh/X" "")) "a rejected row: the train argv of today")
-        (assert (= (cd/trainArgv "/d" "sh/X" "(:train :jobs 6)") (list "/d/bin/asl" "train" "sh/X" "--onto" "HEAD" "--repo" "/d" "--commit" "-j" "6" "--limit-s" "2700")) "a valid row adds -j N")
+        (assert (= (cd/trainArgv "/d" "sh/X" "(:train :jobs 6)") (list "/d/bin/asl" "train" "sh/X" "--onto" "HEAD" "--repo" "/d" "--commit" "-j" "6" "--store" "/d/.asl/mem/work" "--class" "merge" "--limit-s" "2700")) "a valid row adds -j N")
         true))
 
 fn ctxOf dir: String -> cd/Ctx
@@ -128,10 +128,10 @@ fn ! testTrainArgs root: String -> Bool
     (do (assert (and (not (stringEmpty? repo)) (and (not (stringEmpty? dev)) (and (not (stringEmpty? wt1)) (not (stringEmpty? wt2))))) "fixture: source repo, dev clone with the stand-in train, two unit branches")
         (assert (= r1.ok 1) (str "the first merge lands through the stand-in train: " r1.sig))
         (assert (stringContains? args1 "train sh/J1 --onto HEAD --repo ") (str "the train ran for the unit branch: " args1))
-        (assert (stringEndsWith? (stringTrim args1) "--commit -j 5 --limit-s 2700") (str "the ladder row reaches the train as -j 5: " args1))
+        (assert (and (stringContains? (stringTrim args1) " -j 5 ") (stringEndsWith? (stringTrim args1) "--class merge --limit-s 2700")) (str "the ladder row reaches the train as -j 5: " args1))
         (assert (= r2.ok 1) (str "the second merge lands too: " r2.sig))
         (assert (= (listLength lines) 2) (str "two trains ran: " args2))
-        (assert (and (stringEndsWith? (stringTrim second) "--commit --limit-s 2700") (not (stringContains? second " -j "))) (str "without a train row no -j is passed: " second))
+        (assert (and (stringEndsWith? (stringTrim second) "--class merge --limit-s 2700") (not (stringContains? second " -j "))) (str "without a train row no -j is passed: " second))
         (assert (not (stringContains? second " -j ")) (str "and the argv carries no -j: " second))
         true))
 

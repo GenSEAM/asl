@@ -1,6 +1,6 @@
 (module asl-zip/zipReader
-  :x [ZipReadEntry ZipInfo zipEntries zipEntries! zipNames! zipRead!]
-  :i [(asl-zip/inflate :a inf) (asl-syntax/core/bytesText :a bt)])
+  :x [ZipReadEntry ZipInfo zipEntries zipEntries! zipNames! zipRead! extractEntry]
+  :i [(asl-zip/inflate :a inf) (asl-zip/gzipWriter :a gw) (asl-syntax/core/bytesText :a bt)])
 
 (schema ZipReadEntry
   (:f name String)
@@ -117,6 +117,29 @@ fn zipRead! data: Bytes name: String -> (Result Bytes String)
       (match (findEntry entries name)
         ((none) (err (str "entry not found: " name)))
         ((some b) (ok b)))))
+
+fn extractEntry bytes: Bytes info: ZipInfo -> (Result Bytes String)
+  (if (> (+ info.offset 30) (bytesLength bytes))
+    (err "zipBadLocal")
+    (if (!= (getU32 bytes info.offset) 67324752)
+      (err "zipBadLocal")
+      (let [(nameLen (getU16 bytes (+ info.offset 26)))
+            (extraLen (getU16 bytes (+ info.offset 28)))
+            (start (+ info.offset (+ 30 (+ nameLen extraLen))))]
+        (if (> (+ start info.compSize) (bytesLength bytes))
+          (err "zipBadLocal")
+          (let [(raw (slice bytes start info.compSize))]
+            (match (cond
+                     ((= info.method 0) (ok raw))
+                     ((= info.method 8) (inf/inflate! raw))
+                     (else (err "zipMethodUnsupported")))
+              ((err e) (err e))
+              ((ok out)
+                (if (!= (bytesLength out) info.size)
+                  (err "zipSizeMismatch")
+                  (if (!= (gw/crc32! out) info.crc)
+                    (err "zipCrcMismatch")
+                    (ok out))))))))))
 
 (schema ZipInfo
   (:f name String)

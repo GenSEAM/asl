@@ -1,5 +1,5 @@
 (module asl-http/wsProtocol
-  :x [WebSocketFrame parseFrameHeader isControlFrame isFinalFrame unmaskPayload unmaskBytes parseFrameBytes wsAcceptKey wsGuid handshakeHeaders buildTextFrame buildPingFrame buildPongFrame buildCloseFrame]
+  :x [WebSocketFrame parseFrameHeader isControlFrame isFinalFrame unmaskPayload unmaskBytes maskBytes parseFrameBytes wsAcceptKey wsGuid handshakeHeaders buildTextFrame buildPingFrame buildPongFrame buildCloseFrame]
   :i [(asl-http/http11 :a h) (asl-crypto/sha :a sha) (asl-crypto/hmac :a hmac)])
 
 (schema WebSocketFrame
@@ -130,6 +130,18 @@ fn unmaskPayload payload: String maskKey: String -> (Result String String)
           (match (unmaskBytes p k)
             ((err e) (err e))
             ((ok out) (ok (hmac/bytesToHex out))))))))
+
+; (:m :ref WORKSPACE-HTTP-SERVER :do "RFC 6455 section 5.3 masking over raw Bytes: octet i of data is XORed with octet (i mod 4) of the 4-octet key; the same call masks and unmasks; a key that is not 4 octets returns data unchanged")
+fn maskBytes data: Bytes key: Bytes -> Bytes
+  (if (!= (bytesLength key) 4)
+    data
+    (let [(out (bytesAlloc (bytesLength data)))]
+      (do (maskLoop data key out 0) out)))
+
+fn maskLoop data: Bytes key: Bytes out: Bytes i: Int64 -> Unit
+  (if (>= i (bytesLength data))
+    ()
+    (do (bytesSet out i (^ (bytesGet data i) (bytesGet key (mod i 4)))) (maskLoop data key out (+ i 1))))
 
 
 fn buildTextFrame payload: String -> WebSocketFrame

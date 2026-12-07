@@ -1,7 +1,7 @@
 (module aslAgent/exec
   :x [Val Receipt ExecEnv ExecOut
       vStr vInt vBool vStrs vPair vNone vRecs
-      makeExecEnv aliasedOp fileFormHeads opSynonymNames withNet withGateSame withCreated execOp! execGateOp! sweepRevertBackups! intentReceipt execNoteOp hideHarnessEntries hiddenTouched harnessTouched opWords
+      makeExecEnv aliasedOp fileFormHeads opSynonymNames withNet withGateSame withCreated withRereadCap execOp! execGateOp! sweepRevertBackups! intentReceipt execNoteOp hideHarnessEntries hiddenTouched harnessTouched opWords
       formatOpReceipt formatGateRun gateTail gateOutcome escapeAsn pyStr truthyVal
       opShapes acceptedOpsForMode terminalForms undeclaredAnswer collectProseStrings moduleMismatch!
       recGet recSet serVal serRec kvToVal aslRunner! hiddenEnv! rawRequiredBytes noteMaxChars deliverables]
@@ -45,7 +45,8 @@ enum Val
   (:f env (Option (List String)))
   (:f net Bool :default false)
   (:f gateSame (List (List (Pair String Val))) :default (list))
-  (:f created (List String) :default (list)))
+  (:f created (List String) :default (list))
+  (:f rereadCap Bool :default false))
 
 (schema ExecOut
   (:f rec (List (Pair String Val)))
@@ -67,6 +68,10 @@ fn withGateSame env: ExecEnv recs: (List (List (Pair String Val))) -> ExecEnv
 ; (:m :ref EDIT-BY-SYMBOL :do "the paths this session itself created, from the run journal: a whole write of such a file is never refused as a rewrite of an existing one, the model is still building it")
 fn withCreated env: ExecEnv paths: (List String) -> ExecEnv
   (with env :created paths)
+
+; (:m :ref LEON-READSTREAK-PIN :do "the read and query cap of the run: set when the repeats since the last write ignored the reread ask, so liveExecOps! refuses further reads and queries and the turn is forced to edit or escalate")
+fn withRereadCap env: ExecEnv due: Bool -> ExecEnv
+  (with env :rereadCap due)
 
 fn gateSameFor env: ExecEnv cmd: String -> (Option (List (Pair String Val)))
   (listHead (filter (fn [rec] (= (recGet rec "cmd") (some (vStr cmd)))) env.gateSame))

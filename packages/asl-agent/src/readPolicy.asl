@@ -1,5 +1,5 @@
 (module aslAgent/readPolicy
-  :x [ReadPolicy readFloor readPolicyIn readPolicyFor! readCount readAction hintText planText intendedEdit journalReads journalIntent checkpointForm noopReceipt]
+  :x [ReadPolicy readFloor readPolicyIn readPolicyFor! readCount readAction hintText planText intendedEdit journalReads journalIntent journalLastGate checkpointForm noopReceipt]
   :i [(aslAgent/core :a c) (aslAgent/agentConfig :a ac)])
 
 ; (:m :ref READSTREAK-POLICY :do "the one place that decides what a run does after turns that read and wrote nothing: hint at hintAt, ask for the intended edit at planAt, stop with a checkpoint at stopAt; refusedAt and notFoundAt bound turns that tried a write or read a missing file; every number is an :agentLoop row, scaled by the unit kind")
@@ -108,9 +108,15 @@ fn journalIntent journal: String -> String
     (map (fn [l] (fieldAfter l " :signal :readIntent :text \""))
       (filter (fn [l] (stringContains? l " :signal :readIntent ")) (stringSplit journal "\n")))))) "")
 
+; (:m :ref LEON-READSTREAK-PIN :do "the last red gate row of the journal: the checkpoint's intent when the model never stated one, so a retry sees which gate was red (FABLE-ECO-02 stopped with :intent empty and the retry re-read everything)")
+fn journalLastGate journal: String -> String
+  (optionOr (listHead (listReverse (filter (fn [l] (and (stringStartsWith? l "(:gate :cmd ") (not (stringContains? l " :exit 0)")))) (stringSplit journal "\n")))) "")
+
 ; (:m :ref READSTREAK-POLICY :do "what a stopped or no-op session hands the next one: the files already read and the edit it meant to make, so the next brief starts from the edit and not from the reads")
 fn checkpointForm journal: String -> String
-  (str "(:read (" (c/joinSep (map quoteAsn (journalReads journal)) " ") ") :intent " (quoteAsn (journalIntent journal)) ")")
+  (let [intent (journalIntent journal)]
+    (str "(:read (" (c/joinSep (map quoteAsn (journalReads journal)) " ") ") :intent "
+      (quoteAsn (if (stringEmpty? intent) (journalLastGate journal) intent)) ")"))
 
 fn noopReceipt journal: String turn: Int64 last: String -> String
   (str "ERR_AGENT_NOOP: (:noop :turn " (stringFromInt64 turn) " :read (" (c/joinSep (map quoteAsn (journalReads journal)) " ")

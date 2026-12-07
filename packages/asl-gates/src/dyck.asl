@@ -1,9 +1,25 @@
 (module asl-gates/dyck
-  :x [check checkString checkFile! esc lineCol receipt reportFile! main mainWith]
+  :x [check checkString checkFile! esc lineCol receipt reportFile! main mainWith invalidPath? negativePath?]
   :i [])
 
 fn esc text: String -> String
   (stringReplace (stringReplace text "\\" "\\\\") "\"" "\\\"")
+
+; (:m :ref NEGATIVE-PATHS :do "the one declaration of the tracked paths that hold deliberate errors, so a check of them is no finding: a path segment invalid is unbalanced on purpose and is the only tier the syntax audit skips, because a fixture still balances; negativePath? adds a segment fixtures or node_modules, asl/grammar/corpus/, the three conformance check fixtures and the hidden tests of the harness bench cases (they only resolve once copied into their case); the sweep and the parse preflight both ask negativePath?")
+fn invalidPath? p: String -> Bool
+  (listAny? (fn [(seg String)] -> Bool (= seg "invalid")) (stringSplit p "/"))
+
+fn negativeFixtures -> (List String)
+  (list "tests/conformance/check/compileErrorKeepsTypeBoundary.asl"
+        "tests/conformance/check/hiddenListCtorPattern.asl"
+        "tests/conformance/check/localCtorShadowsHidden.asl")
+
+fn negativePath? p: String -> Bool
+  (or (invalidPath? p)
+      (or (listContains? (negativeFixtures) p)
+          (or (and (stringStartsWith? p "tests/harnessBench/cases/") (stringContains? p "/hidden/"))
+              (or (stringStartsWith? p "asl/grammar/corpus/")
+                  (listAny? (fn [(seg String)] -> Bool (or (= seg "fixtures") (= seg "node_modules"))) (stringSplit p "/"))))))
 
 fn delimToStr c: Int64 -> String
   (cond

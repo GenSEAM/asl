@@ -75,8 +75,9 @@ fn loadLineDiag path: String line: String -> ty/Diagnostic
         (msg (if (< at 0) line (stringTrim (optionOr (stringSlice rest sp (stringLength rest)) ""))))]
     (ty/Diagnostic :code code :message msg :msg msg :line 0 :col 0 :path path))
 
+; (:m :ref PARSE-PATHFIX :do "an unresolved import is a diagnostic at the importer; a load error (a parse failure at its module path and position, an unreadable file) arrives from the loader as the Diagnostic it built, never parsed back from its printed row, so asl test names the broken module and the indent hint can read it")
 fn closureDiags path: String cl: r/ModuleClosure -> (List ty/Diagnostic)
-  (map (fn [(l String)] -> ty/Diagnostic (loadLineDiag path l)) (listAppend cl.unresolved cl.errors))
+  (listAppend (map (fn [(l String)] -> ty/Diagnostic (loadLineDiag path l)) cl.unresolved) cl.errorDiags)
 
 fn realDeps cl: r/ModuleClosure -> (Map String r/ModuleSummary)
   (fold (fn [(acc (Map String r/ModuleSummary)) (p String)] -> (Map String r/ModuleSummary) (match (mapGet cl.deps p) ((some m) (mapSet acc p m)) ((none) acc))) (mapEmpty) cl.paths)

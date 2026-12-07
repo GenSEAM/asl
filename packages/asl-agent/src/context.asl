@@ -4,7 +4,7 @@
       vendorBounds fitVendorCall contextTokensFor contextTokensForIn contextTokensAt! contextTokensFor! gatewayConfigPathFrom aliasRowText modelBase calibrationIndexPath calibrationIndexPath! servedContextTokens servedContextTokens!
       readPayloadChars renderTranscript renderTurnContext renderWindow stableSectionAt stableWindowTurn gateOutcome gateTail gateNow
       noWriteNudge noWriteNudgeTurns doneNoWriteTurns doneNoWriteTurnsIn doneNoWriteTurnsFor! allDownWaitSecIn allDownPauseSecIn allDownWaitSecFor! allDownPauseSecFor! creditWaitSecIn creditWaitSecFor! noWriteTurns parseDefectEscalate parseDefectEscalateIn parseDefectEscalateFor! batchingRates costForm reinforceWhyFor escalationNear nowForm stepState! spanHolder seenReceipt failureSignatures
-      renderTranscriptBounded renderTranscriptKept freezeTranscriptHistory readRangesOf sameMarkedGot mustEditForm rereadAskDue rereadStaleGot asnUnescape ReadSpan readSpanOf spanCovers keptBefore rereadMarked rereadCount rereadAsk contextKeptCapBytes contextLatestCapBytes contextWindowLatestCapBytes contextCompactStep compactionCut turnReceiptLine contextKeepTurns contextKeepTurnsIn contextKeepTurnsFor! contextToolCapBytes contextToolCapBytesIn contextToolCapBytesFor!
+      renderTranscriptBounded renderTranscriptKept freezeTranscriptHistory readRangesOf sameMarkedGot mustEditForm rereadAskDue rereadStaleGot asnUnescape ReadSpan readSpanOf spanCovers keptBefore rereadMarked rereadCount rereadAsk queryOps queryReceiptsIn? contextKeptCapBytes contextLatestCapBytes contextWindowLatestCapBytes contextCompactStep compactionCut turnReceiptLine contextKeepTurns contextKeepTurnsIn contextKeepTurnsFor! contextToolCapBytes contextToolCapBytesIn contextToolCapBytesFor!
       contextMaxOlderLines contextMaxOlderLinesIn contextMaxOlderLinesFor!
       coreDelta coreStatsLine formEnd sitePath possibleSitesOf readCovers siteNamed openPossible findingsRun possibleSiteList possibleNotice
       hiddenVars hiddenEnv! prefetchPaths! prefetchBlock! receiptPhase taskHintLines unmetForm specUnescape specCheckDiff! parseSpecVerdict
@@ -1056,16 +1056,22 @@ fn rereadLine line: String newestFirst: (List j/Json) -> String
         ((some k) (str (sub line 0 k) (rereadMark) n ") :note \"unchanged, already in context at turn " n "\")"))
         ((none) line))))))
 
+; (:m :ref LEON-READSTREAK-PIN :do "a repeated query receipt counts like a repeated read: the (:same :as turnN) cache mark rides the turn's got, so query repeats feed the reread ask and the readStreak, not only the prompt's rendering (FABLE-ECO-02 re-issued one query 9x and no counter saw it)")
 fn rereadCount got: String -> Int64
-  (listLength (filter (fn [l] (and (readReceiptOk? l) (and (stringContains? l (rereadMark)) (stringContains? l ") :note \"unchanged, already in context at turn ")))) (stringSplit got "\n")))
+  (listLength (filter (fn [l] (or (and (readReceiptOk? l) (and (stringContains? l (rereadMark)) (stringContains? l ") :note \"unchanged, already in context at turn ")))
+                               (and (stringStartsWith? l "(:receipt ") (stringContains? l " :content (:same :as turn")))) (stringSplit got "\n")))
 
 ; (:m :do "a turn's receipts with every repeated read answered from the kept turns, and how many were")
 fn rereadMarked receipts: String kept: (List j/Json) -> (Pair String Int64)
   (if (listEmpty? kept)
     (pair receipts 0)
     (let [newestFirst (listReverse kept)
-          marked (joinSep (map (fn [l] (rereadLine l newestFirst)) (stringSplit receipts "\n")) "\n")]
+          marked (joinSep (map (fn [l] (queryMarkLine (rereadLine l newestFirst) kept)) (stringSplit receipts "\n")) "\n")]
       (pair marked (rereadCount marked))))
+
+; (:m :ref LEON-READSTREAK-PIN :do "the turn holds an ok receipt of a pure query op, so the kept window is computed for its repeats too, not only for reads")
+fn queryReceiptsIn? receipts: String -> Bool
+  (listAny? (fn [l] (some? (queryFragment l))) (stringSplit receipts "\n"))
 
 ; (:m :do "the reply names the owned files and asks for the edit when the repeated reads since the last write reach 2, and again at every 4 more (6, 10, ...): once per kept window, not once per turn, so a read loop does not grow the prompt")
 fn rereadAskDue seen: Int64 now: Int64 -> Bool

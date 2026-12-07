@@ -1,5 +1,5 @@
 (module asl-intel/deadcode
-  :x [Def DeadCodeSummary analyzeDeadcode! deadcodeJson formatDeadcodeAsn formatDeadcodeSummary runDeadcode! walkIgnoring! trackedAsl!]
+  :x [Def DeadCodeSummary analyzeDeadcode! deadcodeJson formatDeadcodeAsn formatDeadcodeAsnTop formatDeadcodeSummary formatDeadcodeSummaryTop runDeadcode! runDeadcodeTop! walkIgnoring! trackedAsl!]
   :i [(asl-intel/text :a t)
       (asl-intel/rx :a r)
       (asl-intel/pats :a p)
@@ -292,6 +292,60 @@ fn formatDeadcodeAsn res: DeadCodeSummary -> String
                     ")")
               "\n")
 
+fn deadcodeShown res: DeadCodeSummary top: Int64 -> Int64
+  (let [(total (listLength res.dead))]
+    (if (or (<= top 0) (> top total)) total top))
+
+fn deadcodeFooter res: DeadCodeSummary top: Int64 -> String
+  (let [(total (listLength res.dead)) (shown (deadcodeShown res top))]
+    (if (>= shown total) ""
+      (str "Showing " (t/intStr shown) " of " (t/intStr total) " dead private symbols ("
+           (t/intStr (- total shown)) " hidden); raise --top to see more.")))
+
+fn formatDeadcodeAsnTop res: DeadCodeSummary top: Int64 -> String
+  (let [(shown (deadcodeShown res top))
+        (footer (deadcodeFooter res top))]
+    (t/joinWith (listAppend
+                  (list "(:deadCodeAudit" "  :status :ok"
+                        (str "  :filesScanned " (t/intStr res.filesScanned))
+                        (str "  :totalDefinitions " (t/intStr res.totalDefs))
+                        (str "  :deadPrivateCount " (t/intStr (listLength res.dead)))
+                        (if (listEmpty? res.dead) "  :sampleDeadSymbols []"
+                          (str "  :sampleDeadSymbols [\n    "
+                               (t/joinWith (map (fn [(d Def)] -> String (reachDefAsn d)) (t/takeN res.dead shown)) "\n    ")
+                               "\n  ]"))
+                        (str "  :reachabilityCount " (t/intStr (listLength res.reach)))
+                        (if (listEmpty? res.reach) "  :reachability []"
+                          (str "  :reachability [\n    "
+                               (t/joinWith (map (fn [(d Def)] -> String (reachDefAsn d)) res.reach) "\n    ")
+                               "\n  ]"))
+                        ")")
+                  (if (stringEmpty? footer) (list) (list (str "; " footer))))
+                "\n"))
+
+fn formatDeadcodeSummaryTop res: DeadCodeSummary top: Int64 -> String
+  (let [(shown (deadcodeShown res top))
+        (footer (deadcodeFooter res top))]
+    (t/joinWith (listAppend
+                  (listAppend
+                    (list "=== ASL DEAD CODE & UNREFERENCED SYMBOLS AUDIT ==="
+                          (str "Files Scanned:       " (t/intStr res.filesScanned))
+                          (str "Source Definitions:  " (t/intStr res.totalDefs))
+                          (str "Dead Private Funcs:  " (t/intStr (listLength res.dead)))
+                          (str "Exported Unused:     " (t/intStr (reachKindCount res "exportedUnused")))
+                          (str "Test Only:           " (t/intStr (reachKindCount res "testOnly"))))
+                    (if (listEmpty? res.dead) (list)
+                      (cons "" (cons "--- Detected Unreferenced Private Symbols (Sample) ---"
+                        (map (fn [(d Def)] -> String (str "  • " d.file ": " d.kind " " d.name)) (t/takeN res.dead shown))))))
+                  (if (stringEmpty? footer) (list) (list "" footer)))
+                "\n"))
+
+fn runDeadcodeTop! ctx: h/Ctx fmt: String pkgFilter: String top: Int64 -> h/Outcome
+  (match (analyzeDeadcode! ctx ctx.home pkgFilter)
+    ((err e) (h/outcome "" (str "Error: " e "\n") 1))
+    ((ok res)
+      (h/outcome (str (cond ((= fmt "json") (j/dumps (deadcodeJson res))) ((= fmt "summary") (formatDeadcodeSummaryTop res top)) (else (formatDeadcodeAsnTop res top))) "\n") "" 0)))
+
 fn reachKindCount res: DeadCodeSummary kind: String -> Int64
   (listLength (filter (fn [(d Def)] -> Bool (= d.kind kind)) res.reach))
 
@@ -318,7 +372,4 @@ fn deadcodeJson res: DeadCodeSummary -> j/Json
                 (pair "reachability" (j/jArr (map (fn [(d Def)] -> j/Json (j/jObj (list (pair "file" (j/jStr d.file)) (pair "name" (j/jStr d.name)) (pair "kind" (j/jStr d.kind))))) res.reach)))))
 
 fn runDeadcode! ctx: h/Ctx fmt: String pkgFilter: String -> h/Outcome
-  (match (analyzeDeadcode! ctx ctx.home pkgFilter)
-    ((err e) (h/outcome "" (str "Error: " e "\n") 1))
-    ((ok res)
-      (h/outcome (str (cond ((= fmt "json") (j/dumps (deadcodeJson res))) ((= fmt "summary") (formatDeadcodeSummary res)) (else (formatDeadcodeAsn res))) "\n") "" 0)))
+  (runDeadcodeTop! ctx fmt pkgFilter 25)

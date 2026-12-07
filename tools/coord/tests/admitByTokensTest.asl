@@ -33,6 +33,39 @@ fn ! launchAll! dir: String -> Int64
         (_ (map (fn [(id String)] -> Bool (do (cd/launch! ctx (pf/unitIn id "true") (pf/cuIn id "admitting" "" (str "sh/" id))) true)) (ids)))]
     (listLength (filter (fn [(id String)] -> Bool (> (launchedOf dir id) 0)) (ids))))
 
+; (:m :do "a store with a jobserver of tokens tokens, held of them held by this live process, the writers row naming it, :maxParallel 8 so the admission cap never decides, the 8 admitting units and one merging unit M1")
+fn ! mergeStoreOf root: String name: String tokens: Int64 held: Int64 -> String
+  (let [(dir (str root "/" name))
+        (js (str dir "/js"))
+        (_ (dirCreate root))
+        (_ (dirCreate dir))
+        (_ (dirCreate (str dir "/tasks")))
+        (_ (dirCreate (str js "/tokens")))
+        (_ (fileWrite (str js "/config.asn") (str "(:cfg :tokens " (stringFromInt64 tokens) ")\n")))
+        (_ (map (fn [(i Int64)] -> Bool (ok? (fileWrite (str js "/tokens/tok" (stringFromInt64 i)) (str "(:tok :ownerPid " (stringFromInt64 (procSelf)) " :cls train)\n")))) (range 0 held)))
+        (_ (fileWrite (str dir "/mi") "MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\n"))
+        (_ (fileWrite (str dir "/ladder.asn") (str "(:admission :on true :maxParallel 8)\n(:writers :minFreeMb 2000 :warmFirst false :jobserver \"" js "\" :meminfo \"" dir "/mi\")\n")))
+        (_ (map (fn [(id String)] -> Bool (and (ok? (st/put! dir (pf/unitIn id "true"))) (ok? (cd/writeCUnit! dir (pf/cuIn id "admitting" "" (str "sh/" id)))))) (ids)))
+        (_ (and (ok? (st/put! dir (pf/unitIn "M1" "true"))) (ok? (cd/writeCUnit! dir (pf/cuIn "M1" "merging" "" "sh/M1")))))]
+    dir)
+
+; (:m :ref MERGE-TOKEN-RESERVE :do "gate: six admitting units launch on a 6-token pool and a merging unit launches beside them, because its train takes tokens as class merge, a rank ahead of every admit, so a launched-but-waiting admit never counts against a merge launch; with every token held by another process the merge waits")
+fn ! testMergeLaunch -> Bool
+  (let [(root (pf/scratch "admitByTokens" "m"))
+        (_ (pf/cleanup root))
+        (dir (mergeStoreOf root "merge" 6 0))
+        (ctx (ctxOf dir))
+        (_ (map (fn [(id String)] -> Bool (do (cd/launch! ctx (pf/unitIn id "true") (pf/cuIn id "admitting" "" (str "sh/" id))) true)) (ids)))
+        (_ (cd/launch! ctx (pf/unitIn "M1" "true") (pf/cuIn "M1" "merging" "" "sh/M1")))
+        (heldDir (mergeStoreOf root "mergeHeld" 6 6))
+        (_ (cd/launch! (ctxOf heldDir) (pf/unitIn "M1" "true") (pf/cuIn "M1" "merging" "" "sh/M1")))
+        (launched (launchedOf dir "M1"))
+        (heldLaunched (launchedOf heldDir "M1"))
+        (_ (pf/cleanup root))]
+    (do (assert (= launched 1) (str "a merging unit launches while launched admits wait: " (stringFromInt64 launched)))
+        (assert (= heldLaunched 0) (str "a merging unit waits while another process holds every token: " (stringFromInt64 heldLaunched)))
+        true))
+
 fn ! runTests -> Bool
   (let [(root (pf/scratch "admitByTokens" "t"))
         (_ (pf/cleanup root))
@@ -46,4 +79,5 @@ fn ! runTests -> Bool
         (assert (= (cd/stageTokensFree 6 0 0) 6) "free: an idle pool")
         (assert (= (cd/stageTokensFree 6 4 2) 2) "free: held tokens count when they exceed the started stages")
         (assert (= (cd/stageTokensFree 6 1 5) 1) "free: started stages count when they exceed the held tokens")
+        (assert (testMergeLaunch) "MERGE-TOKEN-RESERVE: a merging unit launches beside waiting admits and waits when every token is held")
         true))

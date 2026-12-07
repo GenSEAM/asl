@@ -1,6 +1,6 @@
 (module asl-cli/nativeRefresh
-  :x [refresh! refreshBody! refreshKeyed! lockPath acquire! guard! failMark under? rebuildAllowed? refusalReceipt suspect? staleFail]
-  :i [(asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/system :a sys)])
+  :x [refresh! refreshBody! refreshKeyed! lockPath acquire! guard! failMark under? rebuildAllowed? refusalReceipt suspect? staleFail parsePreflightWith! preflightGate! pinFallbackWith! changedSources!]
+  :i [(asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/system :a sys) (asl-parser/ast :a ast) (asl-forms/indent :a ind) (asl-gates/dyck :a dyck)])
 
 ; (:m :ref BIN-ASL-ASL :do "the slow half of bin/asl, moved out of the shell: a native CLI whose deps list names a source that is missing or newer than the head is suspect and never runs before this refresh has taken the shared build lock (lock/pid, created exclusively, dead holders cleared), verified the binary byte for byte or rebuilt it through the builder closure, rewritten the head and checked the sources did not move again; a failure is one ERR_NATIVE_STALE line on stdout and exit 2, progress goes to stderr")
 fn ! mtime path: String -> Int64
@@ -184,19 +184,83 @@ fn pinKey dir: String -> String
     (optionOr (stringSlice bare 0 12) bare))
 
 ; (:m :ref FORMS-PINNED-CLI :do "a forms-only argv whose head is stale because the toolchain moved is served by that last known-good CLI: one detached rebuild is started (single flight by the build lock, not again while a failed mark is newer than every dep of the head), one stderr row says why, and exit 0 leaves the head on that CLI so bin/asl runs it (FOREIGN-GROWTH-MAIN: no launcher exit code to decode); a content hit still wins, and every other verb takes refreshLocked! and waits or fails as before")
-fn ! pinFallback! root: String cache: String cmd: (List String) -> Int64
+; (:m :ref PARSE-PREFLIGHT :do "the sources changed against HEAD (git diff plus untracked, .asl and .asn, the negative paths of asl-gates/dyck negativePath? exempt as they are broken on purpose) are read-parsed before anything is built or run: a file whose delimiters do not balance or whose .asl does not parse is one path:line:col: ERR_PARSE row and its (:indentFix) hint, in seconds; a tree git cannot list, or a git that does not answer in 30 s, prints one skipped row when loud")
+fn ! gitLines! root: String args: (List String) -> (Result (List String) String)
+  (match (sys/captureBounded! (listAppend (list "git" "-C" root) args) (none) 30000)
+    ((err e) (err e))
+    ((ok c) (if (= c.exitCode 0)
+              (ok (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (map stringTrim (stringLines c.stdout))))
+              (err (stringTrim c.stderr)))))
+
+fn sourceFile? rel: String -> Bool
+  (or (stringEndsWith? rel ".asl") (stringEndsWith? rel ".asn"))
+
+fn ! changedSources! root: String -> (Result (List String) String)
+  (match (gitLines! root (list "diff" "--name-only" "--relative" "HEAD"))
+    ((err e) (err e))
+    ((ok tracked)
+      (match (gitLines! root (list "ls-files" "--others" "--exclude-standard"))
+        ((err e) (err e))
+        ((ok fresh)
+          (ok (filter (fn [(r String)] -> Bool (and (sourceFile? r) (and (not (dyck/negativePath? r)) (fileExists? (str root "/" r))))) (listAppend tracked fresh)))))))
+
+fn ! preflightFile! root: String rel: String -> (List String)
+  (let [(full (str root "/" rel))]
+    (match (dyck/checkFile! full)
+      ((err e) (list (str rel ":0:0: ERR_IO " e)))
+      ((ok found)
+        (match found
+          ((some u)
+            (let [(lc (dyck/lineCol (resultOr (fileReadBytes full) (stringToBytes "")) (pairFirst u)))
+                  (fields (ind/indentFields! rel full))]
+              (listAppend (list (str rel ":" (stringFromInt64 (pairFirst lc)) ":" (stringFromInt64 (pairSecond lc)) ": ERR_PARSE " (pairSecond u)))
+                          (if (stringEmpty? fields) (list) (list (str "(:indentFix :file \"" (dyck/esc rel) "\"" fields ")"))))))
+          ((none)
+            (if (stringEndsWith? rel ".asl")
+              (match (fileReadString full)
+                ((err e) (list (str rel ":0:0: ERR_IO " e)))
+                ((ok text) (match (ast/parseForChecker text)
+                  ((err pe) (list (str rel ":" (stringFromInt64 pe.line) ":" (stringFromInt64 pe.col) ": ERR_PARSE " pe.msg)))
+                  ((ok _) (list)))))
+              (list)))))))
+
+fn ! parsePreflightWith! root: String loud: Bool -> (List String)
+  (match (changedSources! root)
+    ((err e) (do (if loud (eprintln (str "(:parsePreflight :status :skipped :why \"" (escaped e) "\")")) ()) (list)))
+    ((ok files) (fold (fn [(acc (List String)) (r String)] -> (List String) (listAppend acc (preflightFile! root r))) (list) files)))
+
+fn ! reportPreflight! rows: (List String) -> Bool
+  (listAll? (fn [(l String)] -> Bool (do (eprintln l) true)) rows)
+
+fn ! preflightExit rows: (List String) -> Int64
+  (do (println (str "(:asl :status :failed :error ERR_PARSE_PREFLIGHT :rows " (stringFromInt64 (listLength rows)) " :message \"a changed source does not parse; nothing was built or run\")"))
+      2)
+
+; (:m :ref PARSE-PREFLIGHT :do "the gate asl test, run and check call first: no rows is 0, otherwise the rows go to stderr, one ERR_PARSE_PREFLIGHT receipt to stdout and the exit is 2")
+fn ! preflightGate! root: String loud: Bool -> Int64
+  (let [(rows (parsePreflightWith! root loud))]
+    (if (listEmpty? rows) 0 (do (reportPreflight! rows) (preflightExit rows))))
+
+fn ! realStart cache: String root: String -> String
+  (nc/startBuild! (sys/Context :root root :scriptDir "" :argv0 "" :hostBin "") cache 2 "")
+
+fn ! pinFallbackWith! root: String cache: String cmd: (List String) noBuild: Bool start: (fn [String] -> String) -> Int64
   (let [(dir (headDir cache root))
         (mark (failMark cache root))
         (deps (filter (fn [(l String)] -> Bool (not (stringEmpty? l))) (stringLines (resultOr (fileReadString (str dir "/deps")) ""))))
         (failed (and (fileExists? mark) (not (depSuspect? root (mtime mark) deps 0))))
-        (_ (if failed "" (nc/startBuild! (sys/Context :root root :scriptDir "" :argv0 "" :hostBin "") cache 2 "")))]
-    (do (eprintln (str "(:cli :pinned " (pinKey dir) " :why \"sources mid-edit: " (if failed "rebuild failed" "building") "\" :fresh false)")) 0))
+        (_ (if (or failed noBuild) "" (start cache)))]
+    (do (eprintln (str "(:cli :pinned " (pinKey dir) " :why \"sources mid-edit: " (if noBuild "unparsable, no build started" (if failed "rebuild failed" "building")) "\" :fresh false)")) 0))
 
 fn ! refreshKeyed! root: String cache: String cmd: (List String) lookup: (fn [String String] -> (Pair String String)) build: (fn [String String] -> Int64) -> Int64
-  (if (and (not (nc/kept? root (headDir cache root) (nc/headPath cache root) cmd))
-        (and (nc/formsFallback? root (headDir cache root) cmd) (stringEmpty? (pairFirst (lookup root cache)))))
-    (pinFallback! root cache cmd)
-    (refreshLocked! root cache cmd lookup build))
+  (let [(bad (parsePreflightWith! root true))
+        (_ (reportPreflight! bad))]
+    (cond
+      ((and (not (listEmpty? bad)) (not (or (nc/formsOnly? cmd) (nc/readOnly? cmd)))) (preflightExit bad))
+      ((and (not (nc/kept? root (headDir cache root) (nc/headPath cache root) cmd))
+            (and (nc/formsFallback? root (headDir cache root) cmd) (stringEmpty? (pairFirst (lookup root cache)))))
+        (pinFallbackWith! root cache cmd (not (listEmpty? bad)) (fn [(c String)] -> String (realStart c root))))
+      (else (refreshLocked! root cache cmd lookup build))))
 
 fn ! refresh! root: String cache: String cmd: (List String) lookup: (fn [String String] -> (Pair String String)) build: (fn [String String] -> Int64) -> Int64
   (let [(head (nc/headPath cache root))

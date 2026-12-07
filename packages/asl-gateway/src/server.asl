@@ -1496,13 +1496,17 @@ fn ! stepHttp! srv: GatewayLoop conn: GatewayConn tag: String call: u/UpstreamCa
               (do (u/upstreamCallAbort! next)
                 (drive! (settledFailure! srv slot provider intent model tag params startMs profile f) conn.fd tag (k (ch/outHttp (failureReply f)))))))
           ((u/upstreamCallReasonCheckDue? next)
-            (let [(state (ch/streamState (stringJoin (listReverse next.pipe.out) "")))]
+            (let [(raw (stringJoin (listReverse next.pipe.out) ""))
+                  (judged (ch/streamJudge raw next.reasonCapChars))
+                  (state (pairFirst judged))]
               (cond
                 ((= state "runaway")
-                  (let [(f (u/transportFailure 28 (u/reasoningRunawayText)))]
-                    (do (u/upstreamCallAbort! next)
+                  (let [(f (u/transportFailure 28 (u/reasoningRunawayText)))
+                        (cap (ul/captureFailBody! srv.home model "reasoningRunawayResp" (ch/respSample raw) (ul/failBodiesKeep)))]
+                    (do (match cap ((ok _) true) ((err e) (logLine! (str "(:gateway :failBodyError \"" (wire/asnEscape e) "\")"))))
+                      (u/upstreamCallAbort! next)
                       (drive! (settledFailure! srv slot provider intent model tag params startMs profile f) conn.fd tag (k (ch/outHttp (failureReply f)))))))
-                ((= state "wait") (addConn srv conn.fd (connHttp next k slot provider startMs model intent tag params profile)))
+                ((= state "wait") (addConn srv conn.fd (connHttp (u/upstreamCallAfterLook next (pairSecond judged)) k slot provider startMs model intent tag params profile)))
                 (else (addConn srv conn.fd (connHttp (with next :reasonCapChars 0) k slot provider startMs model intent tag params profile))))))
           (else (addConn srv conn.fd (connHttp next k slot provider startMs model intent tag params profile))))))))
 

@@ -25,6 +25,17 @@ fn checkStray dir: String r: String -> Bool
     (assert (stringContains? r ":by :indent :apply true)") (str "and the form that stages it: " r))
     true)
 
+fn importerText -> String
+  "(module t/importer :x [g] :i [(readerHintBroken :a s)])\n\nfn g x: Int64 -> Int64\n  (s/f x)\n"
+
+; (:m :do "a module the checked file imports has the stray closer: the diagnostic names that module at its own line:col (the loader ERR_PARSE used to name the importer at 0:0) and the indent hint follows")
+fn checkImported dir: String r: String -> Bool
+  (do
+    (assert (stringContains? r (str dir "/readerHintBroken.asl:5:")) (str "the broken imported module is named with its line: " r))
+    (refute (stringContains? r (str dir "/importer.asl:0:0")) (str "the importer is not blamed at 0:0: " r))
+    (assert (stringContains? r (str "(:indentFix :file \"" dir "/readerHintBroken.asl\"")) (str "the hint names the broken module: " r))
+    true)
+
 fn checkTyped r: String -> Bool
   (do
     (assert (not (stringEmpty? r)) (str "a type error is still reported: " r))
@@ -36,9 +47,13 @@ fn ! runTests -> Bool
         (_ (dirCreate dir))
         (r1 (rendered! dir "stray.asl" (strayText)))
         (r2 (rendered! dir "typed.asl" (typeErrText)))
+        (_c (fileWrite (str dir "/.asl.config.asn") "(:aslConfig :workspace \"rht\" :root true)\n"))
+        (_b (fileWrite (str dir "/readerHintBroken.asl") (stringReplace (strayText) "t/stray" "t/readerHintBroken")))
+        (r3 (rendered! dir "importer.asl" (importerText)))
         (_ (pathRemove dir))]
     (do
       (refute (fileExists? dir) "the scratch directory is removed before any assert can stop the test")
       (assert (checkStray dir r1) "checkStray")
       (assert (checkTyped r2) "checkTyped")
+      (assert (checkImported dir r3) "checkImported")
       true))

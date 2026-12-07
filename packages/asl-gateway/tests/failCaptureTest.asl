@@ -16,6 +16,7 @@
   (:f ledger String)
   (:f bodies (List String))
   (:f bodyText String)
+  (:f respText String :default "")
   (:f sent String))
 
 fn configText dir: String -> String
@@ -75,8 +76,10 @@ fn ! once! tag: String intent: String stub: (fn [String String Int64] -> ch/Http
         (ledger (resultOr (fileReadString (str dir "/calls.asn")) ""))
         (names (match (dirList (str dir "/.asl/run/usage/failBodies")) ((ok ns) (listSort (filter (fn [(n String)] -> Bool (and (!= n ".") (!= n ".."))) ns))) ((err _) (list))))
         (first (match (listHead names) ((some n) (resultOr (fileReadString (str dir "/.asl/run/usage/failBodies/" n)) "")) ((none) "")))
+        (respName (optionOr (listFind (fn [(n String)] -> Bool (stringContains? n "emptyLengthResp")) names) ""))
+        (resp (if (stringEmpty? respName) "" (resultOr (fileReadString (str dir "/.asl/run/usage/failBodies/" respName)) "")))
         (_4 (removeTree! dir))]
-    (with run :ledger ledger :bodies names :bodyText first))
+    (with run :ledger ledger :bodies names :bodyText first :respText resp))
 
 ; (:m :do "rotation through the real writer: 55 captures into a scratch home leave the newest 50, in name order")
 fn ! rotation! -> (Pair (List String) Bool)
@@ -123,6 +126,12 @@ fn ! runTests -> Bool
         (rv (pairFirst rot))]
     (do (assert (and (not (listEmpty? el.bodies)) (stringContains? (stringJoin el.bodies " ") "emptyLength")) (str "an emptyLength call leaves a body file named by its outcome: " (stringJoin el.bodies " ")))
         (assert (and (stringContains? el.bodyText "\"messages\"") (stringContains? el.bodyText "\"hi\"") (not (stringContains? el.bodyText "test-key")) (not (stringContains? (stringLower el.bodyText) "authorization"))) (str "the body file holds the request JSON and no auth: " el.bodyText))
+        (assert (and (stringContains? el.respText "thinking thinking thinking") (not (stringContains? el.respText "test-key")) (<= (stringLength el.respText) 4096)) (str "an emptyLength call also leaves the first 4 KB of the reply it got, so the next cause can be read: " el.respText))
+        (assert (and (not (listEmpty? (filter (fn [(n String)] -> Bool (stringContains? n "emptyLengthResp")) el.bodies))) (listEmpty? (filter (fn [(n String)] -> Bool (stringContains? n "emptyLengthResp")) good.bodies))) "the reply file exists for the emptyLength call and not for an ok call")
+        (assert (let [(sse (str "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n: keepalive\n\ndata: {\"a\":1}\n\ndata: {\"b\":2}\n\n"))
+                      (big (ch/respSample (stringRepeat "data: {\"reasoning_content\":\"xxxxxxxxxx\"}\n\n" 2000)))]
+                  (and (= (ch/respSample sse) "data: {\"a\":1}\ndata: {\"b\":2}") (<= (stringLength big) 4096) (stringStartsWith? big "data: ")))
+                "respSample keeps data lines only, never the status line or headers, and at most 4096 chars")
         (assert (stringContains? (stringJoin f503.bodies " ") "http503") (str "a 5xx call leaves a body file: " (stringJoin f503.bodies " ")))
         (assert (and (= good.status 200) (listEmpty? good.bodies)) (str "an ok call leaves no body file: " (stringJoin good.bodies " ")))
         (assert (pairSecond rot) "every capture wrote and rotated without error")

@@ -12,4 +12,5 @@ fn ! runTests -> Bool
         (assert (= (optionOr (listLast none) "") "2700") (str "default limit 2700: " (stringJoin none " ")))
         (assert (and (listContains? set "--limit-s") (= (optionOr (listLast set) "") "1800")) (str "the configured limit is passed: " (stringJoin set " ")))
         (assert (and (not (listEmpty? (cd/trainErrors "(:train :mergeLimitS 5)"))) (= (optionOr (listLast bad) "") "2700")) (str "a rejected row means the default: " (stringJoin bad " ")))
+        (assert (stringContains? (stringJoin none " ") "--class merge") (str "MERGE-TOKEN-RESERVE: the merge train takes its tokens as class merge: " (stringJoin none " ")))
         true))

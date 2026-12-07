@@ -1349,6 +1349,7 @@ fn ! dispatchRaw! ctx: sys/Context verb: String args: (List String) dir: String 
     ((= verb "profile") (cmd/profileCmd! args))
     ((= verb "intel") (intel! ctx args))
     ((not (stringEmpty? (intelAlias verb))) (intel! ctx (cons (intelAlias verb) args)))
+    ((and (listContains? (list "run" "test" "check") verb) (!= (verify/parsePreflight!) 0)) 2)
     ((= verb "run") (run! ctx args))
     ((= verb "test") (test! ctx args dir))
     ((= verb "mutate") (mutate! ctx args))

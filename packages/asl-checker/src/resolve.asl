@@ -144,7 +144,7 @@ fn modFun m: ModuleSummary name: String -> (Option FunSummary)
 
 (schema ImporterCtx (:f ctx LoadCtx) (:f outer String))
 
-(schema ModuleClosure (:f deps (Map String ModuleSummary)) (:f paths (List String)) (:f unresolved (List String)) (:f errors (List String)) (:f index ModIndex))
+(schema ModuleClosure (:f deps (Map String ModuleSummary)) (:f paths (List String)) (:f unresolved (List String)) (:f errors (List String)) (:f errorDiags (List ty/Diagnostic)) (:f index ModIndex))
 
 (schema ModHeader (:f name String) (:f hasDoc Bool) (:f exports (List String)) (:f imports (List (Pair String String))))
 
@@ -852,8 +852,14 @@ fn resolveDepIn mpath: String ix: DepIndex -> (Result ModuleSummary String)
 fn closureFailed cl: ModuleClosure line: String -> ModuleClosure
   (with cl :unresolved (listAppendOne cl.unresolved line))
 
-fn closureError cl: ModuleClosure line: String -> ModuleClosure
-  (with cl :errors (listAppendOne cl.errors line))
+; (:m :ref DIAG-TEXT-ROUNDTRIP :do "an error row of a closure is the printed line and, at the same index of errorDiags, the Diagnostic it was built from (code, message, place), so a consumer reads the place from the value and never parses the printed text")
+fn closureError cl: ModuleClosure code: String path: String line: Int64 col: Int64 msg: String -> ModuleClosure
+  (with cl :errors (listAppendOne cl.errors (str path ":" (stringFromInt64 line) ":" (stringFromInt64 col) ": " code " " msg))
+           :errorDiags (listAppendOne cl.errorDiags (ty/Diagnostic :code code :message msg :msg msg :line line :col col :path path)))
+
+fn closureIoError cl: ModuleClosure path: String msg: String -> ModuleClosure
+  (with cl :errors (listAppendOne cl.errors (str path ": ERR_IO " msg))
+           :errorDiags (listAppendOne cl.errorDiags (ty/Diagnostic :code "ERR_IO" :message msg :msg msg :line 0 :col 0 :path path)))
 
 fn ! loadModule! real: String src: String rest: (List String) parseBodies: Bool cl: ModuleClosure -> ModuleClosure
   (let [(hOpt (headerScan src 0))
@@ -862,11 +868,12 @@ fn ! loadModule! real: String src: String rest: (List String) parseBodies: Bool 
         (headerOnly (headerSummary h (some? hOpt) real pass.imports))
         (built (if parseBodies
                  (match (a/parseForChecker src)
-                   ((ok forms) (pair (withImports (collectSummary forms real) pass.imports) cl.errors))
-                   ((err pe) (pair headerOnly (listAppendOne cl.errors (str real ":" (stringFromInt64 pe.line) ":" (stringFromInt64 pe.col) ": ERR_PARSE " pe.msg)))))
-                 (pair headerOnly cl.errors)))]
+                   ((ok forms) (pair (withImports (collectSummary forms real) pass.imports) cl))
+                   ((err pe) (pair headerOnly (closureError cl "ERR_PARSE" real pe.line pe.col pe.msg))))
+                 (pair headerOnly cl)))
+        (c2 (pairSecond built))]
     (loadQueue! (listAppend rest (listReverse pass.targets)) parseBodies
-      (ModuleClosure :deps (mapSet cl.deps real (pairFirst built)) :paths (cons real cl.paths) :unresolved (listAppend cl.unresolved (listReverse pass.unresolved)) :errors (pairSecond built) :index pass.index)))
+      (ModuleClosure :deps (mapSet cl.deps real (pairFirst built)) :paths (cons real cl.paths) :unresolved (listAppend cl.unresolved (listReverse pass.unresolved)) :errors c2.errors :errorDiags c2.errorDiags :index pass.index)))
 
 fn ! loadQueue! queue: (List String) parseBodies: Bool cl: ModuleClosure -> ModuleClosure
   (match (listHead queue)
@@ -874,7 +881,7 @@ fn ! loadQueue! queue: (List String) parseBodies: Bool cl: ModuleClosure -> Modu
     ((some real) (let [(rest (safeTail queue))]
       (if (mapHas? cl.deps real) (loadQueue! rest parseBodies cl)
         (match (fileReadString real)
-          ((err e) (loadQueue! rest parseBodies (closureError cl (str real ": ERR_IO " e))))
+          ((err e) (loadQueue! rest parseBodies (closureIoError cl real e)))
           ((ok src) (loadModule! real src rest parseBodies cl)))))))
 
 fn ! resolveTop! importers: (List String) imp: String ix: ModIndex first: (Option Resolution) -> Resolution
@@ -886,21 +893,21 @@ fn ! resolveTop! importers: (List String) imp: String ix: ModIndex first: (Optio
 fn ! loadTop! importers: (List String) entries: (List (Pair String String)) parseBodies: Bool cl: ModuleClosure keys: (List (Pair String String)) -> ModuleClosure
   (match (listHead entries)
     ((none) (let [(loaded (loadQueue! (map pairSecond keys) parseBodies cl))]
-      (ModuleClosure :deps (fold (fn [(acc (Map String ModuleSummary)) (k (Pair String String))] -> (Map String ModuleSummary) (match (mapGet acc (pairSecond k)) ((some s) (mapSet acc (pairFirst k) s)) ((none) acc))) loaded.deps keys) :paths (listReverse loaded.paths) :unresolved loaded.unresolved :errors loaded.errors :index loaded.index)))
+      (ModuleClosure :deps (fold (fn [(acc (Map String ModuleSummary)) (k (Pair String String))] -> (Map String ModuleSummary) (match (mapGet acc (pairSecond k)) ((some s) (mapSet acc (pairFirst k) s)) ((none) acc))) loaded.deps keys) :paths (listReverse loaded.paths) :unresolved loaded.unresolved :errors loaded.errors :errorDiags loaded.errorDiags :index loaded.index)))
     ((some e) (let [(imp (pairSecond e))
                     (r (if (= imp "sys") (Resolution :status (resOk) :path "sys" :note "" :index cl.index) (resolveTop! importers imp cl.index (none))))
-                    (cl2 (ModuleClosure :deps cl.deps :paths cl.paths :unresolved cl.unresolved :errors cl.errors :index r.index))
+                    (cl2 (ModuleClosure :deps cl.deps :paths cl.paths :unresolved cl.unresolved :errors cl.errors :errorDiags cl.errorDiags :index r.index))
                     (found (match r.status ((resOk) true) (_ false)))]
       (if found
         (loadTop! importers (safeTail entries) parseBodies cl2 (if (= imp "sys") keys (listAppendOne keys (pair imp r.path))))
         (loadTop! importers (safeTail entries) parseBodies (closureFailed cl2 (unresolvedLine (optionOr (listHead importers) "") imp (pairFirst e) r)) keys)))))
 
 fn ! loadModuleClosure! entry: String parseBodies: Bool -> ModuleClosure
-  (let [(empty (ModuleClosure :deps (mapEmpty) :paths (list) :unresolved (list) :errors (list) :index (emptyModIndex)))]
+  (let [(empty (ModuleClosure :deps (mapEmpty) :paths (list) :unresolved (list) :errors (list) :errorDiags (list) :index (emptyModIndex)))]
     (match (realPath! entry)
-      ((none) (closureError empty (str entry ": ERR_IO cannot open file")))
+      ((none) (closureIoError empty entry "cannot open file"))
       ((some real) (match (fileReadString real)
-        ((err e) (closureError empty (str real ": ERR_IO " e)))
+        ((err e) (closureIoError empty real e))
         ((ok src) (loadTop! (list real) (match (headerScan src 0) ((some h) h.imports) ((none) (list))) parseBodies empty (list)))))))
 
 fn ! printLines! lines: (List String) -> Unit
@@ -912,7 +919,7 @@ fn ! loadModuleDeps! roots: (List String) imports: (List String) -> (Result (Map
 ; (:m :ref PERF-REALPATH-CACHE :do "the module index the dependency load built (one walk of the tree under the outer config: a list, an lstat per entry and a header read per module) is handed back, so a later load in the same compile, the link, resolves against it instead of walking the tree again")
 fn ! loadModuleDepsIx! roots: (List String) imports: (List String) ix: ModIndex -> (Pair (Result (Map String ModuleSummary) String) ModIndex)
   (let [(importers (fold (fn [(acc (List String)) (r String)] -> (List String) (match (realPath! r) ((some d) (listAppendOne acc (str d "/_"))) ((none) acc))) (list) roots))
-        (cl (loadTop! importers (map (fn [(p String)] -> (Pair String String) (pair "" p)) imports) true (ModuleClosure :deps (mapEmpty) :paths (list) :unresolved (list) :errors (list) :index ix) (list)))]
+        (cl (loadTop! importers (map (fn [(p String)] -> (Pair String String) (pair "" p)) imports) true (ModuleClosure :deps (mapEmpty) :paths (list) :unresolved (list) :errors (list) :errorDiags (list) :index ix) (list)))]
     (do (printLines! cl.unresolved)
         (printLines! cl.errors)
         (pair (cond ((not (listEmpty? cl.unresolved)) (err "notFound"))
@@ -929,7 +936,7 @@ fn ! loadModuleDepsFrom! roots: (List String) imports: (List String) seedDeps: (
 ; (:m :ref ABSORB-CHECKER-MSGS :do "loadModuleDepsFrom! with the importer's (alias path) pairs, so an unresolved import names the alias the importer wrote")
 fn ! loadModuleDepsAliased! roots: (List String) imports: (List (Pair String String)) seedDeps: (Map String ModuleSummary) seedIndex: ModIndex -> ModuleClosure
   (let [(importers (fold (fn [(acc (List String)) (r String)] -> (List String) (match (realPath! r) ((some d) (listAppendOne acc (str d "/_"))) ((none) acc))) (list) roots))]
-    (loadTop! importers imports true (ModuleClosure :deps seedDeps :paths (list) :unresolved (list) :errors (list) :index seedIndex) (list)))
+    (loadTop! importers imports true (ModuleClosure :deps seedDeps :paths (list) :unresolved (list) :errors (list) :errorDiags (list) :index seedIndex) (list)))
 
 fn mapKeysSet m: (Map String ModuleSummary) -> (Map String Bool)
   (fold (fn [(acc (Map String Bool)) (k String)] -> (Map String Bool) (mapSet acc k true)) (mapEmpty) (mapKeys m))

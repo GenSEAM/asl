@@ -1,5 +1,5 @@
 (module asl-tools/nativeTest
-  :x [leaseHit! leakMissing profileModeRows! testKeyIn! keyCtxIn! keyWith! KeyCtx treeDirty? reusedIn! reusedVerdict! recordRunIn! recordRun! rowExecuted cpuOutFor checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps closureDepsPinned manifestTextWith exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
+  :x [prepareCommandMode modeRunsMain? entryFor leaseHit! leakMissing profileModeRows! testKeyIn! keyCtxIn! keyWith! KeyCtx treeDirty? reusedIn! reusedVerdict! recordRunIn! recordRun! rowExecuted cpuOutFor checkerRejection! format prune closureContext settleLostRace! heldSingle! entryLabelOf! storedBody replayedBody publishVariant! variantLookup variantNames slotVariantCap prepareTestMutant! placeWrapper! mutantSlot! closureHolds! mutantCopy? withoutRunnerSwitches reapOrphanedRuns! Watched PumpState runWatched limitLine runReceipt withoutPeakLines maxWallS selectionSource testFunctionsOf selectedVerdict prepareTestSelected workerPhasesWanted? prepareAll prepareAllIn suiteWorkersFor strideOrder takeLock! lockLive? unparsableStale? runTests main failLine suiteFailLine initPhaseOff initPhaseOn initVerdict judgeInit! selfSlotOf linkArchives closureDeps closureDepsPinned manifestTextWith exportsOf entryOf mainTakesArgs importPathOf wrapperSource reportCounts verdictOf suiteWall declaredWallS hostVerdictLine toolchainRoots slotKey suiteSlotKey suiteSlotKeyIn treeOf rcTag rcModeFor! linkMemoTry! linkMemoRecord! linkMemoParse linkMemoText linkMemoFile! linkMemoPrelude! LinkMemoRec relativeTo manifestText manifestHolds? manifestFileHolds? interfaceDigest ifaceMapOf initsInUnitOrder moduleCacheKey unitKey unitKeyIn optLevelFor soloWorkersOf soloWorkers! workerCount! soloSpread minWorkerBytes prepareInWith fullPreludeKey preludeDigestIn prepare prepareIn prepareTestSource ephemeralSlotIn! linkedWorktree? defaultCacheDirFor sweepStore! sweepStoreNow! sweepStoreWith! sweepStoreHardWith! sweepStoreBounded! leaseSlot! holdBuilt! releaseHold! releaseHeld! heldPaths! rotateRows! entryPinnedNow! slotEntriesHeld! moduleEntries! slotEntries! prepareRun prepareRunIn fingerprint fingerprintIn objectFp objectSeeds nonObjectImports objectClosureIn! objectClosureMemo! headerPrefix fpLinesIn rootCovered? artifactSlice compile compileIn Built Verdict Outcome ProcOut runProc runProcIn runProcWithin withEnvOverrides! withEnvStripped! fileDigest readVerifiedMeta WorkerProc WorkerWatch spawnWorker! awaitWorkersWithin! workersVerdict]
   :i [(asl-index/row :a ixrow) (asl-tools/corpusNative :a cn) (asl-tools/renderTag :a rtag) (asl-tools/fleet/buildCap :a bcap)
       (asl-parser/ast :a ast)
       (asl-parser/reader :a rd)
@@ -611,7 +611,11 @@ fn ! jobSlots! -> Int64
     (max 1 (min envJ cpus)))
 
 fn ! optLevelFor mode: String -> String
-  (optionOr (envGet "ASL_NATIVE_OPT") (if (= mode "test") "-O1" "-O2"))
+  (optionOr (envGet "ASL_NATIVE_OPT") (if (or (= mode "test") (= mode "fixture")) "-O1" "-O2"))
+
+; (:m :ref NATIVETEST-PREPARE-OPT :do "a fixture is built as a run (its main is the entry) at the suite opt level, so its module objects share the suite build keys")
+fn modeRunsMain? mode: String -> Bool
+  (or (= mode "run") (= mode "fixture"))
 
 fn ! fingerprintOf clangVersion: String targetTriple: String -> String
   (fingerprintIn (toolRoot) clangVersion targetTriple)
@@ -2024,7 +2028,7 @@ fn ! unbuilt reason: String -> Built
   (Built :binary (none) :reason reason :cache "miss" :recompiled (list) :reused (list) :depsMs 0 :asl1Ms 0 :clangMs 0)
 
 fn entryFor mode: String src: String -> (Option String)
-  (if (= mode "run") (if (listContains? (exportsOf src) "main") (some "run") (none)) (entryOf src))
+  (if (modeRunsMain? mode) (if (listContains? (exportsOf src) "main") (some "run") (none)) (entryOf src))
 
 fn ! checkRootsForNative -> (List String)
   (list "." "asl/packages" "asl")
@@ -2172,7 +2176,7 @@ fn ! linkMemoFile! cDir: String tool: String fp: String opt: String real: String
 
 ; (:m :ref BIN-NO-PERSIST-20261026 :do "transient text (-e, -, eval) and mutant copies are never link-memoized: each distinct text would file a memo in the store that nothing sweeps")
 fn ! linkMemoEligible? mode: String only: String ovr: (Map String String) path: String -> Bool
-  (and (= mode "run")
+  (and (modeRunsMain? mode)
        (and (not (slotSource? path))
        (and (stringEmpty? only)
             (and (= (mapSize ovr) 0)
@@ -2278,7 +2282,7 @@ fn ! compileMemoized! cap: Int64 cDir: String path: String actualPath: String sr
                built)))))
 
 fn ! compileInWith cap: Int64 cDir: String path: String actualPath: String src: String slot: String key: String fp: String mode: String only: String ovr: (Map String String) -> Built
-  (match (if (or (= mode "test") (= mode "run")) (checkerRejectionOver! actualPath path fp ovr) (none))
+  (match (if (or (= mode "test") (modeRunsMain? mode)) (checkerRejectionOver! actualPath path fp ovr) (none))
     ((some body) (Built :binary (none) :reason body :cache "checker-reject" :recompiled (list) :reused (list) :depsMs 0 :asl1Ms 0 :clangMs 0))
     ((none) (compileMemoized! cap cDir path actualPath src slot key fp mode only ovr)))
 
@@ -2337,7 +2341,7 @@ fn ! placeWrapper! cDir: String path: String key: String wrapper: String text: S
                 ((ok _) (ok (pair aw (mapSet ovr (resultOr (realPath target) target) real)))))))))
 
 fn ! compileSeparate! cap: Int64 cDir: String path: String src: String slot: String key: String fp: String mode: String only: String ovr: (Map String String) -> Built
-  (let [(entry (if (not (stringEmpty? only)) (some only) (if (or (= mode "run") (= mode "eval")) (if (listContains? (exportsOf src) "main") (some (if (= mode "eval") "main" "run")) (none)) (entryOf src))))
+  (let [(entry (if (not (stringEmpty? only)) (some only) (if (or (modeRunsMain? mode) (= mode "eval")) (if (listContains? (exportsOf src) "main") (some (if (= mode "eval") "main" "run")) (none)) (entryOf src))))
         (wrapper (if (= mode "eval") path (str (wrapperDirIn cDir) "/" key ".asl")))
         (bin (str slot "/" mode))]
     (match entry
@@ -3298,10 +3302,14 @@ fn ! takeLock! path: String tries: Int64 -> Bool
                  ((none) (if (unparsableStale? path) (do (breakUnparsable! path) (takeLock! path (- tries 1))) false))
                  ((some pid) (if (pidAlive? pid) false (do (breakLock! path pid) (takeLock! path (- tries 1)))))))))
 
+; (:m :ref NATIVETEST-PREPARE-OPT :do "prepare builds a fixture binary for a test; the mode names the opt level its objects are keyed under")
+fn prepareCommandMode -> String
+  "fixture"
+
 fn ! prepareCommand! path: String fp: String -> Int64
   (let [(root (resultOr (realPath (toolRoot)) (toolRoot)))
         (logicalPath (relativeTo root path))
-        (built (prepareSourceIn (cacheDir!) path logicalPath fp "run"))]
+        (built (prepareSourceIn (cacheDir!) path logicalPath fp (prepareCommandMode)))]
     (match built.binary
       ((some bin) (do (println bin) 0))
       ((none) (do (eprintln (str "nativeTest: " path " does not build natively: " built.reason)) 1))))

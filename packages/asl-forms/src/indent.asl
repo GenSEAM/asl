@@ -1,6 +1,16 @@
 (module asl-forms/indent
-  :x [IndentEdit Guided Inferred guide guideBroken editsAsn editsAsnIn infer inferIn itemDiag rowsAsn multiLineBroken?]
-  :i [])
+  :x [IndentEdit Guided Inferred guide guideBroken editsAsn editsAsnIn infer inferIn itemDiag rowsAsn multiLineBroken? indentFields!]
+  :i [(asl-gates/dyck :a dyck)])
+
+; (:m :ref PAREN-CHECK-DIAG :do "an unbalanced file's receipt carries the closer edits its indentation implies, each naming its opener and deciding line, and the (:fix) form that stages them; none when indentation implies no edit")
+fn ! indentFields! shown: String actual: String -> String
+  (match (fileReadString actual)
+    ((err _) "")
+    ((ok text)
+      (let [(g (guideBroken text))]
+        (if (listEmpty? g.edits)
+          (itemDiag text)
+          (str (itemDiag text) " :indent " (editsAsnIn text g.edits) " :fix \"(:fix :file \\\"" (dyck/esc (dyck/esc shown)) "\\\" :by :indent :apply true)\"")))))
 
 ; (:m :ref PAREN-DESIGN :do "indentation-guided closer repair: every closer the indentation agrees with is kept; a line at column x closes the open frames whose column is >= x (a missing closer, inserted at the previous code line's trail) and reopens the frames the previous trail closed whose column + 2 <= x (an extra closer, removed); a closer with nothing open is deleted and a closer of the wrong kind is replaced; each edit names its opener and the line that decided it")
 

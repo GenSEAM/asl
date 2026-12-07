@@ -3,7 +3,6 @@
   :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
 
 ; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "one wide train must not hold the merge stage: a train its limit killed parks its unit blocked await trainTimeout with an escalation, out of the merging count, and neither a moved base nor the blocked retry brings it back; the merging units that wait start their trains fewest merge outcomes first; redWake returns one unit to merging at most redWakeMax times; stores are scratch dirs under this worktree's .asl/cache and the train is a stub")
-
 fn ctxFor root: String -> cd/Ctx
   (cd/Ctx :dir (str root "/store") :holder "mwtTest" :ttlMs 3600000 :maxWait 5 :maxSame 3 :stageSec 100000 :maxDesc 50
           :launch (fn [(stage String) (u st/Task) (c cd/CUnit)] -> (List String) (list "/usr/bin/true")) :pace (cd/fixedPace 8 8))
@@ -17,7 +16,6 @@ fn ! cuNow root: String id: String -> cd/CUnit
 fn resOf sig: String -> cd/Res
   (cd/Res :ok 0 :wt "" :branch "" :model "" :tokens 0 :costMicro 0 :claimedGreen 0 :sig sig :ms 0 :exit 1 :asserts 0 :verdict "fail" :tiers "")
 
-; (:m :do "the unit merging with a live lease of the test's holder and no train started")
 fn ! waiting! root: String id: String -> cd/CUnit
   (let [(store (str root "/store"))
         (c0 (cuNow root id))
@@ -26,7 +24,6 @@ fn ! waiting! root: String id: String -> cd/CUnit
         (_ (cd/writeCUnit! store c))]
     c)
 
-; (:m :do "one merge result of the unit's running train")
 fn ! fin! root: String u: st/Task sig: String -> cd/CUnit
   (let [(c (with (waiting! root u.id) :launched 1))
         (_ (cd/writeCUnit! (str root "/store") c))
@@ -39,7 +36,6 @@ fn ! seeded! root: String id: String -> st/Task
         (_ (st/put! (str root "/store") u))]
     u)
 
-; (:m :do "the base branch gets one more commit; git is kept inside the scratch root")
 fn ! bump! root: String -> Bool
   (stringContains? (pf/sh (str "cd " root "/repo && export GIT_CEILING_DIRECTORIES=" root " && git branch -f bx $(git commit-tree -m n -p bx 'bx^{tree}') && echo bumpOk")) "bumpOk")
 
@@ -52,7 +48,6 @@ fn ! rootFor name: String ladder: String -> String
         (_ (fileWrite (str root "/store/ladder.asn") ladder))]
     (if (and (not (stringEmpty? repo)) (stringContains? made "ok")) root ""))
 
-; (:m :do "a red train, parked as unchanged, then the base moves and the blocked retry runs once")
 fn ! redRound! root: String u: st/Task suite: String -> cd/CUnit
   (let [(_ (fin! root u (str "train red: asl/a/" suite ".asl")))
         (_ (bump! root))
@@ -92,10 +87,8 @@ fn ! runTests -> Bool
         (w2 (cuNow ra "W"))
         (_ (cd/requeueOne! ctxA (list uw) "W"))
         (w3 (cuNow ra "W"))
-        ; (:m :do "a merge stage its own deadline killed is the same outcome")
         (us (seeded! ra "S"))
         (s1 (fin! ra us "stage timeout after 60 s"))
-        ; (:m :do "the key keeps the retry of before")
         (_ (fileWrite (str storeA "/ladder.asn") "(:conductor :redNoRetry true :trainTimeoutRetry true)\n"))
         (keyProblems (cd/ladderProblems storeA))
         (uk (seeded! ra "K"))
@@ -104,7 +97,6 @@ fn ! runTests -> Bool
         (tW (tRows ra "W" " :verdict \"trainTimeout: 10800 s, 36 suites still running: a.asl b.asl +34\""))
         (eW (escRows ra "W" ":seen \"trainTimeout: 10800 s, 36 suites still running: a.asl b.asl +34\""))
         (_ (pf/cleanup ra))
-        ; (:m :do "b: M1 came back red twice, M2 and M3 never had a train; all three wait")
         (rb (rootFor "b" "(:conductor :redNoRetry true)\n"))
         (ctxB (ctxFor rb))
         (um1 (seeded! rb "M1"))
@@ -123,7 +115,6 @@ fn ! runTests -> Bool
         (m2 (cuNow rb "M2"))
         (m3 (cuNow rb "M3"))
         (_ (pf/cleanup rb))
-        ; (:m :do "c: R is red at every new base, each time on another suite")
         (rc (rootFor "c" "(:conductor :redNoRetry true)\n"))
         (ctxC (ctxFor rc))
         (ur (seeded! rc "R"))
@@ -141,7 +132,6 @@ fn ! runTests -> Bool
         (_ (cd/requeueOne! ctxC (list ur) "R"))
         (countAfter (cd/mergeCountIn (pf/journalLines (str rc "/store")) "R" "redWake"))
         (_ (pf/cleanup rc))
-        ; (:m :do "d: the train ends inside a tick: A has one outcome, B none, C two; B's train starts, its red result is applied by the next tick, and the stage must go to A, not to C stepped right after B")
         (rd (rootFor "d" "(:conductor :redNoRetry true)\n"))
         (ctxD (ctxFor rd))
         (storeD (str rd "/store"))
@@ -163,7 +153,6 @@ fn ! runTests -> Bool
         (_ (cd/tick! ctxD))
         (d3 (stringJoin (map (fn [(id String)] -> String (n (cuNow rd id).launched)) (list "A" "B" "C")) " "))
         (_ (pf/cleanup rd))
-        ; (:m :do "e: a unit parked on a timeout under a 600 s limit wakes only when the limit grows")
         (re (rootFor "e" "(:conductor :redNoRetry true)\n(:train :limitS 600)\n"))
         (ctxE (ctxFor re))
         (storeE (str re "/store"))
@@ -186,7 +175,6 @@ fn ! runTests -> Bool
         (_ (cd/requeueOne! ctxE (list ut) "T"))
         (noteReq (fileExists? (cd/trainTimeoutPath storeE "T")))
         (_ (pf/cleanup re))
-        ; (:m :do "f: what counts: only the unit's own merge outcomes order it, and a new branch head restarts the redWake count")
         (own (list (tRow "X" "merging" "merging" "merge" "retry: train red: a.asl") (tRow "X" "merging" "blocked" "merge" "redUnchanged: train red: a.asl")
                    (tRow "X" "merging" "merging" "merge" "train red: other.asl") (tRow "X" "merging" "blocked" "merge" "mergeCheck block")
                    (tRow "X" "merging" "merging" "merge" "baseRed held: train baseRed: b.asl") (tRow "X" "merging" "merging" "merge" "trainDeadline: retry trainDeadline: heavy")
@@ -199,6 +187,20 @@ fn ! runTests -> Bool
         (wakeFix (cd/mergeCountIn (list wk wk (tRow "X" "merging" "ready" "mergeRed" "mergeRedFix 1/2: x") wk wk) "X" "redWake"))
         (wakeWrite (cd/mergeCountIn (list wk wk wk (tRow "X" "writing" "gating" "write" "written")) "X" "redWake"))
         (wakePlain (cd/mergeCountIn (list wk (tRow "X" "merging" "merging" "merge" "retry: train red: a.asl") wk wk) "X" "redWake"))
+        (rg (rootFor "g" "(:conductor :redNoRetry true)\n"))
+        (ctxG (ctxFor rg))
+        (storeG (str rg "/store"))
+        (ubig (seeded! rg "BIG"))
+        (_ (waiting! rg "BIG"))
+        (usmall (seeded! rg "SMALL"))
+        (_ (waiting! rg "SMALL"))
+        (_ (dirCreate (str storeG "/runs")))
+        (_ (fileWrite (cd/admitLogPath storeG "BIG") "(:trainEstimate :tier (:estimateS 9000 :split false :light (:n 400 :estimateS 9000 :deadlineS 3000) :heavy (:n 0 :estimateS 0 :deadlineS 3000)))\n"))
+        (_ (fileWrite (cd/admitLogPath storeG "SMALL") "(:trainEstimate :tier (:estimateS 30 :split false :light (:n 2 :estimateS 30 :deadlineS 3000) :heavy (:n 0 :estimateS 0 :deadlineS 3000)))\n"))
+        (fairG (stringJoin (map (fn [(u st/Task)] -> String u.id) (cd/mergeFair! ctxG (list ubig usmall))) " "))
+        (yieldBig (cd/mergeYield! ctxG (cuNow rg "BIG")))
+        (yieldSmall (cd/mergeYield! ctxG (cuNow rg "SMALL")))
+        (_ (pf/cleanup rg))
         (stubGone (fr/stubRemove!))]
     (do (assert (and (not (stringEmpty? ra)) (and (not (stringEmpty? rb)) (not (stringEmpty? rc)))) "fixture: three scratch repos with a base branch")
         (assert (and stubGone (listEmpty? (fr/stubDirsOwnedBy (procSelf)))) "the stand-in host dir of this run is removed")
@@ -252,4 +254,7 @@ fn ! runTests -> Bool
         (assert (= wakeFix 2) (str "a mergeRed fix round restarts it: " (n wakeFix)))
         (assert (= wakeWrite 0) (str "a write that reached gating restarts it: " (n wakeWrite)))
         (assert (= wakePlain 3) (str "a merge retry in between does not: " (n wakePlain)))
+        (assert (not (stringEmpty? rg)) "fixture: repo g")
+        (assert (= fairG "SMALL BIG") (str "the 2-suite candidate steps before the 400-suite one: " fairG))
+        (assert (and (not yieldSmall) yieldBig) (str "the launch gate yields the big train to the small one: small " (n (if yieldSmall 1 0)) " big " (n (if yieldBig 1 0))))
         true))
