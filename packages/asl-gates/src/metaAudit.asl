@@ -1,5 +1,5 @@
 (module asl-gates/metaAudit
-  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! loadCtxMem! loadCtxStore! storeLedgerFiles! precheckStore! withoutKind fileLang scanText! scanFile! auditPaths! auditPathsAt! tally receipt baselineText parseBaseline parseViolationBaseline applyViolationBaseline precheck! repairBlankAfterMeta repairPaths! seedViolationBaseline syncViolationBaseline violationCounts seedCaseReceipts main]
+  :x [MetaSpec Violation FileScan Ctx Audit parseForms loadSpec loadCtx! loadCtxMem! loadCtxStore! storeLedgerFiles! precheckStore! withoutKind fileLang scanText! scanFile! auditPaths! auditPathsAt! tally receipt baselineText parseBaseline parseViolationBaseline applyViolationBaseline precheck! refNoRow! repairBlankAfterMeta repairPaths! seedViolationBaseline syncViolationBaseline violationCounts seedCaseReceipts main]
   :i [(asl-parser/reader :a rd) (asl-parser/lexer :a lx) (asl-parser/ast :a ast)])
 
 (schema MetaSpec
@@ -781,28 +781,47 @@ fn ! precheckStore! root: String -> (Option String)
               (let [(common (str (optionOr (listHead parts) "") "/.asl/mem/work"))]
                 (if (ok? (dirList common)) (some common) (none)))))))))
 
-; (:m :ref META-PRECHECK-WRITE :do "the meta audit of one worktree's touched files for the write stage, with the repo baselines and without the ledger refs it cannot resolve there: Ok (the violations, empty when clean), Err when a baseline does not read; a worktree with no meta spec checks nothing")
-fn ! precheck! root: String paths: (List String) -> (Result (List Violation) String)
+; (:m :ref META-REF-NO-ID-ROW :do "the audit context a write precheck resolves (:m :ref) ids against: the worktree's meta spec and the tracked .asl/mem ledgers plus the untracked store it can reach (precheckStore!); none when the worktree has no meta spec, so the precheck checks nothing there")
+fn ! precheckCtx! root: String -> (Result (Option Ctx) String)
   (match (fileReadString (str root "/asl/grammar/meta.asn"))
-    ((err _) (ok (list)))
+    ((err _) (ok (none)))
     ((ok metaText)
       (match (loadSpec metaText)
         ((err e) (err e))
         ((ok spec)
-          (let [(rowsR (match (fileReadString (str root "/scripts/audit/metaBaseline.asn")) ((ok t) (parseBaseline t)) ((err _) (ok (list)))))
-                (vrowsR (match (fileReadString (str root "/scripts/audit/metaViolationBaseline.asn")) ((ok t) (parseViolationBaseline t)) ((err _) (ok (mapEmpty)))))]
-            (match rowsR
+          (let [(store (precheckStore! root))
+                (storeFiles (match store ((some d) (storeLedgerFiles! d)) ((none) (list))))
+                (memFiles (map (fn [(f String)] -> String (stringReplace f (str root "/") "")) (filter (fn [(f String)] -> Bool (memLedger? (stringReplace f (str root "/") ""))) (walkDir! (joinPath root ".asl/mem") 0 (list)))))]
+            (ok (some (loadCtxStore! root spec (list) memFiles storeFiles))))))))
+
+; (:m :ref META-PRECHECK-WRITE :do "the meta audit of one worktree's touched files for the write stage, with the repo baselines and without the ledger refs it cannot resolve there: Ok (the violations, empty when clean), Err when a baseline does not read; a worktree with no meta spec checks nothing")
+fn ! precheck! root: String paths: (List String) -> (Result (List Violation) String)
+  (match (precheckCtx! root)
+    ((err e) (err e))
+    ((ok (none)) (ok (list)))
+    ((ok (some ctx))
+      (let [(rowsR (match (fileReadString (str root "/scripts/audit/metaBaseline.asn")) ((ok t) (parseBaseline t)) ((err _) (ok (list)))))
+            (vrowsR (match (fileReadString (str root "/scripts/audit/metaViolationBaseline.asn")) ((ok t) (parseViolationBaseline t)) ((err _) (ok (mapEmpty)))))]
+        (match rowsR
+          ((err e) (err e))
+          ((ok rows)
+            (match vrowsR
               ((err e) (err e))
-              ((ok rows)
-                (match vrowsR
-                  ((err e) (err e))
-                  ((ok vrows)
-                    (let [(store (precheckStore! root))
-                          (storeFiles (match store ((some d) (storeLedgerFiles! d)) ((none) (list))))
-                          (memFiles (map (fn [(f String)] -> String (stringReplace f (str root "/") "")) (filter (fn [(f String)] -> Bool (memLedger? (stringReplace f (str root "/") ""))) (walkDir! (joinPath root ".asl/mem") 0 (list)))))
-                          (raw (auditPathsAt! (loadCtxStore! root spec (list) memFiles storeFiles) rows root paths))
-                          (kept (match store ((some _) raw) ((none) (withoutKind raw "refUnresolved"))))]
-                      (ok (listTake (applyViolationBaseline kept vrows).violations 50))))))))))))
+              ((ok vrows)
+                (let [(store (precheckStore! root))
+                      (raw (auditPathsAt! ctx rows root paths))
+                      (kept (match store ((some _) raw) ((none) (withoutKind raw "refUnresolved"))))]
+                  (ok (listTake (applyViolationBaseline kept vrows).violations 50))))))))))
+
+; (:m :ref META-REF-NO-ID-ROW :do "the ref ids of a unit's added (:m :ref ID) forms that resolve to no row anywhere: not a rule, decision, path or ledger row in the tracked .asl/mem ledgers or the untracked store the worktree can reach; the write precheck refuses the unit on these, so an invented ref id fails at write and not at admit. Empty when the worktree reaches no store, since a store-only row cannot then be told from a missing one")
+fn ! refNoRow! root: String ids: (List String) -> (List String)
+  (match (precheckStore! root)
+    ((none) (list))
+    ((some _)
+      (match (precheckCtx! root)
+        ((err _) (list))
+        ((ok (none)) (list))
+        ((ok (some ctx)) (filter (fn [(id String)] -> Bool (not (refResolves! ctx id))) ids)))))
 
 (schema Repair
   (:f pending Bool)

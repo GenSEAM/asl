@@ -7836,17 +7836,24 @@ fn ! writerGates rc: RealCfg p: String u: st/Task gfail: String -> (List String)
                 (listAppend base (if (stringContains? gfail "docRows:") (list (str "./bin/asl run asl/tools/coord/docRowsGate.asl . " (baseRef u) " --writer")) (list)))))
 
 ; (:m :ref META-PRECHECK-WRITE :do "the write stage's own meta audit of the files the branch changed against its base, so a (:m) form followed by a blank line is the writer's fix turn, naming file:line, and not an admit red found rounds later: empty when clean or when the audit cannot run (the admit audit still judges), else metaPrecheck: with at most 5 findings")
+; (:m :ref META-REF-NO-ID-ROW :do "the write precheck refuses a unit whose added (:m :ref ID) has no row anywhere with ERR_META_REF_NO_ROW ID, before the generic meta findings: an invented ref id fails at write, not 40 minutes later at admit")
 fn ! metaPrecheckSig! wt: String u: st/Task -> String
-  (let [(names (gitOut wt (list "diff" "--name-only" "--diff-filter=AMR" (str (baseRef u) "...HEAD"))))
+  (let [(d (gitOut wt (list "diff" "-U0" (str (baseRef u) "...HEAD") "--" "asl")))
+        (ids (if (= d.exit 0) (addedRefIds d.out) (list)))
+        (missing (ma/refNoRow! wt ids))
+        (names (gitOut wt (list "diff" "--name-only" "--diff-filter=AMR" (str (baseRef u) "...HEAD"))))
         (paths (if (!= names.exit 0) (list) (filter (fn [(f String)] -> Bool (not (stringEmpty? f))) (map stringTrim (stringLines names.out)))))]
-    (if (listEmpty? paths) ""
-      (match (ma/precheck! wt paths)
-        ((err _) "")
-        ((ok vs)
-          (if (listEmpty? vs) ""
-            (str "metaPrecheck: " (stringFromInt64 (listLength vs)) " meta findings in the files you changed, fix each then stop: "
-                 (stringJoin (map (fn [(v ma/Violation)] -> String (str v.file ":" (stringFromInt64 v.line) " " v.kind " " (utf8Clip v.ev 80))) (listTake vs 5)) "; ")
-                 " (a (:m ...) comment is one form on its own line directly above its definition, no blank line between)"))))))
+    (cond
+      ((not (listEmpty? missing)) (str "ERR_META_REF_NO_ROW " (stringJoin missing " ")))
+      ((listEmpty? paths) "")
+      (else
+        (match (ma/precheck! wt paths)
+          ((err _) "")
+          ((ok vs)
+            (if (listEmpty? vs) ""
+              (str "metaPrecheck: " (stringFromInt64 (listLength vs)) " meta findings in the files you changed, fix each then stop: "
+                   (stringJoin (map (fn [(v ma/Violation)] -> String (str v.file ":" (stringFromInt64 v.line) " " v.kind " " (utf8Clip v.ev 80))) (listTake vs 5)) "; ")
+                   " (a (:m ...) comment is one form on its own line directly above its definition, no blank line between)")))))))
 
 ; (:m :ref META-BLANK-AFTER-M :do "a blank line after a (:m) comment in the files the branch changed is repaired in the worktree and committed as one harness commit before the precheck, so a mechanical defect is not a fix turn or an admit refusal: journals (:repaired :meta N :unit U), restores the files when the commit is refused, and returns the blank lines removed (0 when nothing to repair or the audit cannot run)")
 fn ! metaRepair! dir: String wt: String base: String id: String toolRoot: String -> Int64
