@@ -7,5 +7,6 @@
    "asl-target-py"
    "asl-target-py/emit"
    "asl-target-py/runtime"
+   "asl-target-py/abi"
  ]
  :dependencies ["asl-ir"])
