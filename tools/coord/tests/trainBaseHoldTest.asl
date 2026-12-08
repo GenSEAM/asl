@@ -2,9 +2,9 @@
   :x [runTests]
   :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
 
-; (:m :ref N2-TRAIN-RED-VANISH :do "a train that fails only on suites red at the integration base holds the unit in merging with await baseRed instead of counting a failure: after four such results (maxSame 3) the unit still has fails 0 and is not blocked, status names it, an unchanged base head starts no train, a moved head releases it (a knownRed.asn row is a base commit, so it moves the head the same way), and a real unit red still counts and blocks at maxSame; the base is a branch bx the test moves with git branch -f; the fixture's stageSec is 0 because it launches /usr/bin/true to observe the base-hold state machine, not the stage wall, so hardWall adds no timeout wrapper and the suite does not depend on GNU timeout being on the host")
+; (:m :ref N2-TRAIN-RED-VANISH :do "a train that fails only on suites red at the integration base holds the unit in merging with await baseRed instead of counting a failure: after four such results (maxSame 3) the unit still has fails 0 and is not blocked, status names it, an unchanged base head starts no train, a moved head releases it (a knownRed.asn row is a base commit, so it moves the head the same way), and a real unit red still counts and blocks at maxSame; the base is a branch bx the test moves with git branch -f")
 fn ctxFor root: String -> cd/Ctx
-  (cd/Ctx :dir (str root "/store") :holder "bhTest" :ttlMs 3600000 :maxWait 5 :maxSame 3 :stageSec 0 :maxDesc 50
+  (cd/Ctx :dir (str root "/store") :holder "bhTest" :ttlMs 3600000 :maxWait 5 :maxSame 3 :stageSec 60 :maxDesc 50
           :launch (fn [(stage String) (u st/Task) (c cd/CUnit)] -> (List String) (list "/usr/bin/true")) :pace (cd/fixedPace 4 4))
 
 fn ! cuNow root: String id: String -> cd/CUnit

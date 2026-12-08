@@ -2,7 +2,7 @@
   :x [runTests]
   :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
 
-; (:m :ref COND-TRAIN-PIN-WEAK :do "a train its limit killed keeps what it finished: the unit stays merging with its lease and fail count while each attempt finishes a suite green and leaves fewer unfinished than the one before, and is parked only by an attempt that brought nothing; the verdict and the journal row name the unfinished suites, or the phase and the reds when every suite was done; the retry waits its turn behind a fresh unit; the kept attempts are files in a scratch store under this worktree's .asl/cache and no train runs; the tick's ctx has stageSec 0 so hardWall adds no timeout wrapper to the /usr/bin/true launch (the host may lack GNU timeout), while ctxFor keeps 100000 for the train limit the killed! results are judged by")
+; (:m :ref COND-TRAIN-PIN-WEAK :do "a train its limit killed keeps what it finished: the unit stays merging with its lease and fail count while each attempt finishes a suite green and leaves fewer unfinished than the one before, and is parked only by an attempt that brought nothing; the verdict and the journal row name the unfinished suites, or the phase and the reds when every suite was done; the retry waits its turn behind a fresh unit; the kept attempts are files in a scratch store under this worktree's .asl/cache and no train runs")
 
 fn ctxFor root: String -> cd/Ctx
   (cd/Ctx :dir (str root "/store") :holder "ttpTest" :ttlMs 3600000 :maxWait 5 :maxSame 3 :stageSec 100000 :maxDesc 50
@@ -77,7 +77,7 @@ fn ! runTests -> Bool
         (store (str root "/store"))
         (_ (fileWrite (cd/repoPath store) repo))
         (_ (fileWrite (str store "/ladder.asn") "(:conductor :redNoRetry true)\n(:train :limitS 600)\n"))
-        (ctx (with (ctxFor root) :stageSec 0))
+        (ctx (ctxFor root))
         ; (:m :do "P: 4 suites, the first attempt finishes 2, the second one more, the third none")
         (up (seeded! root "P"))
         (p0 (waiting! root "P"))

@@ -1007,7 +1007,7 @@ fn ! readmitRefused! ctx: Ctx c: CUnit sig: String -> CUnit
 fn ! launchNow0! ctx: Ctx u: st/Task c: CUnit -> CUnit
   (if (or (and (draining? ctx.dir) (!= c.st "writing")) (or (deployHeld? ctx.dir c) (or (and ctx.hold (listContains? (list "gating" "reviewing" "admitting") c.st)) (or (baseHeld? ctx u c) (or (or (stageNoToken? ctx.dir c) (and (= c.st "admitting") (admitFull? ctx.dir c.id))) (and (= c.st "merging") (or (mergeBusy? ctx.dir c.id) (mergeYield! ctx c)))))))) (let [(c0 (with c :launched 0)) (_ (writeCUnit! ctx.dir c0))] c0)
   (let [(stage (stageName c.st))
-        (argv (hardWall (stageSecFor! ctx stage c.id) (stageArgv! ctx stage u c)))
+        (argv (hardWall (wallBin ctx) (stageSecFor! ctx stage c.id) (stageArgv! ctx stage u c)))
         (_ (dirCreate (runsDir ctx.dir)))
         (_ (dropRun! ctx.dir c.id stage))
         (_ (if (= stage "merge") (ok? (pathRemove (yieldPath ctx.dir c.id))) false))
@@ -5626,9 +5626,12 @@ fn ! stageArgv! ctx: Ctx stage: String u: st/Task c: CUnit -> (List String)
         (slice (if (= stage "write") (wrSlice ctx.dir) ""))]
     (if (stringEmpty? slice) (writerNiced (trainRowOf ctx.dir) stage (mk stage u c)) (sliceWrapped (wrSystemdRun ctx.dir) slice (mk stage u c))))
 
-; (:m :ref ORPHAN-STAGE-BOUND :do "a stage child carries its own wall, timeout -k 30 DEADLINE argv, the same seconds as the run row deadline: when the conductor loop is down nothing polls the row, and without this a write stage kept spending tokens unbounded; the loop kill stays the fast path and a restarted loop readopts a live child through its run row or reaps it past the deadline")
-fn hardWall sec: Int64 argv: (List String) -> (List String)
-  (if (<= sec 0) argv (listAppend (list "timeout" "-k" "30" (str (n sec) "s")) argv))
+; (:m :ref ORPHAN-STAGE-BOUND :do "a stage child carries its own wall through the repo's portable bounded runner, asl run-bounded --wall DEADLINE -- argv, the same seconds as the run row deadline: when the conductor loop is down nothing polls the row, and without this a write stage kept spending tokens unbounded; the loop kill stays the fast path and a restarted loop readopts a live child through its run row or reaps it past the deadline. The wall is the one bounded runner the repo already ships (fleet/boundedRun.asl through fleet/run.asl), never a bare timeout, which macOS lacks")
+fn wallBin ctx: Ctx -> String
+  (if (stringEmpty? ctx.workspace) (fr/nativeCli!) (resultOr (realPath (str ctx.workspace "/bin/asl")) (str ctx.workspace "/bin/asl")))
+
+fn hardWall bin: String sec: Int64 argv: (List String) -> (List String)
+  (if (<= sec 0) argv (listAppend (list bin "run-bounded" "--wall" (n sec) "--") argv))
 
 fn trainJobsArgs row: String -> (List String)
   (if (or (or (stringEmpty? row) (not (listEmpty? (trainErrors row)))) (not (stringContains? row ":jobs"))) (list)

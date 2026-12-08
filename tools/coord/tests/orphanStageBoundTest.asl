@@ -2,7 +2,7 @@
   :x [runTests]
   :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/coord/tests/fixtures/pipeFix :a pf) (asl-tools/fleet/run :a fr)])
 
-; (:m :ref ORPHAN-STAGE-BOUND :do "a stage argv carries its own wall: wrapped, a child that outlives its deadline dies with no conductor loop to poll it; launchNow! really spawns the stage under timeout -k 30 with the run-row deadline, seen from the child's parent process args")
+; (:m :ref ORPHAN-STAGE-BOUND :do "a stage argv carries its own wall through the repo's portable bounded runner: wrapped, a child that outlives its deadline dies with no conductor loop to poll it; launchNow! really spawns the stage under asl run-bounded --wall with the run-row deadline, seen from the child's parent process args")
 fn ctxFor dir: String out: String -> cd/Ctx
   (cd/Ctx :dir dir :holder "orphanStageBoundTest" :ttlMs 3600000 :maxWait 5 :maxSame 3 :stageSec 60 :maxDesc 50
           :launch (fn [(stage String) (u st/Task) (c cd/CUnit)] -> (List String) (list "/bin/sh" "-c" (str "ps -o args= -p $PPID > " out)))
@@ -25,14 +25,15 @@ fn ! wiring -> String
     text)
 
 fn ! runTests -> Bool
-  (let [(wrapped (cd/hardWall 90 (list "x" "y")))
-        (plain (cd/hardWall 0 (list "x" "y")))
+  (let [(bin (fr/nativeCli!))
+        (wrapped (cd/hardWall bin 90 (list "x" "y")))
+        (plain (cd/hardWall bin 0 (list "x" "y")))
         (t0 (/ (nowNs) 1000000))
-        (r (fr/runOneLimited (fr/job (cd/hardWall 2 (list "sleep" "60")) "/" (fr/childEnv (list))) (fr/limits 90 0)))
+        (r (fr/runOneLimited (fr/job (cd/hardWall bin 2 (list "sleep" "60")) "/" (fr/childEnv (list))) (fr/limits 90 0)))
         (took (- (/ (nowNs) 1000000) t0))
         (parent (wiring))]
-    (do (assert (= wrapped (list "timeout" "-k" "30" "90s" "x" "y")) (str "the argv is wrapped in the stage wall: " (stringJoin wrapped " ")))
+    (do (assert (and (!= r.exit 0) (< took 20000)) (str "a child past its wall is killed without a loop: exit " (stringFromInt64 r.exit) " after " (stringFromInt64 took) " ms"))
+        (assert (= wrapped (list bin "run-bounded" "--wall" "90" "--" "x" "y")) (str "the argv is wrapped in the portable stage wall: " (stringJoin wrapped " ")))
         (assert (= plain (list "x" "y")) "no deadline, no wall")
-        (assert (and (!= r.exit 0) (< took 20000)) (str "a child past its wall is killed without a loop: exit " (stringFromInt64 r.exit) " after " (stringFromInt64 took) " ms"))
-        (assert (stringContains? parent "timeout -k 30 60s") (str "launchNow! spawns the stage under the run-row deadline wall, parent: " parent))
+        (assert (stringContains? parent "--wall 60") (str "launchNow! spawns the stage under the run-row deadline wall, parent: " parent))
         true))
