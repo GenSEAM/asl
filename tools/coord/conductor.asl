@@ -1396,9 +1396,9 @@ fn ! trainTimeout! ctx: Ctx c: CUnit sig: String ms: Int64 -> CUnit
       (let [(_ (dropLease! ctx c))
             (_ (fileWrite (trainTimeoutPath ctx.dir c.id) (str "(:trainTimeout :unit " (st/q c.id) " :limitS " (n limitS) " :sig " (st/q (verdictSig sig)) ")\n")))
             (c1 (escalate! ctx (with c :sig sig :epoch 0 :await "trainTimeout") why
-                           (str "the merge train was killed by its limit (" (verdictSig sig) ") and the attempt brought nothing to continue from: " (n done) " suites finished green in it, " (n left) " left unfinished, "
+                           (str (n done) " suites finished green in it, " (n left) " left unfinished, "
                                 (match prior ((none) "no earlier attempt to compare") ((some p) (str (n p) " left by the attempt before")))
-                                "; it is not started again by itself and a moved base does not wake it, because the next train would hold the merge stage for the same limit; it goes back to merging once the effective train limit is above " (n limitS) " s (raise (:train :limitS ...) and the stage deadline it is clamped to), or after a requeue or reload")))]
+                                "; the merge train was killed by its limit (" (verdictSig sig) ") and the attempt brought nothing to continue from; it is not started again by itself and a moved base does not wake it, because the next train would hold the merge stage for the same limit; it goes back to merging once the effective train limit is above " (n limitS) " s (raise (:train :limitS ...) and the stage deadline it is clamped to), or after a requeue or reload")))]
         (move! ctx c1 "blocked" "merge" "" 0 0 why ms)))))
 
 ; (:m :ref MERGE-WIDE-TRAIN-STARVES :do "a unit blocked await trainTimeout goes back to merging, its lease claimed again, once the effective train limit is above the one it was killed under, as deadlineWake! does for a deadline; the same or a smaller limit, or no note, leaves it blocked")
@@ -3433,7 +3433,7 @@ fn ! countersReset! ctx: Ctx c: CUnit -> Unit
               (_ (pathRemove (admitRedPath ctx.dir c.id)))]
     ())
 
-; (:m :ref FLOW-DRAIN :do "a reload that changes the work (owns, gate or task text differ from the stored definition) archives the unit's old work instead of building on it: a live worktree is first healed from a saved pre-onBase tip (onBaseHeal!, the path the wip rescue takes), then removed through removeWt! with force (a dirty tree archived under <store>/archive first) and the branch sh/ID renamed sh/ID-reload-S, nothing deleted, so the unit starts from its base with no commit ahead and the next writer gets the corrected task; while a pre-onBase tip is still recorded the old work is kept as it is and the row says archiveFailed, so a later attach can never heal old commits onto the fresh branch; a reload that only changes :after or :channel keeps branch and worktree. The reload row says :branch archived, kept or none")
+; (:m :ref FLOW-DRAIN :do "a reload that changes the work (owns, gate or task text differ from the stored definition) archives the unit's old work instead of building on it: a live worktree is first healed from a saved pre-onBase tip (onBaseHeal!, the path the wip rescue takes), then removed through removeWt! with force (a dirty tree archived under <store>/archive first) and the branch sh/ID renamed sh/ID-reload-S, nothing deleted, so the unit starts from its base with no commit ahead and the next writer gets the corrected task; the head is pinned under refs/lost/discarded (saveDiscardedBranch!), never refs/lost/ID, so addWt! does not re-attach the archived work on the next claim; while a pre-onBase tip is still recorded the old work is kept as it is and the row says archiveFailed, so a later attach can never heal old commits onto the fresh branch; a reload that only changes :after or :channel keeps branch and worktree. The reload row says :branch archived, kept or none")
 fn ! reloadArchive! ctx: Ctx u: st/Task c: CUnit -> String
   (let [(repo (stringTrim (readOr (repoPath ctx.dir))))]
     (if (stringEmpty? repo) "none"
@@ -3449,7 +3449,7 @@ fn ! reloadArchive! ctx: Ctx u: st/Task c: CUnit -> String
             ((ok _)
               (let [(has (= (gitOut repo (list "rev-parse" "-q" "--verify" (str "refs/heads/sh/" c.id))).exit 0))
                     (name (archiveName! repo c.id stamp 0))
-                    (mv (if (and has (ok? (w/saveAheadBranch! repo (str "sh/" c.id) "conductor.archiveBranch"))) (gitOut repo (list "branch" "-m" (str "sh/" c.id) name)) (fr/Done :idx 0 :exit 1 :out "" :ms 0 :verdict "exit")))]
+                    (mv (if (and has (ok? (w/saveDiscardedBranch! repo (str "sh/" c.id) "conductor.archiveBranch"))) (gitOut repo (list "branch" "-m" (str "sh/" c.id) name)) (fr/Done :idx 0 :exit 1 :out "" :ms 0 :verdict "exit")))]
                 (cond
                   ((and has (= mv.exit 0)) (str "archived :archive " (st/q name)))
                   (has (str "kept :archiveFailed " (st/q (stringTrim mv.out))))

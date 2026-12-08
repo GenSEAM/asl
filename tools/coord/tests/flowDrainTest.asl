@@ -2,9 +2,9 @@
   :x [runTests]
   :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
 
-; (:m :ref FLOW-DRAIN :do "units are cleared and never sit: reload re-reads a unit's definition from the intake files and resets its counters")
+; (:m :ref FLOW-DRAIN :do "units are cleared and never sit: reload re-reads a unit's definition from the intake files and resets its counters; the fixture's stageSec is 0 because it launches /usr/bin/true to observe state transitions, not the stage wall, so hardWall adds no timeout wrapper and the suite does not depend on GNU timeout being on the host")
 fn ctxOf dir: String -> cd/Ctx
-  (cd/Ctx :dir dir :holder "flowDrainTest" :ttlMs 600000 :maxWait 30 :maxSame 3 :stageSec 60 :maxDesc 50
+  (cd/Ctx :dir dir :holder "flowDrainTest" :ttlMs 600000 :maxWait 30 :maxSame 3 :stageSec 0 :maxDesc 50
           :launch (fn [(stage String) (u st/Task) (c cd/CUnit)] -> (List String) (list "/usr/bin/true")) :pace (cd/fixedPace 8 8))
 
 fn ! cuOf! dir: String id: String -> cd/CUnit
