@@ -5,7 +5,7 @@
 ; (:m :ref LANE-UNAVAILABLE-MEMORY-FIX :do "the real review stage child (bin/asl run conductor.asl stage review UNIT --lane-ttl-sec 3600, then the :until of every row is rewritten to 1 instead of waiting out a window) against a stand-in hub (fixtures/hubStatusStub.asl) that answers HTTP 400 with a JSON insufficient-credits body: review A calls the hub and stores laneDead rows with cause credits and the lead key lane:credits, review B inside the ttl makes no hub call, review C after the ttl calls again; so the realReview wiring and the flag plumbing are both gated")
 fn ! startStatusHub! root: String -> Int64
   (let [(h (pf/here))
-        (sock (str root "/hub.sock"))
+        (sock (pf/hubSock root))
         (g (fr/guardStart! (list (str h "/bin/asl") "run" (str h "/asl/tools/coord/tests/fixtures/hubStatusStub.asl") sock (str root "/hubSeen.txt") (str root "/hubReply.txt") "400" "100") h (fr/childEnv (list)) (fr/limits 460 50)))]
     (match g
       ((err _) 0)

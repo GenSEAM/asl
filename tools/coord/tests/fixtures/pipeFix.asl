@@ -1,5 +1,5 @@
 (module asl-tools/coord/tests/fixtures/pipeFix
-  :x [scriptNoopLeon! e2eRepo! scriptLeon! devCloneFor! e2eLaunch e2eCtx tosOf journalLines startHubFor! envFor prepare! receiptFor! verdictOf sigOf scratch cleanup sh here repoIn gate1 gate3 unitIn cuIn seedUnit! stageChild! readResOf! listenWait! startHub! stopHub! hubSeen gatewayText lanesText]
+  :x [scriptNoopLeon! e2eRepo! scriptLeon! devCloneFor! e2eLaunch e2eCtx tosOf journalLines startHubFor! envFor prepare! receiptFor! verdictOf sigOf scratch cleanup sh here repoIn gate1 gate3 unitIn cuIn seedUnit! stageChild! readResOf! listenWait! hubSock startHub! stopHub! hubSeen gatewayText lanesText]
   :i [(asl-tools/coord/conductor :a cd) (asl-tools/coord/store :a st) (asl-tools/fleet/run :a fr)])
 
 ; (:m :ref PIPE-GATES :do "shared fixtures of the real-path pipeline tests: scratch dirs under this worktree's .asl/cache, a temp git repo with a gate script, a temp store, and the real stage child bin/asl run conductor.asl stage started only through fleet/run.asl under a timeout")
