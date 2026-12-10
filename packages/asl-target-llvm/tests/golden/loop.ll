@@ -33,9 +33,9 @@ bb.exit:
 
 @.rterr.c.ERR_INTERNAL = private unnamed_addr constant [13 x i8] c"ERR_INTERNAL\00"
 @.rterr.line = private unnamed_addr constant [9 x i8] c"%s: %.*s\00"
-@aslOut.buf = internal global [65536 x i8] zeroinitializer
-@aslOut.used = internal global i64 0
-@aslOut.lock = internal global i32 0
+@aslOut.buf = weak global [65536 x i8] zeroinitializer
+@aslOut.used = weak global i64 0
+@aslOut.lock = weak global i32 0
 
 define internal void @aslOut.acquire() {
 entry:

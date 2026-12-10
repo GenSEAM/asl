@@ -1081,10 +1081,10 @@ done:
 @.rterr.tag.unknown = private unnamed_addr constant [2 x i8] c"?\00"
 @.rterr.tags = private unnamed_addr constant [16 x ptr] [ptr @.rterr.tag.0, ptr @.rterr.tag.1, ptr @.rterr.tag.2, ptr @.rterr.tag.3, ptr @.rterr.tag.4, ptr @.rterr.tag.5, ptr @.rterr.tag.6, ptr @.rterr.tag.7, ptr @.rterr.tag.8, ptr @.rterr.tag.9, ptr @.rterr.tag.10, ptr @.rterr.tag.11, ptr @.rterr.tag.12, ptr @.rterr.tag.13, ptr @.rterr.tag.14, ptr @.rterr.tag.15]
 @.rterr.line = private unnamed_addr constant [9 x i8] c"%s: %.*s\00"
-@aslOut.buf = internal global [65536 x i8] zeroinitializer
-@aslOut.used = internal global i64 0
-@aslOut.mode = internal global i32 0
-@aslOut.lock = internal global i32 0
+@aslOut.buf = weak global [65536 x i8] zeroinitializer
+@aslOut.used = weak global i64 0
+@aslOut.mode = weak global i32 0
+@aslOut.lock = weak global i32 0
 
 define internal void @aslOut.acquire() {
 entry:
