@@ -1,19 +1,20 @@
 (module asl-target-llvm/tests/lowerScaleTest
-  :x [runTests]
+  :x [runTests main]
   :i [(asl-ir/lower :a low)
       (asl-parser/ast :a ast)
       (asl-ir/verify :a vfy)
-      (asl-target-llvm :a llvm)])
-
-(schema PhaseTimes
-  (:f lowerCpuUs Int64)
-  (:f verifyCpuUs Int64))
+      (asl-target-llvm :a llvm)
+      (asl-tools/nativeTest :a nt)
+      (asl-tools/fleet/run :a fr)])
 
 (schema FixtureRun
   (:f failure String)
   (:f exitCode Int64)
   (:f stdout String)
   (:f removed Bool))
+
+fn thisFile -> String
+  "asl/packages/asl-target-llvm/tests/lowerScaleTest.asl"
 
 fn listSource n: Int64 -> String
   (let [(items (stringJoin (map (fn [(i Int64)] -> String "1") (range 0 n)) " "))]
@@ -32,6 +33,9 @@ fn sumRunSource n: Int64 -> String
 
 fn brokenRunSource -> String
   "(module lowerScaleBroken :x [main])\n(fn main [] -> Int64 (lowerScaleUnboundSymbol 1))"
+
+fn sourceOf kind: String n: Int64 -> String
+  (if (= kind "straight") (straightSource n) (listSource n))
 
 fn ! fixtureDirectory -> String
   (str "/tmp/lowerScale_" (stringFromInt64 (procSelf)) "_" (stringFromInt64 (monotonicNs)))
@@ -63,51 +67,46 @@ fn ! runFixture source: String directory: String -> FixtureRun
                 (removed (pathRemove directory))]
             (FixtureRun :failure outcome.failure :exitCode outcome.exitCode :stdout outcome.stdout :removed (ok? removed)))))))
 
-fn ! cpuMicros -> Int64
-  (let [(usageResult (procRusage))]
-    (match usageResult
-      ((err e) (do (assert (ok? usageResult) (str "procRusage failed: " e)) 0))
-      ((ok usage) (+ usage.selfUserUs usage.selfSysUs))))
+; (:m :ref TRAIN-RED-SUITES :do "one measured phase of the lowering pipeline, run in a native child under ASL_GC_STATS=1 so its allocations are counted, not timed: lowerScaleTest red 6 times in node2 trains 2026-11-17..20 on 4000->8000 at most 2.6x because the CPU-time ratio of the two sizes moved with cache contention and allocator state (measured 2.53x serial, 2.84x under a fleet batch); bytes allocated are the same number on an idle or a loaded machine")
+fn ! childMain args: (List String) -> (Result Int64 String)
+  (let [(kind (optionOr (listGet args 0) ""))
+        (n (optionOr (stringToInt64 (optionOr (listGet args 1) "")) -1))]
+    (if (< n 0)
+      (err "usage: lowerScaleTest KIND N")
+      (let [(source (sourceOf kind n))]
+        (match (ast/parse source)
+          ((err e) (do (println "lowerScale child parse failed:" e) (err "child parse failed")))
+          ((ok forms)
+            (match (low/lowerModule forms (low/declPositions source))
+              ((err ds) (do (println "lowerScale child lower diagnostics:" ds) (err "child lowering failed")))
+              ((ok m) (match (vfy/verifySsa m)
+                        ((err ds) (do (println "lowerScale child SSA diagnostics:" ds) (err "child SSA verification failed")))
+                        ((ok _) (do (println (str "lowerScaleChild " kind " " n " lowered")) (ok 0)))))))))))
 
-fn ! measure source: String -> PhaseTimes
-  (measureBurn source 0)
+fn ! main args: (List String) -> (Result Int64 String)
+  (childMain args)
 
-; (:m :ref TRAIN-RED-SUITES :do "CPU work of burnUs microseconds inside a timed window: the stand-in for a load burst that inflates one sample (cache contention and throttling on node2 under a train), done in chunks so the loop depth stays small")
-fn ! burn! untilUs: Int64 acc: Int64 -> Int64
-  (if (>= (cpuMicros) untilUs) acc
-    (burn! untilUs (+ acc (fold (fn [(s Int64) (i Int64)] -> Int64 (+ s (mod (* i 7) 13))) 0 (range 0 20000)))))
+fn statsLine text: String -> String
+  (optionOr (listHead (filter (fn [(line String)] -> Bool (stringStartsWith? line "(:gcStats ")) (stringSplit text "\n"))) "")
 
-fn ! measureBurn source: String burnUs: Int64 -> PhaseTimes
-  (match (ast/parse source)
-    ((err parseError) (PhaseTimes :lowerCpuUs -1 :verifyCpuUs -1))
-    ((ok forms)
-      (let [(positions (low/declPositions source))
-            (startLower (cpuMicros))
-            (_burnt (if (> burnUs 0) (burn! (+ startLower burnUs) 0) 0))
-            (lowered (low/lowerModule forms positions))
-            (endLower (cpuMicros))]
-        (match lowered
-          ((err ds) (do (println "lowerScale lower diagnostic:" ds) (PhaseTimes :lowerCpuUs (- endLower startLower) :verifyCpuUs -1)))
-          ((ok m) (let [(startVerify (cpuMicros))
-                        (verified (vfy/verifySsa m))
-                        (endVerify (cpuMicros))]
-                    (do
-                      (assert (ok? verified) (str "SSA verification failed during scale measurement: " verified))
-                      (PhaseTimes :lowerCpuUs (- endLower startLower) :verifyCpuUs (- endVerify startVerify)))))))))
+fn bytesAllocated line: String -> Int64
+  (let [(tokens (filter (fn [(t String)] -> Bool (not (stringEmpty? t))) (stringSplit line " ")))]
+    (match (listIndexOf tokens ":bytesAllocated")
+      ((some i) (optionOr (stringToInt64 (stringReplace (optionOr (listGet tokens (+ i 1)) "") ")" "")) -1))
+      ((none) -1)))
 
-fn minTimes x: PhaseTimes y: PhaseTimes -> PhaseTimes
-  (PhaseTimes :lowerCpuUs (min x.lowerCpuUs y.lowerCpuUs) :verifyCpuUs (min x.verifyCpuUs y.verifyCpuUs))
-
-; (:m :ref TRAIN-RED-SUITES :do "the two sizes of a ratio are sampled k times in turn (small, large, small, large ...) and each phase keeps its least CPU time: one sample inflated by load no longer decides the ratio, and both sizes see the same machine state; the first large sample carries burnUs of extra work in its lowering window when a test injects one. lowerScaleTest red 6 times in node2 trains 2026-11-17..20 on 4000->8000 at most 2.6x, for units that do not touch lowering (STD-INI) and green on their retries")
-fn ! pairMin srcA: String srcB: String k: Int64 burnUs: Int64 -> (Pair PhaseTimes PhaseTimes)
-  (let [(a (measure srcA))
-        (b (measureBurn srcB burnUs))]
-    (if (<= k 1) (pair a b)
-      (let [(rest (pairMin srcA srcB (- k 1) 0))]
-        (pair (minTimes a (pairFirst rest)) (minTimes b (pairSecond rest))))))
-
-fn samples -> Int64
-  3
+; (:m :ref TRAIN-RED-SUITES :do "bytes the native child allocates to parse, lower and verify a source of n items, read from its one gcStats line; the child is built by nativeTest in run mode, so both sizes execute the same compiled code in a fresh process and load cannot move the figure")
+fn ! runBytes kind: String n: Int64 -> Int64
+  (let [(built (nt/prepareRun (thisFile) (nt/fingerprint)))]
+    (match built.binary
+      ((none) (do (assert false (str "lowerScaleTest builds natively: " built.reason)) -1))
+      ((some bin)
+       (let [(done (fr/runOneLimited (fr/job (list bin kind (stringFromInt64 n)) "." (fr/childEnv (list "ASL_GC_STATS=1"))) (fr/limits 300 4)))
+             (bytes (bytesAllocated (statsLine done.out)))]
+         (do (assert (= done.exit 0) (str kind " " n " run exits 0 (" done.verdict "): " done.out))
+             (assert (stringContains? done.out (str "lowerScaleChild " kind " " (stringFromInt64 n) " lowered")) (str kind " " n " child lowered and verified the whole body: " done.out))
+             (assert (> bytes 0) (str kind " " n " reports bytesAllocated: " done.out))
+             bytes)))))
 
 fn ratio b: Int64 a: Int64 -> Int64
   (/ (* 1000 b) (max 1 a))
@@ -120,43 +119,38 @@ fn measured source: String -> Bool
              ((ok text) true))))
 
 fn ! testLiteralScales -> Bool
-  (let [(warm (measure (listSource 1000)))
-        (medium (measure (listSource 2000)))
-        (lit (pairMin (listSource 4000) (listSource 8000) (samples) 0))
-        (a (pairFirst lit))
-        (b (pairSecond lit))
-        (line (pairMin (straightSource 4000) (straightSource 8000) (samples) 0))
-        (straightA (pairFirst line))
-        (straight (pairSecond line))
-        (lowRatio (/ (* 1000 b.lowerCpuUs) (max 1 a.lowerCpuUs)))
-        (verifyRatio (/ (* 1000 b.verifyCpuUs) (max 1 a.verifyCpuUs)))]
+  (let [(listSmall (runBytes "list" 4000))
+        (listLarge (runBytes "list" 8000))
+        (straightSmall (runBytes "straight" 4000))
+        (straightLarge (runBytes "straight" 8000))
+        (listRatio (ratio listLarge listSmall))
+        (straightRatio (ratio straightLarge straightSmall))]
     (do
-      (println "lowerScale literal phases CPU us, 1000/2000/4000/8000 lower/verify:" warm.lowerCpuUs warm.verifyCpuUs medium.lowerCpuUs medium.verifyCpuUs a.lowerCpuUs a.verifyCpuUs b.lowerCpuUs b.verifyCpuUs "straight 4000/8000 lower/verify:" straightA.lowerCpuUs straightA.verifyCpuUs straight.lowerCpuUs straight.verifyCpuUs)
+      (println "lowerScale bytes list 4000/8000:" listSmall listLarge "straight 4000/8000:" straightSmall straightLarge "ratios" listRatio straightRatio)
       (assert (measured (straightSource 8000)) "8000-expression straight-line source lowers and emits")
-      (assert (and (> a.lowerCpuUs 0) (> b.lowerCpuUs 0)) "literal lowering measurements succeeded")
-      (assert (and (> a.verifyCpuUs 0) (> b.verifyCpuUs 0)) "literal SSA verification measurements succeeded")
-      (assert (<= lowRatio 2600) "lowering 4000->8000 list literal is at most 2.6x")
-      (assert (<= verifyRatio 2600) "SSA verification 4000->8000 list literal is at most 2.6x")
-      (assert (and (> straightA.lowerCpuUs 0) (> straight.lowerCpuUs 0)) "straight-line lowering measurements succeeded")
-      (assert (<= (/ (* 1000 straight.lowerCpuUs) (max 1 straightA.lowerCpuUs)) 2600) "lowering 4000->8000 straight-line body is at most 2.6x")
+      (assert (measured (listSource 8000)) "8000-element list literal source lowers and emits")
+      (assert (and (> listSmall 0) (> listLarge 0)) "both list-literal lowering allocations are measured")
+      (assert (and (> straightSmall 0) (> straightLarge 0)) "both straight-line lowering allocations are measured")
+      (assert (> listLarge listSmall) "the 8000 list literal allocates more than the 4000 one")
+      (assert (> straightLarge straightSmall) "the 8000 straight-line body allocates more than the 4000 one")
+      (assert (> listRatio 1000) (str "the 8000 list literal allocates more than the 4000 one: " (stringFromInt64 listRatio)))
+      (assert (> straightRatio 1000) (str "the 8000 straight-line body allocates more than the 4000 one: " (stringFromInt64 straightRatio)))
+      (assert (<= listRatio 2300) (str "lowering 4000->8000 list literal allocates at most 2.3x, got " (stringFromInt64 listRatio)))
+      (assert (<= straightRatio 2300) (str "lowering 4000->8000 straight-line body allocates at most 2.3x, got " (stringFromInt64 straightRatio)))
       true))
 
-; (:m :ref TRAIN-RED-SUITES :do "the reproduction of the node2 red: the first large sample carries a burst of six times the small size's lowering CPU; that one sample alone puts the ratio past 2.6x, which is what one sample per size did under load, and the least of the samples keeps it under")
-fn ! testOneNoisySample -> Bool
-  (let [(clean (measure (listSource 4000)))
-        (burnUs (* 6 (max 1000 clean.lowerCpuUs)))
-        (single (pairMin (listSource 4000) (listSource 8000) 1 burnUs))
-        (singleA (pairFirst single))
-        (singleB (pairSecond single))
-        (robust (pairMin (listSource 4000) (listSource 8000) (samples) burnUs))
-        (robustA (pairFirst robust))
-        (robustB (pairSecond robust))
-        (singleRatio (ratio singleB.lowerCpuUs singleA.lowerCpuUs))
-        (robustRatio (ratio robustB.lowerCpuUs robustA.lowerCpuUs))]
+; (:m :ref TRAIN-RED-SUITES :do "the deterministic gate is not vacuous: each measured ratio is above 1x and the same byte counts judged against a limit 5% below the measured ratio are red, so a superlinear regression (or a fixed allocator figure) fails the gate instead of passing it")
+fn ! testGateSensitivity -> Bool
+  (let [(small (runBytes "straight" 4000))
+        (large (runBytes "straight" 8000))
+        (measuredRatio (ratio large small))
+        (tightened (- measuredRatio 50))]
     (do
-      (println "lowerScale noisy sample: burn us" burnUs "single ratio" singleRatio "robust ratio" robustRatio)
-      (assert (> singleRatio 2600) (str "one burst-inflated large sample alone is past 2.6x, the single-sample red: " (stringFromInt64 singleRatio)))
-      (assert (<= robustRatio 2600) (str "the least of the samples keeps the 4000->8000 lowering ratio at most 2.6x: " (stringFromInt64 robustRatio)))
+      (println "lowerScale gate sensitivity: small" small "large" large "measured" measuredRatio "tightened" tightened)
+      (assert (and (> small 0) (> large 0)) "both sensitivity allocations are measured")
+      (assert (> measuredRatio 1000) (str "the 8000 body allocates more than the 4000 body: " (stringFromInt64 measuredRatio)))
+      (assert (not (<= (* large 1000) (* small tightened))) (str "a limit 5% under the measured ratio is red: " (stringFromInt64 tightened)))
+      (assert (<= (* large 1000) (* small (+ measuredRatio 1))) (str "the measured ratio passes its own limit: " (stringFromInt64 measuredRatio)))
       true))
 
 fn ! testSumRuns -> Bool
@@ -184,6 +178,6 @@ fn ! runTests -> Bool
   (do
     (assert (testFailedFixtureRemoved) "runtime fixture is removed after a failed compile")
     (assert (testLiteralScales) "list literal and straight-line lowering/verification scaling")
-    (assert (testOneNoisySample) "one load-inflated sample does not decide the scaling ratio")
+    (assert (testGateSensitivity) "the allocation gate is sensitive and not vacuous")
     (assert (testSumRuns) "6000-element all-ones list compiles, runs, and prints its sum")
     true)
