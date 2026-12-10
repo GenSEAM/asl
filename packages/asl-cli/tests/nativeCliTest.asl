@@ -1,6 +1,6 @@
 (module asl-cli/tests/nativeCliTest
   :x [runTests normalize telemetry? caseJob cliEnv Case caseLine readCases prepareSweep!]
-  :i [(asl-tools/fleet/run :a run) (asl-tools/nativeTest :a nt) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/asl1Cache :a ac)])
+  :i [(asl-tools/fleet/run :a run) (asl-tools/nativeTest :a nt) (asl/packages/asl-cli/src/nativeCli :a nc) (asl/packages/asl-cli/src/asl1Cache :a ac) (asl/packages/asl-cli/tests/poolRows :a pr)])
 
 (schema Case
   (:f id String)
@@ -78,8 +78,9 @@ fn readCases text: String -> (Result (List Case) String)
         (ok (list)) (stringLines text))
 
 fn telemetry? line: String -> Bool
-  (listAny? (fn [(p String)] -> Bool (stringStartsWith? line p))
-            (list "NATIVE-SELF " "NATIVE-PRELUDE-" "NATIVE-MODULE-PHASE" "NATIVE-CACHE " "NATIVE-WORKERS " "NATIVE-EVAL"))
+  (or (pr/poolRow? line)
+      (listAny? (fn [(p String)] -> Bool (stringStartsWith? line p))
+                (list "NATIVE-SELF " "NATIVE-PRELUDE-" "NATIVE-MODULE-PHASE" "NATIVE-CACHE " "NATIVE-WORKERS " "NATIVE-EVAL")))
 
 ; (:m :ref INBOX-RELEASE-PIN :do "the version banner carries the release tag and commit of the tree under test, which change with every commit; the line keeps its banner and the word release, the tag and commit are masked to $RELEASE (releaseTest pins their values)")
 fn releaseMask line: String -> String

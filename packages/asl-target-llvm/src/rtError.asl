@@ -117,13 +117,13 @@ fn constants -> (List String)
 fn outBufBytes -> Int64
   65536
 
-; (:m :ref PRINT-BUFFERED :do "stdout of print and println goes through one 64 KiB buffer instead of one write(2) per call (hexyl: about 15% of samples, 1M syscalls at 16 MiB); its first use asks isatty(1) once, so a terminal gets each line as it ends while a pipe or file gets full blocks, and registers the flush with atexit; a spin lock keeps parMap workers that print from tearing the buffer; so every exit() path (main returning, rterr.raise, gcFloorFail) writes it; every stderr write through rterr.writeAll flushes it first, so error text keeps its place after the output that came before it; an atexit that fails turns the buffer off (mode 4, every put writes through) rather than risk losing output")
+; (:m :ref PRINT-BUFFERED :do "stdout of print and println goes through one 64 KiB buffer instead of one write(2) per call (hexyl: about 15% of samples, 1M syscalls at 16 MiB); its first use asks isatty(1) once, so a terminal gets each line as it ends while a pipe or file gets full blocks, and registers the flush with atexit; a spin lock keeps parMap workers that print from tearing the buffer; so every exit() path (main returning, rterr.raise, gcFloorFail) writes it; every stderr write through rterr.writeAll flushes it first, so error text keeps its place after the output that came before it; an atexit that fails turns the buffer off (mode 4, every put writes through) rather than risk losing output. The buffer, its length, its mode and its lock are weak globals, so a multi-module program has one buffer the linker picks once, not one per module flushed at exit in registration order (a piped run of the CLI printed a receipt from one module after two suites from another); the atexit handler each module registers flushes that same buffer, so a repeated flush is a no-op")
 fn outBufLlvm -> (List String)
   (list
-    (str "@aslOut.buf = internal global [" (outBufBytes) " x i8] zeroinitializer")
-    "@aslOut.used = internal global i64 0"
-    "@aslOut.mode = internal global i32 0"
-    "@aslOut.lock = internal global i32 0"
+    (str "@aslOut.buf = weak global [" (outBufBytes) " x i8] zeroinitializer")
+    "@aslOut.used = weak global i64 0"
+    "@aslOut.mode = weak global i32 0"
+    "@aslOut.lock = weak global i32 0"
     ""
     "define internal void @aslOut.acquire() {"
     "entry:"
