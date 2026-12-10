@@ -26,10 +26,14 @@ fn emitLlvmProgram m: irTy/SsaModule entry: String -> (Result String (List irTy/
   (emitRouted (ar/routeModule (opt/nativePrelude m)) (fn [(r irTy/SsaModule)] -> (Result String (List irTy/IrDiag)) (ssa/emitLlvmProgram (opt/hoistConstants r) entry)))
 
 fn emitLlvmModuleFor facts: libc/TripleFacts m: irTy/SsaModule -> (Result String (List irTy/IrDiag))
-  (emitRouted (routeFor facts (opt/nativePrelude m)) (fn [(r irTy/SsaModule)] -> (Result String (List irTy/IrDiag)) (ssa/emitLlvmModule (opt/hoistConstants r))))
+  (match (emitRouted (routeFor facts (opt/nativePrelude m)) (fn [(r irTy/SsaModule)] -> (Result String (List irTy/IrDiag)) (ssa/emitLlvmModule (opt/hoistConstants r))))
+    ((err ds) (err ds))
+    ((ok text) (ok (target/lowerLlvmText text (target/nativeTargetFacts facts.triple)))))
 
 fn emitLlvmProgramFor facts: libc/TripleFacts m: irTy/SsaModule entry: String -> (Result String (List irTy/IrDiag))
-  (emitRouted (routeFor facts (opt/nativePrelude m)) (fn [(r irTy/SsaModule)] -> (Result String (List irTy/IrDiag)) (ssa/emitLlvmProgram (opt/hoistConstants r) entry)))
+  (match (emitRouted (routeFor facts (opt/nativePrelude m)) (fn [(r irTy/SsaModule)] -> (Result String (List irTy/IrDiag)) (ssa/emitLlvmProgram (opt/hoistConstants r) entry)))
+    ((err ds) (err ds))
+    ((ok text) (ok (target/lowerLlvmText text (target/nativeTargetFacts facts.triple)))))
 
 fn emitLlvmModuleForTarget facts: libc/TripleFacts targetFacts: target/TargetFacts m: irTy/SsaModule -> (Result String (List irTy/IrDiag))
   (match (emitRouted (routeForTarget facts m) (fn [(r irTy/SsaModule)] -> (Result String (List irTy/IrDiag)) (if (target/isWasm32 targetFacts) (ssa/emitLlvmModuleWasm32 r) (ssa/emitLlvmModule r))))
@@ -113,7 +117,10 @@ fn ! emitLlvmProgramNativeIn! m: irTy/SsaModule entry: String mode: String targe
                                          ((ok done) (ok done))))))
                         (else (err (list (irTy/makeIrDiag "ERR_LLVM_RC_MODE" (str "the RC mode (asl1 build --rc, .asl.config.asn :native :rc) must be 0, 1, asan, notrace, notraceStats, asanNotrace or allocProfile, got " mode) "asl-target-llvm")))))))
       ((err ds) (err ds))
-      ((ok text) (ok (rc/sanitized (if (or (= mode "") (= mode "0")) text (rc/routeArrayAlloc text)) (or (= mode "asan") (= mode "asanNotrace")))))))
+      ((ok text)
+        (let [(san (rc/sanitized (if (or (= mode "") (= mode "0")) text (rc/routeArrayAlloc text)) (or (= mode "asan") (= mode "asanNotrace"))))
+              (effTarget (if (and (= target "") (= (optionOr (envGet "OS") "") "Windows_NT")) "windows-x86_64" target))]
+          (ok (if (stringStartsWith? effTarget "windows-") (target/lowerLlvmText san (target/nativeTargetFacts effTarget)) san))))))
 
 fn routeFor facts: libc/TripleFacts m: irTy/SsaModule -> (Result rt/Routed (List irTy/IrDiag))
   (routeForWith (llr/features) facts m)

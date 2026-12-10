@@ -110,7 +110,7 @@ fn ! fingerprintFor root: String key: String -> (Result String String)
 
 ; (:m :ref RV1 :do "a seed key other than the host's is cut by cross emission: the host fixpoint compiler builds asl1 with --target and the runtime emitters write their modules with --target, the libc.asl triple paired here")
 fn crossTargets -> (List (Pair String String))
-  (list (pair "aarch64-unknown-linux-gnu" "linux-aarch64") (pair "x86_64-unknown-linux-gnu" "linux-x86_64"))
+  (list (pair "aarch64-unknown-linux-gnu" "linux-aarch64") (pair "x86_64-unknown-linux-gnu" "linux-x86_64") (pair "x86_64-pc-windows-msvc" "windows-x86_64"))
 
 fn crossTarget key: String -> (Option String)
   (optionMap pairSecond (listFind (fn [(p (Pair String String))] -> Bool (= (pairFirst p) key)) (crossTargets)))

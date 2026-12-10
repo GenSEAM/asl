@@ -1,0 +1,77 @@
+(module asl-tools/coord/tests/advisoryReviewTest
+  :x [runTests]
+  :i [(asl-tools/fleet/run :a fr) (asl-tools/coord/tests/fixtures/pipeFix :a pf)])
+
+; (:m :ref COND-TRACK :do "the advisory second opinion of the review stage through the real stage child and a fixture reviewer argv: a red on a high-sev unit blocks with its (:review ...) row, a red on a low-sev unit is recorded and the unit proceeds, a reviewer silent past :deadlineS writes a skipped row naming the deadline and the unit proceeds, advisory off writes no row, and the advisory stage asks a lane of the existing lane table and prints its verdict; the mutant that treats a timeout as green loses the skip row")
+fn ! script! root: String name: String body: String -> String
+  (let [(p (str root "/" name ".sh"))
+        (w (fileWrite p (str "#!/bin/sh\n" body "\n")))
+        (c (fr/shellOut (str "chmod 755 " p) 60000))]
+    (if (ok? w) p ""))
+
+fn ! auto! root: String on: Bool deadlineS: Int64 minSev: String reviewer: String -> Bool
+  (ok? (fileWrite (str root "/store/automation.asn")
+    (str "(:auto :id \"advisoryReview\" :on " (if on "true" "false") " :dry false :thresholds (:deadlineS " (stringFromInt64 deadlineS) " :minSev " minSev " :reviewer \"" reviewer "\") :method \"test\" :date \"2026-12-07\")\n")))
+
+fn ! risk! root: String id: String sev: String -> Bool
+  (ok? (fileWrite (str root "/store/tasks/" id ".risk") (str sev "\n")))
+
+fn ! has? lines: (List String) text: String -> Bool
+  (listAny? (fn [(l String)] -> Bool (stringContains? l text)) lines)
+
+fn ! runTests -> Bool
+  (let [(root (pf/scratch "advisoryReview" "w"))
+        (_ (pf/cleanup root))
+        (repo (pf/repoIn root))
+        (prep (pf/prepare! root))
+        (hub (pf/startHub! root))
+        (env (pf/envFor root))
+        (red (script! root "red" "echo '(:verdict :fail :defects (\"advisory defect\") :model \"fixture\")'"))
+        (green (script! root "green" "echo '(:verdict :pass :defects () :model \"fixture\")'"))
+        (silent (script! root "silent" "sleep 10"))
+        (uH (pf/unitIn "AH" (pf/gate1)))
+        (uL (pf/unitIn "AL" (pf/gate1)))
+        (uS (pf/unitIn "AS" (pf/gate1)))
+        (uO (pf/unitIn "AO" (pf/gate1)))
+        (uG (pf/unitIn "AG" (pf/gate1)))
+        (wtH (pf/seedUnit! root uH "reviewing" "impl.txt"))
+        (wtL (pf/seedUnit! root uL "reviewing" "impl.txt"))
+        (wtS (pf/seedUnit! root uS "reviewing" "impl.txt"))
+        (wtO (pf/seedUnit! root uO "reviewing" "impl.txt"))
+        (wtG (pf/seedUnit! root uG "reviewing" "impl.txt"))
+        (rcpts (and (pf/receiptFor! root "AH") (and (pf/receiptFor! root "AL") (and (pf/receiptFor! root "AS") (and (pf/receiptFor! root "AO") (pf/receiptFor! root "AG"))))))
+        (_ (risk! root "AH" "high"))
+        (_ (risk! root "AL" "low"))
+        (_ (risk! root "AS" "high"))
+        (_ (risk! root "AO" "high"))
+        (_ (risk! root "AG" "high"))
+        (dir (str root "/store"))
+        (_ (auto! root true 2 "high" red))
+        (dH (pf/stageChild! root "review" "AH" (list) env 600))
+        (resH (pf/readResOf! root "AH" "review"))
+        (_ (auto! root true 2 "high" red))
+        (dL (pf/stageChild! root "review" "AL" (list) env 600))
+        (resL (pf/readResOf! root "AL" "review"))
+        (_ (auto! root true 2 "high" silent))
+        (dS (pf/stageChild! root "review" "AS" (list) env 600))
+        (resS (pf/readResOf! root "AS" "review"))
+        (_ (auto! root false 2 "high" red))
+        (dO (pf/stageChild! root "review" "AO" (list) env 600))
+        (resO (pf/readResOf! root "AO" "review"))
+        (_ (auto! root true 2 "high" green))
+        (dG (pf/stageChild! root "advisory" "AG" (list) env 600))
+        (j (pf/journalLines dir))
+        (_ (pf/stopHub! hub))
+        (_ (pf/cleanup root))]
+    (do (assert (and (not (stringEmpty? repo)) (and prep (and (> hub 0) (and rcpts (and (not (stringEmpty? wtH)) (and (not (stringEmpty? wtL)) (and (not (stringEmpty? wtS)) (and (not (stringEmpty? wtO)) (not (stringEmpty? wtG)))))))))) "fixture: repo, store, hub, five reviewing units with receipts")
+        (assert (and (= dH.exit 0) (and (= dL.exit 0) (and (= dS.exit 0) (= dO.exit 0)))) "the review stage children exit 0")
+        (assert (= (pf/verdictOf resH) "block") (str "a red advisory on a high-sev unit blocks: " (pf/verdictOf resH) " " (pf/sigOf resH)))
+        (assert (has? j "(:review :unit \"AH\" :state red") (str "the red verdict row is recorded: " (stringJoin j " | ")))
+        (assert (= (pf/verdictOf resL) "pass") (str "a red advisory on a low-sev unit is advisory only: " (pf/verdictOf resL) " " (pf/sigOf resL)))
+        (assert (has? j "(:review :unit \"AL\" :state red") "the low-sev red is still recorded")
+        (assert (= (pf/verdictOf resS) "pass") (str "a silent reviewer past the deadline lets the unit proceed: " (pf/verdictOf resS) " " (pf/sigOf resS)))
+        (assert (has? j "(:review :unit \"AS\" :state skipped :why \"timeout\" :deadlineS 2") (str "the skip row names the deadline waited: " (stringJoin j " | ")))
+        (assert (= (pf/verdictOf resO) "pass") (str "advisory off lets the unit proceed: " (pf/verdictOf resO)))
+        (assert (not (has? j "(:review :unit \"AO\"")) "advisory off writes no row")
+        (assert (stringContains? dG.out "(:verdict :pass") (str "the advisory stage asks a lane and prints its verdict: " dG.out))
+        true))

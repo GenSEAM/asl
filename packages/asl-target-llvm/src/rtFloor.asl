@@ -15,7 +15,7 @@ fn messageMax -> Int64
 fn lineBytes -> Int64
   (+ (codeMax) (+ (messageMax) 4))
 
-fn writeAllText errno: String eintr: Int64 -> String
+fn writeAllText errno: String eintr: Int64 win: Bool -> String
   (stringJoin
     (list "define internal void @rtFloor.writeAll(ptr %p, i64 %n) {"
           "entry:"
@@ -26,7 +26,12 @@ fn writeAllText errno: String eintr: Int64 -> String
           "  %done = icmp sle i64 %left, 0"
           "  br i1 %done, label %out, label %write"
           "write:"
-          "  %w = call i64 @write(i32 2, ptr %at, i64 %left)"
+          (if win
+            "  %chunk = call i64 @llvm.umin.i64(i64 %left, i64 2147483647)
+  %chunk32 = trunc i64 %chunk to i32
+  %w32 = call i32 @_write(i32 2, ptr %at, i32 %chunk32)
+  %w = sext i32 %w32 to i64"
+            "  %w = call i64 @write(i32 2, ptr %at, i64 %left)")
           "  %failed = icmp slt i64 %w, 0"
           "  br i1 %failed, label %error, label %wrote"
           "error:"
@@ -81,21 +86,23 @@ fn failText -> String
           "}")
     "\n")
 
-fn declLines errno: String -> (List String)
-  (list "declare i64 @write(i32, ptr, i64)" "declare i64 @strlen(ptr)" (str "declare ptr @" errno "()") "declare void @exit(i32) noreturn"
+fn declLines errno: String win: Bool -> (List String)
+  (list (if win "declare i32 @_write(i32, ptr, i32)" "declare i64 @write(i32, ptr, i64)")
+        "declare i64 @strlen(ptr)" (str "declare ptr @" errno "()") "declare void @exit(i32) noreturn"
         "declare i64 @llvm.umin.i64(i64, i64)" "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
 
 fn floorText facts: libc/TripleFacts -> (Result String String)
-  (match (libc/libcConst facts "EINTR")
-    ((none) (err (str "ERR_LLVM_RTFLOOR: libc.asl has no EINTR for " facts.triple)))
-    ((some eintr)
-      (if (stringEmpty? facts.errnoAccessor)
-        (err (str "ERR_LLVM_RTFLOOR: libc.asl names no errno accessor for " facts.triple))
-        (ok (str "source_filename = \"aslRtFloor\"\n\n"
-                 (stringJoin (list "@gcFloorGuard = weak global ptr null, align 8" "@gcFloorRaise = weak global ptr null, align 8" "" (failText) "" (writeAllText facts.errnoAccessor eintr) ""
-                                   (stringJoin (declLines facts.errnoAccessor) "\n"))
-                             "\n")
-                 "\n")))))
+  (let [(win (stringStartsWith? facts.triple "windows-"))]
+    (match (libc/libcConst facts "EINTR")
+      ((none) (err (str "ERR_LLVM_RTFLOOR: libc.asl has no EINTR for " facts.triple)))
+      ((some eintr)
+        (if (stringEmpty? facts.errnoAccessor)
+          (err (str "ERR_LLVM_RTFLOOR: libc.asl names no errno accessor for " facts.triple))
+          (ok (str "source_filename = \"aslRtFloor\"\n\n"
+                   (stringJoin (list "@gcFloorGuard = weak global ptr null, align 8" "@gcFloorRaise = weak global ptr null, align 8" "" (failText) "" (writeAllText facts.errnoAccessor eintr win) ""
+                                     (stringJoin (declLines facts.errnoAccessor win) "\n"))
+                               "\n")
+                   "\n"))))))
 
 fn ! main args: (List String) -> (Result Int64 String)
   (let [(chosen (gr/targetArgs! args))

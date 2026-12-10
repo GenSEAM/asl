@@ -70,7 +70,9 @@ fn entryParts target: target/TargetFacts -> (List String)
            "  %plain = icmp eq ptr %g, null\n  br i1 %plain, label %unguarded, label %guarded\n"
            "unguarded:\n  %m0 = " (call "markPhase" "") "\n  br label %sweep\n"
            "guarded:\n  %get = load ptr, ptr %g\n  %setp = getelementptr inbounds i8, ptr %g, i64 8\n  %set = load ptr, ptr %setp\n  %prev = call ptr %get()\n"
-           "  %jumped = call i32 @setjmp(ptr %jb)\n  %first = icmp eq i32 %jumped, 0\n  br i1 %first, label %armed, label %caught\n"
+           (if (target/usesVirtualAlloc target)
+             "  %jumped = call i32 @_setjmp(ptr %jb, ptr null)\n  %first = icmp eq i32 %jumped, 0\n  br i1 %first, label %armed, label %caught\n"
+             "  %jumped = call i32 @setjmp(ptr %jb)\n  %first = icmp eq i32 %jumped, 0\n  br i1 %first, label %armed, label %caught\n")
            "armed:\n  call void %set(ptr %jb)\n  %m1 = " (call "markPhase" "") "\n  call void %set(ptr %prev)\n  br label %sweep\n"
            "caught:\n  %a = " (call "abortMark" "") "\n  call void %set(ptr %prev)\n  %rp = getelementptr inbounds i8, ptr %g, i64 16\n  %rethrow = load ptr, ptr %rp\n"
            "  call void %rethrow()\n  unreachable\n"
@@ -88,10 +90,15 @@ fn entryParts target: target/TargetFacts -> (List String)
       "@gcAsl.failBuf = internal global [1024 x i8] zeroinitializer, align 1"))
 
 fn extraDecls target: target/TargetFacts -> (List String)
-  (if (target/isWasm32 target)
-    (list "declare void @gcMutatorRoots(ptr)" "declare void @qsort(ptr, i64, i64, ptr)" "declare i64 @llvm.cttz.i64(i64, i1)")
-    (list "@gcFloorGuard = external global ptr" "declare i32 @setjmp(ptr) returns_twice" "declare void @gcMutatorRoots(ptr)" "declare void @qsort(ptr, i64, i64, ptr)"
-          "declare i32 @atexit(ptr)" "declare i64 @llvm.cttz.i64(i64, i1)"))
+  (cond
+    ((target/isWasm32 target)
+      (list "declare void @gcMutatorRoots(ptr)" "declare void @qsort(ptr, i64, i64, ptr)" "declare i64 @llvm.cttz.i64(i64, i1)"))
+    ((target/usesVirtualAlloc target)
+      (list "@gcFloorGuard = external global ptr" "declare i32 @_setjmp(ptr, ptr) returns_twice" "declare void @gcMutatorRoots(ptr)" "declare void @qsort(ptr, i64, i64, ptr)"
+            "declare i32 @atexit(ptr)" "declare i64 @llvm.cttz.i64(i64, i1)"))
+    (else
+      (list "@gcFloorGuard = external global ptr" "declare i32 @setjmp(ptr) returns_twice" "declare void @gcMutatorRoots(ptr)" "declare void @qsort(ptr, i64, i64, ptr)"
+            "declare i32 @atexit(ptr)" "declare i64 @llvm.cttz.i64(i64, i1)")))
 
 fn declares? lines: (List String) decl: String -> Bool
   (let [(at (optionOr (stringIndexOf decl "@") 0))
@@ -159,14 +166,17 @@ fn hostTriple uname: String -> String
       ((and (= os "Darwin") (= machine "arm64")) "darwin-arm64")
       ((and (= os "Linux") (= machine "x86_64")) "linux-x86_64")
       ((and (= os "Linux") (or (= machine "aarch64") (= machine "arm64"))) "linux-aarch64")
+      ((and (or (= os "Windows") (or (= os "Windows_NT") (or (stringStartsWith? os "MINGW64_NT") (stringStartsWith? os "MSYS_NT")))) (or (= machine "x86_64") (= machine "AMD64"))) "windows-x86_64")
       (else "")))
 
 ; (:m :ref RV1 :do "an emitter run with --target TRIPLE writes its module for that libc.asl triple, else for the host uname reports; the pair is the triple and the args left once --target and its value are dropped")
 fn ! targetArgs! args: (List String) -> (Pair String (List String))
   (match (listIndexOf args "--target")
     ((some i) (pair (optionOr (listGet args (+ i 1)) "") (listAppend (listTake args i) (listDrop args (+ i 2)))))
-    ((none) (let [(out (processRun "uname -s -m"))]
-              (pair (if (and (= out.exitCode 0) (not (stringEmpty? (hostTriple out.stdout)))) (hostTriple out.stdout) (str "uname -s -m exit " out.exitCode ": " (stringTrim out.stdout))) args))))
+    ((none) (if (= (optionOr (envGet "OS") "") "Windows_NT")
+              (pair "windows-x86_64" args)
+              (let [(out (processRun "uname -s -m"))]
+                (pair (if (and (= out.exitCode 0) (not (stringEmpty? (hostTriple out.stdout)))) (hostTriple out.stdout) (str "uname -s -m exit " out.exitCode ": " (stringTrim out.stdout))) args)))))
 
 fn ! main args: (List String) -> (Result Int64 String)
   (let [(chosen (targetArgs! args))

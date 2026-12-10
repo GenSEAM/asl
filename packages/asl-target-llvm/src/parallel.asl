@@ -238,6 +238,15 @@ fn parFactNames -> (List String)
   (list "_SC_NPROCESSORS_ONLN" "SIGPIPE" "SIGINT" "SIGTERM" "SIGKILL" "SIG_DFL" "POLLIN" "POLLHUP" "POLLERR" "EINTR" "EAGAIN"
         "pollfd.size" "pollfd.fd" "pollfd.events" "pollfd.revents")
 
+fn windowsParFactNames -> (List String)
+  (list "SYSTEM_INFO.size" "SYSTEM_INFO.dwNumberOfProcessors")
+
+fn winTriple? triple: String -> Bool
+  (stringStartsWith? triple "windows-")
+
+fn winCtx? c: ParCtx -> Bool
+  (= c.errno "_errno")
+
 fn factOf facts: libc/TripleFacts name: String -> (Option Int64)
   (let [(dot (stringIndexOf name "."))]
     (match dot
@@ -252,18 +261,20 @@ fn factOf facts: libc/TripleFacts name: String -> (Option Int64)
               ((none) (none))))))))
 
 fn parFacts facts: libc/TripleFacts -> (Result (Map String Int64) String)
-  (let [(resolved (fold (fn [(acc (Result (Map String Int64) String)) (n String)] -> (Result (Map String Int64) String)
+  (let [(isWin (winTriple? facts.triple))
+        (names (if isWin (windowsParFactNames) (parFactNames)))
+        (resolved (fold (fn [(acc (Result (Map String Int64) String)) (n String)] -> (Result (Map String Int64) String)
                           (match acc
                             ((err e) (err e))
                             ((ok m) (match (factOf facts n)
                                       ((some v) (ok (mapSet m n v)))
                                       ((none) (err (str "libc.asl has no " n " for " facts.triple)))))))
-                        (ok (mapEmpty)) (parFactNames)))]
+                        (ok (mapEmpty)) names))]
     (match resolved
       ((err e) (err e))
       ((ok m)
         (cond
-          ((!= (optionOr (mapGet m "pollfd.revents") 0) (+ (optionOr (mapGet m "pollfd.events") 0) 2))
+          ((and (not isWin) (!= (optionOr (mapGet m "pollfd.revents") 0) (+ (optionOr (mapGet m "pollfd.events") 0) 2)))
             (err (str "pollfd.revents does not follow pollfd.events by 2 bytes on " facts.triple)))
           ((stringEmpty? facts.errnoAccessor) (err (str "libc.asl names no errno accessor for " facts.triple)))
           (else (ok m))))))
@@ -291,18 +302,25 @@ fn helperExterns -> (List ty/SsaExtern)
 
 fn parExterns facts: libc/TripleFacts -> (List ty/SsaExtern)
   (let [(t (fn [(name String) (params (List ty/SsaTy)) (ret ty/SsaTy)] -> ty/SsaExtern (ty/ssaExternTyped name params ret)))]
-    (listAppend (helperExterns)
-      (list (t "malloc" (list (i64)) (ptr)) (t "calloc" (list (i64) (i64)) (ptr)) (t "realloc" (list (ptr) (i64)) (ptr)) (t "free" (list (ptr)) (i64))
-            (t "memcpy" (list (ptr) (ptr) (i64)) (ptr)) (t "memcmp" (list (ptr) (ptr) (i64)) (i32)) (t "strlen" (list (ptr)) (i64)) (t "strcmp" (list (ptr) (ptr)) (i32))
-            (t "getenv" (list (ptr)) (ptr)) (t "sysconf" (list (i32)) (i64)) (t facts.errnoAccessor (list) (ptr))
-            (t "pipe" (list (ptr)) (i32)) (t "fork" (list) (i32)) (t "_exit" (list (i32)) (i64)) (t "fflush" (list (ptr)) (i32))
-            (t "close" (list (i32)) (i32)) (t "read" (list (i32) (ptr) (i64)) (i64)) (t "write" (list (i32) (ptr) (i64)) (i64))
-            (t "poll" (list (ptr) (i64) (i32)) (i32)) (t "kill" (list (i32) (i32)) (i32)) (t "waitpid" (list (i32) (ptr) (i32)) (i32)) (t "signal" (list (i32) (ptr)) (ptr))
-            (t "setjmp" (list (ptr)) (i32)) (t "aslErrorHandlerSet" (list (ptr)) (i64)) (t "aslErrorHandlerGet" (list) (ptr))
-            (ty/ssaExternVariadic "aslError" (list (ptr) (ptr)) (i64)) (ty/ssaExternVariadic "snprintf" (list (ptr) (i64) (ptr)) (i32))
-            (t "valToCStr" (list (val) (i32)) (ptr)) (t "symName" (list (i32)) (ptr)) (t "intern" (list (ptr) (i64)) (i32)) (t "tagName" (list (i32)) (ptr))
-            (t "mkStr" (list (ptr) (i64)) (val)) (t "mkBytes" (list (ptr) (i64)) (val)) (t "mkCtor" (list (i32) (i32)) (val))
-            (ty/ssaExternNative "gcWillAllocate" (list (i64)) (i64)) (t "gcAccount" (list (ptr) (i64)) (i64)))))
+    (if (winTriple? facts.triple)
+      (listAppend (helperExterns)
+        (list (t "calloc" (list (i64) (i64)) (ptr)) (t "free" (list (ptr)) (i64))
+              (t "getenv" (list (ptr)) (ptr)) (t "GetSystemInfo" (list (ptr)) (i64))
+              (t "_setjmp" (list (ptr) (ptr)) (i32)) (t "aslErrorHandlerSet" (list (ptr)) (i64)) (t "aslErrorHandlerGet" (list) (ptr))
+              (ty/ssaExternVariadic "aslError" (list (ptr) (ptr)) (i64)) (ty/ssaExternVariadic "snprintf" (list (ptr) (i64) (ptr)) (i32))
+              (t "valToCStr" (list (val) (i32)) (ptr)) (t "tagName" (list (i32)) (ptr))))
+      (listAppend (helperExterns)
+        (list (t "malloc" (list (i64)) (ptr)) (t "calloc" (list (i64) (i64)) (ptr)) (t "realloc" (list (ptr) (i64)) (ptr)) (t "free" (list (ptr)) (i64))
+              (t "memcpy" (list (ptr) (ptr) (i64)) (ptr)) (t "memcmp" (list (ptr) (ptr) (i64)) (i32)) (t "strlen" (list (ptr)) (i64)) (t "strcmp" (list (ptr) (ptr)) (i32))
+              (t "getenv" (list (ptr)) (ptr)) (t "sysconf" (list (i32)) (i64)) (t facts.errnoAccessor (list) (ptr))
+              (t "pipe" (list (ptr)) (i32)) (t "fork" (list) (i32)) (t "_exit" (list (i32)) (i64)) (t "fflush" (list (ptr)) (i32))
+              (t "close" (list (i32)) (i32)) (t "read" (list (i32) (ptr) (i64)) (i64)) (t "write" (list (i32) (ptr) (i64)) (i64))
+              (t "poll" (list (ptr) (i64) (i32)) (i32)) (t "kill" (list (i32) (i32)) (i32)) (t "waitpid" (list (i32) (ptr) (i32)) (i32)) (t "signal" (list (i32) (ptr)) (ptr))
+              (t "setjmp" (list (ptr)) (i32)) (t "aslErrorHandlerSet" (list (ptr)) (i64)) (t "aslErrorHandlerGet" (list) (ptr))
+              (ty/ssaExternVariadic "aslError" (list (ptr) (ptr)) (i64)) (ty/ssaExternVariadic "snprintf" (list (ptr) (i64) (ptr)) (i32))
+              (t "valToCStr" (list (val) (i32)) (ptr)) (t "symName" (list (i32)) (ptr)) (t "intern" (list (ptr) (i64)) (i32)) (t "tagName" (list (i32)) (ptr))
+              (t "mkStr" (list (ptr) (i64)) (val)) (t "mkBytes" (list (ptr) (i64)) (val)) (t "mkCtor" (list (i32) (i32)) (val))
+              (ty/ssaExternNative "gcWillAllocate" (list (i64)) (i64)) (t "gcAccount" (list (ptr) (i64)) (i64))))))
 
 fn parGlobals -> (List ty/SsaGlobal)
   (list (ty/ssaGlobal (pn "keyTable") (pn "keyTableInit")))
@@ -313,10 +331,21 @@ fn errnoFn c: ParCtx -> ty/SsaFunction
     (list (block "entry" (list (ex "p" (ptr) c.errno (list)) (p2i "a" "p") (ldS32 "e" "a" 0)) (returnTerm "e"))))
 
 fn cpuCountFn c: ParCtx -> ty/SsaFunction
-  (function "cpuCount" (list) (i64)
-    (list (block "entry" (list (k32 "name" (kf c "_SC_NPROCESSORS_ONLN")) (ex "n" (i64) "sysconf" (list "name")) (cmpK "good" "geInt" "n" 1)) (branch "good" "online" "guess"))
-          (block "online" (list) (returnTerm "n"))
-          (block "guess" (list (k "four" 4)) (returnTerm "four"))))
+  (if (winCtx? c)
+    (function "cpuCount" (list) (i64)
+      (list (block "entry" (list (k "one" 1) (k "sz" (kf c "SYSTEM_INFO.size")) (ex "buf" (ptr) "calloc" (list "one" "sz"))
+                                 (pr "nul" (i1) "rawPtrIsNull" (list "buf")))
+              (branch "nul" "guess" "query"))
+            (block "query" (list (ex "ign" (i64) "GetSystemInfo" (list "buf")) (p2i "bi" "buf")
+                                 (ldU32 "n" "bi" (kf c "SYSTEM_INFO.dwNumberOfProcessors"))
+                                 (ex "fr" (i64) "free" (list "buf")) (cmpK "good" "geInt" "n" 1))
+              (branch "good" "online" "guess"))
+            (block "online" (list) (returnTerm "n"))
+            (block "guess" (list (k "four" 4)) (returnTerm "four"))))
+    (function "cpuCount" (list) (i64)
+      (list (block "entry" (list (k32 "name" (kf c "_SC_NPROCESSORS_ONLN")) (ex "n" (i64) "sysconf" (list "name")) (cmpK "good" "geInt" "n" 1)) (branch "good" "online" "guess"))
+            (block "online" (list) (returnTerm "n"))
+            (block "guess" (list (k "four" 4)) (returnTerm "four")))))
 
 fn forcedFn c: ParCtx -> ty/SsaFunction
   (function "forced" (list) (i1)
@@ -749,8 +778,10 @@ fn seqMapFn c: ParCtx -> ty/SsaFunction
                          (pr "memNull" (i1) "rawPtrIsNull" (list "mem")))
           (branch "memNull" "oom" "setup"))
         (raiseB c "oom" (list) "ERR_OOM" "parMap sequential state" (list))
-        (block "setup" (list (p2i "memI" "mem") (addK "idxAt" "memI" jb) (addK "causeAt" "memI" (+ jb 8)) (ex "handled" (i64) "aslErrorHandlerSet" (list "mem"))
-                         (ex "jumped" (i32) "setjmp" (list "mem")) (w64 "jumped64" "jumped") (cmp "caught" "neInt" "jumped64" "z"))
+        (block "setup" (listAppend (list (p2i "memI" "mem") (addK "idxAt" "memI" jb) (addK "causeAt" "memI" (+ jb 8)) (ex "handled" (i64) "aslErrorHandlerSet" (list "mem")))
+                                   (if (winCtx? c)
+                                     (list (i2p "nilFrame" "z") (ex "jumped" (i32) "_setjmp" (list "mem" "nilFrame")) (w64 "jumped64" "jumped") (cmp "caught" "neInt" "jumped64" "z"))
+                                     (list (ex "jumped" (i32) "setjmp" (list "mem")) (w64 "jumped64" "jumped") (cmp "caught" "neInt" "jumped64" "z"))))
           (branch "caught" "failed" "begin"))
         (block "begin" (list (nilV "nil")) (jump "loop" (list "xs" "nil" "z")))
         (paramBlock "loop" (list (pV "cur") (pV "out") (pI "i")) (list (en "empty" (i1) "listEmpty?" (list "cur"))) (branch "empty" "finish" "step"))
@@ -1026,13 +1057,39 @@ fn wrapperFn c: ParCtx builtin: String argc: Int64 -> ty/SsaFunction
                 "ERR_TYPE" "%s expects %s, got %s" (list "whoP" "it" "tt")))))
     (else (arityFn c builtin argc)))
 
+fn winMapRunFn c: ParCtx -> ty/SsaFunction
+  (function "mapRun" (list (pV "fn") (pV "xs") (pI "slots")) (val)
+    (appendAll
+      (list
+        (list (block "entry" (list (k "z" 0) (cmp "nonPos" "leInt" "slots" "z")) (branch "nonPos" "argErr" "listCheck"))
+              (raiseB c "argErr" (list) "ERR_ARG" "parMap slots must be positive, got %lld" (list "slots")))
+        (listGuardBlocks c "parMap" "counted")
+        (list (block "counted" (list (hp "m" (i64) "count" (list "xs")) (cmp "none" "eqInt" "m" "z")) (branch "none" "emptyRet" "seqB"))
+              (block "emptyRet" (list (nilV "empty")) (returnTerm "empty"))
+              (block "seqB" (list (hp "sr" (val) "seqMap" (list "fn" "xs"))) (returnTerm "sr"))))))
+
+fn winFoldRunFn c: ParCtx -> ty/SsaFunction
+  (function "foldRun" (list (pV "step") (pV "combine") (pV "init") (pV "xs") (pI "slots")) (val)
+    (appendAll
+      (list
+        (list (block "entry" (list (k "z" 0) (cmp "nonPos" "leInt" "slots" "z")) (branch "nonPos" "argErr" "listCheck"))
+              (raiseB c "argErr" (list) "ERR_ARG" "parFold slots must be positive, got %lld" (list "slots")))
+        (listGuardBlocks c "parFold" "counted")
+        (list (block "counted" (list (hp "m" (i64) "count" (list "xs")) (cmp "none" "eqInt" "m" "z")) (branch "none" "initRet" "identity"))
+              (block "initRet" (list) (returnTerm "init"))
+              (block "identity" (list (vop "twice" (ty/opCallClosure "combine" (list "init" "init"))) (en "same" (i1) "=" (list "twice" "init"))) (branch "same" "seqB" "idErr"))
+              (raiseB c "idErr" (list) "ERR_ARG" "parFold init must be an identity of combine: (combine init init) differs from init, so the result would depend on the worker count" (list))
+              (block "seqB" (list (hp "sr" (val) "seqFold" (list "step" "init" "xs"))) (returnTerm "sr"))))))
+
 fn parFunctions facts: libc/TripleFacts pool: (Map String Int64) calls: (List (Pair String Int64)) -> (Result (List ty/SsaFunction) String)
   (match (parFacts facts)
     ((err e) (err e))
     ((ok kmap)
       (let [(c (ParCtx :k kmap :pool pool :errno facts.errnoAccessor))]
         (ok (listAppend
-              (list (errnoFn c) (cpuCountFn c) (forcedFn c) (countFn) (reverseFn) (dropFn) (writeAllFn c) (reapFn c) (killAllFn c) (killOthersFn c)
-                    (serWriteFn) (serNumFn) (serValFn) (deserHasFn) (deserNumFn) (internKeysFn) (keyTableInitFn c) (newArrayFn c) (deserValFn)
-                    (childFn c false) (childFn c true) (seqMapFn c) (seqFoldFn) (freeBufsFn) (freeCtlFn) (workersFn c) (collectFn c) (mapRunFn c) (foldRunFn c))
+              (if (winTriple? facts.triple)
+                (list (cpuCountFn c) (forcedFn c) (countFn) (reverseFn) (keyTableInitFn c) (seqMapFn c) (seqFoldFn) (winMapRunFn c) (winFoldRunFn c))
+                (list (errnoFn c) (cpuCountFn c) (forcedFn c) (countFn) (reverseFn) (dropFn) (writeAllFn c) (reapFn c) (killAllFn c) (killOthersFn c)
+                      (serWriteFn) (serNumFn) (serValFn) (deserHasFn) (deserNumFn) (internKeysFn) (keyTableInitFn c) (newArrayFn c) (deserValFn)
+                      (childFn c false) (childFn c true) (seqMapFn c) (seqFoldFn) (freeBufsFn) (freeCtlFn) (workersFn c) (collectFn c) (mapRunFn c) (foldRunFn c)))
               (map (fn [(p (Pair String Int64))] -> ty/SsaFunction (wrapperFn c (pairFirst p) (pairSecond p))) calls))))))

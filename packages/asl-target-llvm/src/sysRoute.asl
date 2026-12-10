@@ -7,7 +7,8 @@
       (asl-target-llvm/sysNet :a sysNet)
       (asl-target-llvm/sysProc :a proc)
       (asl-target-llvm/ssa :a ssa)
-      (asl-target-llvm/ffiRoute :a ffi)])
+      (asl-target-llvm/ffiRoute :a ffi)
+      (asl-target-llvm/winSys :a winSys)])
 
 (enum RouteTable
   (:c sysNetTable [] "tcpListen, tcpConnect, sockAccept, sockLocalPort, unixListen and unixConnect over asl-target-llvm/sysNet, in place of asl/host/src/sysNet.c's table, and unixSocketPair, sockSendFd and sockRecvFd (SCM_RIGHTS descriptor passing), native only")
@@ -330,13 +331,14 @@ fn reachableFrom seed: (List String) fnByName: (Map String ty/SsaFunction) -> (M
   (growReachable seed fnByName (mapEmpty))
 
 fn routeTablesInto facts: libc/TripleFacts m: ty/SsaModule tables: (List RouteTable) -> (Result Routed (List ty/IrDiag))
-  (let [(pooled (poolWith m.strings (listFlatMap (fn [(t RouteTable)] -> (List String) (tableStrings t)) tables)))
+  (let [(isWin (stringStartsWith? facts.triple "windows-"))
+        (pooled (poolWith m.strings (if isWin (winSys/winStrings) (listFlatMap (fn [(t RouteTable)] -> (List String) (tableStrings t)) tables))))
         (names (listFlatMap (fn [(t RouteTable)] -> (List String) (tableBuiltins t)) tables))
         (types (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaTypeDecl) (tableTypes t)) tables))
         (records (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaRecordDecl) (tableRecords t)) tables))
-        (globals (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaGlobal) (tableGlobals t)) tables))
-        (externs (dedupeExterns (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaExtern) (tableExterns facts t)) tables)))]
-    (match (tablesFunctions facts tables (pairSecond pooled))
+        (globals (if isWin (list) (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaGlobal) (tableGlobals t)) tables)))
+        (externs (if isWin (winSys/winExterns) (dedupeExterns (listFlatMap (fn [(t RouteTable)] -> (List ty/SsaExtern) (tableExterns facts t)) tables))))]
+    (match (if isWin (ok (winSys/winFunctions (pairSecond pooled))) (tablesFunctions facts tables (pairSecond pooled)))
       ((err e) (err (list (routeDiag "ERR_LLVM_SYSROUTE_FACTS" e m.name))))
       ((ok fns)
         (let [(available (dedupeFunctions fns))
@@ -346,10 +348,14 @@ fn routeTablesInto facts: libc/TripleFacts m: ty/SsaModule tables: (List RouteTa
               (seed (listAppend (moduleCallNames rewritten) globalInits))
               (reached (reachableFrom seed fnByName))
               (added (filter (fn [(f ty/SsaFunction)] -> Bool (some? (mapGet reached f.name))) available))
+              (usedExterns (if isWin
+                             (let [(called (moduleCallNames added))]
+                               (filter (fn [(e ty/SsaExtern)] -> Bool (listContains? called e.name)) externs))
+                             externs))
               (clashes (filter (fn [(f ty/SsaFunction)] -> Bool (listAny? (fn [(g ty/SsaFunction)] -> Bool (= g.name f.name)) m.functions)) added))]
           (if (not (listEmpty? clashes))
             (err (map (fn [(f ty/SsaFunction)] -> ty/IrDiag (routeDiag "ERR_LLVM_SYSROUTE_NAME" (str "module function '" f.name "' has the name of a routed syscall function") f.name)) clashes))
-            (match (mergeExterns m.externs externs m.name)
+            (match (mergeExterns m.externs usedExterns m.name)
               ((err diags) (err diags))
               ((ok merged)
                 (match (mergeRecords m.records records m.name)
@@ -488,6 +494,7 @@ fn tripleOf os: String machine: String -> String
     ((and (= os "Darwin") (= machine "arm64")) "darwin-arm64")
     ((and (= os "Linux") (= machine "x86_64")) "linux-x86_64")
     ((and (= os "Linux") (or (= machine "aarch64") (= machine "arm64"))) "linux-aarch64")
+    ((and (or (= os "Windows") (or (= os "Windows_NT") (or (stringStartsWith? os "MINGW64_NT") (stringStartsWith? os "MSYS_NT")))) (or (= machine "x86_64") (= machine "AMD64"))) "windows-x86_64")
     (else ""))
 
 fn routeFactsFor triple: String -> (Option libc/TripleFacts)
@@ -521,11 +528,13 @@ fn ! routeTargetLinked! m: ty/SsaModule target: String -> (Result Routed (List t
 ; (:m :ref RV1 :do "target names a libc.asl triple (linux-aarch64, ...) to route for instead of the one uname reports, so a darwin stage emits a linux seed; an unknown name is an error, never an unrouted module")
 fn ! targetFacts! target: String -> (Result (Option libc/TripleFacts) String)
   (if (stringEmpty? target)
-    (let [(out (processRun "uname -s -m"))
-          (host (if (= out.exitCode 0) (unamePair out.stdout) (none)))]
-      (match host
-        ((none) (err (str "uname -s -m exited " out.exitCode " printing '" out.stdout "' " out.stderr)))
-        ((some p) (ok (routeFactsFor (tripleOf (pairFirst p) (pairSecond p)))))))
+    (if (= (optionOr (envGet "OS") "") "Windows_NT")
+      (ok (routeFactsFor (tripleOf "Windows_NT" (optionOr (envGet "PROCESSOR_ARCHITECTURE") "AMD64"))))
+      (let [(out (processRun "uname -s -m"))
+            (host (if (= out.exitCode 0) (unamePair out.stdout) (none)))]
+        (match host
+          ((none) (err (str "uname -s -m exited " out.exitCode " printing '" out.stdout "' " out.stderr)))
+          ((some p) (ok (routeFactsFor (tripleOf (pairFirst p) (pairSecond p))))))))
     (match (routeFactsFor target)
       ((none) (err (str "--target " target " is not a verified libc.asl triple")))
       ((some facts) (ok (some facts)))))
@@ -576,7 +585,7 @@ fn internalize res: (Result String (List ty/IrDiag)) names: (List String) -> (Re
       ((err diags) (err diags))
       ((ok text)
         (let [(wanted (internalizeNames names))]
-          (ok (internalizeText wanted text))))))
+          (ok (winSys/finishText (internalizeText wanted text)))))))
 
 fn signalNames -> (List String)
   (list "SIGHUP" "SIGINT" "SIGQUIT" "SIGKILL" "SIGUSR1" "SIGUSR2" "SIGTERM" "SIGCONT" "SIGSTOP" "SIGWINCH")

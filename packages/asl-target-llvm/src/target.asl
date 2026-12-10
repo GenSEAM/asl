@@ -1,5 +1,5 @@
 (module asl-target-llvm/target
-  :x [TargetFacts nativeTargetFacts wasm32TargetFacts isWasm32 growsLinearMemory lowerLlvmText]
+  :x [TargetFacts nativeTargetFacts windowsTargetFacts wasm32TargetFacts isWasm32 growsLinearMemory usesVirtualAlloc lowerLlvmText]
   :i [])
 
 schema TargetFacts
@@ -8,8 +8,13 @@ schema TargetFacts
   pageSource: String
   trapMechanism: String
 
+fn windowsTargetFacts triple: String -> TargetFacts
+  (TargetFacts :triple triple :pointerWidth 64 :pageSource "virtualAlloc" :trapMechanism "setjmp")
+
 fn nativeTargetFacts triple: String -> TargetFacts
-  (TargetFacts :triple triple :pointerWidth 64 :pageSource "mmap" :trapMechanism "setjmp")
+  (if (stringStartsWith? triple "windows-")
+    (windowsTargetFacts triple)
+    (TargetFacts :triple triple :pointerWidth 64 :pageSource "mmap" :trapMechanism "setjmp"))
 
 fn wasm32TargetFacts -> TargetFacts
   (TargetFacts :triple "wasm32-unknown-unknown" :pointerWidth 32 :pageSource "memory.grow" :trapMechanism "wasm-trap")
@@ -19,6 +24,9 @@ fn isWasm32 facts: TargetFacts -> Bool
 
 fn growsLinearMemory facts: TargetFacts -> Bool
   (= facts.pageSource "memory.grow")
+
+fn usesVirtualAlloc facts: TargetFacts -> Bool
+  (= facts.pageSource "virtualAlloc")
 
 fn lowerLlvmLine facts: TargetFacts line: String -> String
   (if (stringStartsWith? line "@")
@@ -208,7 +216,143 @@ fn lowerLlvmLinesLoop facts: TargetFacts lines: (List String) currentSig: (Optio
 fn lowerLlvmLines facts: TargetFacts lines: (List String) currentSig: (Option (Pair String (List String))) -> (List String)
   (lowerLlvmLinesLoop facts lines currentSig (list))
 
+fn hasDeclLine text: String sig: String -> Bool
+  (or (stringStartsWith? text sig) (stringContains? text (str "\n" sig)))
+
+fn prependDeclIfMissing text: String sig: String -> String
+  (if (hasDeclLine text sig) "" (str sig "\n"))
+
+fn replaceDeclOnce text: String sig: String body: String -> String
+  (if (not (hasDeclLine text sig))
+    text
+    (let [(stripped (stringReplace (stringReplace text (str "\n" sig "\n") "\n") (str "\n" sig) ""))]
+      (if (stringStartsWith? stripped (str sig "\n"))
+        (str body "\n" (optionOr (stringSlice stripped (+ (stringLength sig) 1) (stringLength stripped)) ""))
+        (if (= stripped sig)
+          body
+          (str stripped "\n" body "\n")))))
+
+fn winWriteShim text: String -> String
+  (let [(sig "declare i64 @write(i32, ptr, i64)")]
+    (replaceDeclOnce text sig
+      (str (prependDeclIfMissing text "declare i32 @_write(i32, ptr, i32)")
+           "define internal i64 @write(i32 %fd, ptr %p, i64 %n) {\n"
+           "entry:\n"
+           "  %big = icmp ugt i64 %n, 2147483647\n"
+           "  %clamped = select i1 %big, i64 2147483647, i64 %n\n"
+           "  %n32 = trunc i64 %clamped to i32\n"
+           "  %w = call i32 @_write(i32 %fd, ptr %p, i32 %n32)\n"
+           "  %w64 = sext i32 %w to i64\n"
+           "  ret i64 %w64\n"
+           "}")))
+
+fn winIsattyShim text: String -> String
+  (let [(sig "declare i32 @isatty(i32)")]
+    (replaceDeclOnce text sig
+      (str (prependDeclIfMissing text "declare i32 @_isatty(i32)")
+           "define internal i32 @isatty(i32 %fd) {\n"
+           "  %r = call i32 @_isatty(i32 %fd)\n"
+           "  ret i32 %r\n"
+           "}")))
+
+fn winUnsetenvShim text: String -> String
+  (let [(sig "declare i32 @unsetenv(ptr)")]
+    (replaceDeclOnce text sig
+      (str (prependDeclIfMissing text "declare i32 @SetEnvironmentVariableA(ptr, ptr)")
+           "define internal i32 @unsetenv(ptr %name) {\n"
+           "  %r = call i32 @SetEnvironmentVariableA(ptr %name, ptr null)\n"
+           "  ret i32 0\n"
+           "}")))
+
+fn winGetcwdShim text: String -> String
+  (let [(sig "declare ptr @getcwd(ptr, i64)")]
+    (replaceDeclOnce text sig
+      (str (prependDeclIfMissing text "declare ptr @_getcwd(ptr, i32)")
+           "define internal ptr @getcwd(ptr %buf, i64 %sz) {\n"
+           "  %big = icmp ugt i64 %sz, 2147483647\n"
+           "  %clamped = select i1 %big, i64 2147483647, i64 %sz\n"
+           "  %sz32 = trunc i64 %clamped to i32\n"
+           "  %r = call ptr @_getcwd(ptr %buf, i32 %sz32)\n"
+           "  ret ptr %r\n"
+           "}")))
+
+fn winMemmemShim text: String -> String
+  (let [(sig "declare ptr @memmem(ptr, i64, ptr, i64)")]
+    (replaceDeclOnce text sig
+      (str (prependDeclIfMissing text "declare ptr @memchr(ptr, i32, i64)")
+           (prependDeclIfMissing text "declare i32 @memcmp(ptr, ptr, i64)")
+           "define internal ptr @memmem(ptr %hay, i64 %hlen, ptr %nee, i64 %nlen) {\n"
+           "entry:\n"
+           "  %nz = icmp eq i64 %nlen, 0\n"
+           "  br i1 %nz, label %ret_hay, label %check_len\n"
+           "ret_hay:\n"
+           "  ret ptr %hay\n"
+           "check_len:\n"
+           "  %too_short = icmp ugt i64 %nlen, %hlen\n"
+           "  br i1 %too_short, label %not_found, label %prep\n"
+           "prep:\n"
+           "  %first_i8 = load i8, ptr %nee\n"
+           "  %first = zext i8 %first_i8 to i32\n"
+           "  %end_off = sub i64 %hlen, %nlen\n"
+           "  %limit = add i64 %end_off, 1\n"
+           "  br label %loop\n"
+           "loop:\n"
+           "  %off = phi i64 [ 0, %prep ], [ %next_off, %step ]\n"
+           "  %rem = sub i64 %limit, %off\n"
+           "  %cur = getelementptr i8, ptr %hay, i64 %off\n"
+           "  %hit = call ptr @memchr(ptr %cur, i32 %first, i64 %rem)\n"
+           "  %null = icmp eq ptr %hit, null\n"
+           "  br i1 %null, label %not_found, label %cmp\n"
+           "cmp:\n"
+           "  %eq = call i32 @memcmp(ptr %hit, ptr %nee, i64 %nlen)\n"
+           "  %matched = icmp eq i32 %eq, 0\n"
+           "  br i1 %matched, label %found, label %step\n"
+           "found:\n"
+           "  ret ptr %hit\n"
+           "step:\n"
+           "  %hi = ptrtoint ptr %hit to i64\n"
+           "  %bi = ptrtoint ptr %hay to i64\n"
+           "  %rel = sub i64 %hi, %bi\n"
+           "  %next_off = add i64 %rel, 1\n"
+           "  %done = icmp uge i64 %next_off, %limit\n"
+           "  br i1 %done, label %not_found, label %loop\n"
+           "not_found:\n"
+           "  ret ptr null\n"
+           "}")))
+
+fn winDprintfShim text: String -> String
+  (let [(sig "declare i32 @dprintf(i32, ptr, ...)")]
+    (replaceDeclOnce text sig
+      (str (prependDeclIfMissing text "declare i32 @_write(i32, ptr, i32)")
+           (prependDeclIfMissing text "declare i32 @vsnprintf(ptr, i64, ptr, ptr)")
+           (prependDeclIfMissing text "declare void @llvm.va_start(ptr)")
+           (prependDeclIfMissing text "declare void @llvm.va_end(ptr)")
+           "define internal i32 @dprintf(i32 %fd, ptr %fmt, ...) {\n"
+           "entry:\n"
+           "  %buf = alloca [4096 x i8], align 16\n"
+           "  %va = alloca ptr, align 8\n"
+           "  call void @llvm.va_start(ptr %va)\n"
+           "  %ap = load ptr, ptr %va\n"
+           "  %n = call i32 @vsnprintf(ptr %buf, i64 4096, ptr %fmt, ptr %ap)\n"
+           "  call void @llvm.va_end(ptr %va)\n"
+           "  %neg = icmp sle i32 %n, 0\n"
+           "  br i1 %neg, label %done, label %send\n"
+           "send:\n"
+           "  %big = icmp sgt i32 %n, 4095\n"
+           "  %wn = select i1 %big, i32 4095, i32 %n\n"
+           "  %w = call i32 @_write(i32 %fd, ptr %buf, i32 %wn)\n"
+           "  ret i32 %w\n"
+           "done:\n"
+           "  ret i32 %n\n"
+           "}")))
+
+fn lowerWindowsText text: String -> String
+  (winDprintfShim (winMemmemShim (winGetcwdShim (winUnsetenvShim (winIsattyShim (winWriteShim text))))))
+
 fn lowerLlvmText text: String facts: TargetFacts -> String
-  (if (or (growsLinearMemory facts) (isWasm32 facts))
-    (stringJoin (lowerLlvmLines facts (stringSplit text "\n") (none)) "\n")
-    text)
+  (cond
+    ((or (growsLinearMemory facts) (isWasm32 facts))
+      (stringJoin (lowerLlvmLines facts (stringSplit text "\n") (none)) "\n"))
+    ((usesVirtualAlloc facts)
+      (lowerWindowsText text))
+    (else text))

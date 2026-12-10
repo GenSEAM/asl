@@ -466,6 +466,92 @@ fn declLines darwin: Bool asan: Bool -> (List String)
         (list "declare ptr @__asan_get_current_fake_stack()" "declare ptr @__asan_addr_is_in_fake_stack(ptr, ptr, ptr, ptr)")
         (list))))
 
+fn locateWindowsText -> String
+  (stringJoin
+    (list "@rtAbi.stackBase = internal global ptr null, align 8"
+          ""
+          "define internal void @rtAbi.locateStack() {"
+          "entry:"
+          "  %lo = alloca i64, align 8"
+          "  %hi = alloca i64, align 8"
+          "  call void @GetCurrentThreadStackLimits(ptr %lo, ptr %hi)"
+          "  %loVal = load i64, ptr %lo"
+          "  %hiVal = load i64, ptr %hi"
+          "  %bad = icmp eq i64 %hiVal, 0"
+          "  br i1 %bad, label %fail, label %done"
+          "done:"
+          "  %base = inttoptr i64 %loVal to ptr"
+          "  %top = inttoptr i64 %hiVal to ptr"
+          "  store ptr %base, ptr @rtAbi.stackBase"
+          "  store ptr %top, ptr @rtAbi.stackTop"
+          "  ret void"
+          "fail:"
+          "  call void (ptr, ptr, ...) @gcFloorFail(ptr @rtAbi.errInternal, ptr @rtAbi.noStack)"
+          "  unreachable"
+          "}")
+    "\n")
+
+fn mainWindowsText -> String
+  (stringJoin
+    (list "define i32 @asl_rt_main(ptr %body, i32 %argc, ptr %argv) {"
+          "entry:"
+          "  store ptr %body, ptr @rtAbi.mainBody"
+          "  store i32 %argc, ptr @rtAbi.mainArgc"
+          "  store ptr %argv, ptr @rtAbi.mainArgv"
+          (str "  %handle = call ptr @CreateThread(ptr null, i64 " (mainStackBytes) ", ptr @rtAbi.mainThread, ptr null, i32 0, ptr null)")
+          "  %failed = icmp eq ptr %handle, null"
+          "  br i1 %failed, label %inline, label %join"
+          "join:"
+          "  %waited = call i32 @WaitForSingleObject(ptr %handle, i32 -1)"
+          "  %closed = call i32 @CloseHandle(ptr %handle)"
+          "  %joinedText = alloca [128 x i8], align 1"
+          "  %joinedLen = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %joinedText, i64 128, ptr @rtAbi.mainJoined, i32 %waited)"
+          "  call void (ptr, ptr, ...) @gcFloorFail(ptr @rtAbi.errInternal, ptr %joinedText)"
+          "  unreachable"
+          "inline:"
+          "  %rc = call i32 @rtAbi.mainThread(ptr null)"
+          "  call void @exit(i32 %rc)"
+          "  unreachable"
+          "}"
+          ""
+          "define internal i32 @rtAbi.mainThread(ptr %unused) {"
+          "entry:"
+          "  %body = load ptr, ptr @rtAbi.mainBody"
+          "  %argc = load i32, ptr @rtAbi.mainArgc"
+          "  %argv = load ptr, ptr @rtAbi.mainArgv"
+          "  %code = call i32 %body(i32 %argc, ptr %argv)"
+          "  %mainThreadFlushed = call i32 @fflush(ptr null)"
+          "  call void @exit(i32 %code)"
+          "  unreachable"
+          "}")
+    "\n")
+
+fn declLinesWindows asan: Bool -> (List String)
+  (listAppend
+    (list "@gcExternalRoots = external global ptr"
+          "@KW_SOME = external global i32"
+          "@KW_NONE = external global i32"
+          "@KW_OK = external global i32"
+          "@KW_ERR = external global i32"
+          "@KW_PARTIAL = external global i32"
+          "declare void @gcInit()"
+          "declare void @gcScanConservative(ptr, ptr)"
+          "declare i32 @aslInternShared(ptr, i64)"
+          "declare void @gcFloorFail(ptr, ptr, ...) noreturn"
+          "declare ptr @realloc(ptr, i64)"
+          "declare i32 @snprintf(ptr, i64, ptr, ...)"
+          "declare void @llvm.eh.unwind.init()"
+          "declare ptr @llvm.stacksave.p0()"
+          "declare i32 @fflush(ptr)"
+          "declare void @exit(i32) noreturn"
+          "declare void @GetCurrentThreadStackLimits(ptr, ptr)"
+          "declare ptr @CreateThread(ptr, i64, ptr, ptr, i32, ptr)"
+          "declare i32 @WaitForSingleObject(ptr, i32)"
+          "declare i32 @CloseHandle(ptr)")
+    (if asan
+      (list "declare ptr @__asan_get_current_fake_stack()" "declare ptr @__asan_addr_is_in_fake_stack(ptr, ptr, ptr, ptr)")
+      (list)))
+
 fn locateText facts: libc/TripleFacts -> (Result String String)
   (cond
     ((= facts.triple "darwin-arm64")
@@ -479,21 +565,30 @@ fn locateText facts: libc/TripleFacts -> (Result String String)
           (match (guardLayout facts)
             ((err e) (err e))
             ((ok layout) (ok (locateLinuxText n layout)))))))
+    ((stringStartsWith? facts.triple "windows-")
+      (ok (locateWindowsText)))
     (else (err (str "ERR_LLVM_RTABI: no native stack lookup for " facts.triple))))
 
 fn abiText facts: libc/TripleFacts asan: Bool -> (Result String String)
   (match (locateText facts)
     ((err e) (err e))
     ((ok locate)
-      (match (mainSizes facts)
-        ((err e) (err e))
-        ((ok sizes)
-          (ok (str "source_filename = \"aslRtAbi\"\n\n"
-                   (stringJoin
-                     (list (stringJoin (dataLines) "\n") "" (initText) "" (mainText facts (pairFirst sizes) (pairSecond sizes)) "" (globalRootText) "" (rootsText) "" (externalRootsText asan) ""
-                           (if asan (str (fakeFrameText) "\n") "") locate "" (stringJoin (declLines (= facts.triple "darwin-arm64") asan) "\n"))
-                     "\n")
-                   "\n"))))))
+      (if (stringStartsWith? facts.triple "windows-")
+        (ok (str "source_filename = \"aslRtAbi\"\n\n"
+                 (stringJoin
+                   (list (stringJoin (dataLines) "\n") "" (initText) "" (mainWindowsText) "" (globalRootText) "" (rootsText) "" (externalRootsText asan) ""
+                         (if asan (str (fakeFrameText) "\n") "") locate "" (stringJoin (declLinesWindows asan) "\n"))
+                   "\n")
+                 "\n"))
+        (match (mainSizes facts)
+          ((err e) (err e))
+          ((ok sizes)
+            (ok (str "source_filename = \"aslRtAbi\"\n\n"
+                     (stringJoin
+                       (list (stringJoin (dataLines) "\n") "" (initText) "" (mainText facts (pairFirst sizes) (pairSecond sizes)) "" (globalRootText) "" (rootsText) "" (externalRootsText asan) ""
+                             (if asan (str (fakeFrameText) "\n") "") locate "" (stringJoin (declLines (= facts.triple "darwin-arm64") asan) "\n"))
+                       "\n")
+                     "\n")))))))
 
 fn ! main args: (List String) -> (Result Int64 String)
   (let [(chosen (gr/targetArgs! args))

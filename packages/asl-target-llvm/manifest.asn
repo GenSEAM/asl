@@ -36,5 +36,7 @@
    "asl-target-llvm/rtValue"
    "asl-target-llvm/sysProc"
    "asl-target-llvm/target"
+   "asl-target-llvm/winSysIr"
+   "asl-target-llvm/winSys"
  ]
  :dependencies ["asl-ir" "asl-checker"])

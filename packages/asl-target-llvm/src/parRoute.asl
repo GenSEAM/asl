@@ -159,8 +159,17 @@ fn finishDeclares text: String helpers: (List (Pair String String)) extras: (Lis
               (out (if lead (optionOr (stringSlice spliced 1 (stringLength spliced)) spliced) spliced))]
           (ok (fold (fn [(acc String) (d String)] -> String (if (listContains? lines d) acc (str acc "\n" d))) out extras))))))
 
+fn helperDefinitionsFor text: String -> (List (Pair String String))
+  (if (or (stringContains? text "\ndeclare i32 @_setjmp(ptr, ptr)") (stringStartsWith? text "declare i32 @_setjmp(ptr, ptr)"))
+    (map (fn [(d (Pair String String))] -> (Pair String String)
+           (if (= (pairFirst d) "declare i32 @setjmp(ptr)")
+             (pair "declare i32 @_setjmp(ptr, ptr)" "declare i32 @_setjmp(ptr, ptr) returns_twice")
+             d))
+         (helperDefinitions))
+    (helperDefinitions))
+
 fn finishLines text: String -> (Result String String)
-  (finishDeclares text (helperDefinitions) (list (allocDecl)) (fn [(t String)] -> Bool true))
+  (finishDeclares text (helperDefinitionsFor text) (list (allocDecl)) (fn [(t String)] -> Bool true))
 
 fn routedNames? internal: (List String) -> Bool
   (listAny? (fn [(n String)] -> Bool (stringStartsWith? n "asl-target-llvm/parallel.")) internal)

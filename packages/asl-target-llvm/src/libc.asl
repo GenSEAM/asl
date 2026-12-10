@@ -1,5 +1,5 @@
 (module asl-target-llvm/libc
-  :x [StructFacts TripleFacts RuntimeAbi libcTriples libcFacts libcVerified darwinArm64Facts linuxX8664Facts linuxAarch64Facts wasm32Facts runtimeAbi hostImport pairFind structFieldOffset structSize libcConst emptyTripleFacts rusageMaxRssUnit exePathSource]
+  :x [StructFacts TripleFacts RuntimeAbi libcTriples libcFacts libcVerified darwinArm64Facts linuxX8664Facts linuxAarch64Facts windowsX8664Facts wasm32Facts runtimeAbi hostImport pairFind structFieldOffset structSize libcConst emptyTripleFacts rusageMaxRssUnit exePathSource]
   :i [])
 
 schema StructFacts
@@ -23,7 +23,7 @@ schema RuntimeAbi
   trap: String
 
 fn libcTriples -> (List String)
-  (list "darwin-arm64" "linux-x86_64" "linux-aarch64" "wasm32-unknown-unknown")
+  (list "darwin-arm64" "linux-x86_64" "linux-aarch64" "windows-x86_64" "wasm32-unknown-unknown")
 
 fn emptyTripleFacts -> TripleFacts
   (TripleFacts :triple "" :verified false :errnoAccessor "" :consts (list) :variadic (list) :structs (list))
@@ -43,11 +43,15 @@ fn libcConst facts: TripleFacts name: String -> (Option Int64)
   (pairFind facts.consts name)
 
 fn rusageMaxRssUnit triple: String -> Int64
-  (if (= triple "linux-x86_64") 1 (if (= triple "linux-aarch64") 1 1024))
+  (cond ((= triple "linux-x86_64") 1)
+        ((= triple "linux-aarch64") 1)
+        ((= triple "windows-x86_64") 1)
+        (else 1024))
 
 fn exePathSource triple: String -> String
   (cond ((= triple "darwin-arm64") "nsGetExecutablePath")
         ((or (= triple "linux-x86_64") (= triple "linux-aarch64")) "procSelfExe")
+        ((= triple "windows-x86_64") "getModuleFileNameA")
         (else ""))
 
 fn libcVerified triple: String -> Bool
@@ -382,11 +386,77 @@ fn linuxAarch64Facts -> TripleFacts
     :variadic (linuxCommonVariadic)
     :structs (cons (linuxPthreadAttr 64) (cons (linuxAarch64Stat) (linuxCommonStructs))))
 
+fn windowsStat64 -> (Pair String StructFacts)
+  (pair "_stat64" (StructFacts :size 56 :fields (list
+    (pair "st_dev" 0) (pair "st_ino" 4) (pair "st_mode" 6) (pair "st_nlink" 8)
+    (pair "st_uid" 10) (pair "st_gid" 12) (pair "st_rdev" 16) (pair "st_size" 24)
+    (pair "st_atime" 32) (pair "st_mtime" 40) (pair "st_ctime" 48))))
+
+fn windowsStructs -> (List (Pair String StructFacts))
+  (list
+    (windowsStat64)
+    (pair "SYSTEM_INFO" (StructFacts :size 48 :fields (list
+      (pair "dwPageSize" 4) (pair "dwNumberOfProcessors" 32))))
+    (pair "WIN32_FIND_DATAA" (StructFacts :size 320 :fields (list
+      (pair "dwFileAttributes" 0) (pair "ftLastWriteTime" 20) (pair "nFileSizeHigh" 28)
+      (pair "nFileSizeLow" 32) (pair "dwReserved0" 36) (pair "cFileName" 44))))
+    (pair "SECURITY_ATTRIBUTES" (StructFacts :size 24 :fields (list
+      (pair "nLength" 0) (pair "lpSecurityDescriptor" 8) (pair "bInheritHandle" 16))))
+    (pair "STARTUPINFOA" (StructFacts :size 104 :fields (list
+      (pair "cb" 0) (pair "dwFlags" 60) (pair "hStdInput" 80) (pair "hStdOutput" 88) (pair "hStdError" 96))))
+    (pair "PROCESS_INFORMATION" (StructFacts :size 24 :fields (list
+      (pair "hProcess" 0) (pair "hThread" 8) (pair "dwProcessId" 16) (pair "dwThreadId" 20))))
+    (pair "tm" (StructFacts :size 36 :fields (list
+      (pair "tm_sec" 0) (pair "tm_min" 4) (pair "tm_hour" 8) (pair "tm_mday" 12)
+      (pair "tm_mon" 16) (pair "tm_year" 20) (pair "tm_wday" 24) (pair "tm_yday" 28) (pair "tm_isdst" 32))))
+    (pair "OVERLAPPED" (StructFacts :size 32 :fields (list
+      (pair "Offset" 16) (pair "OffsetHigh" 20) (pair "hEvent" 24))))
+    (pair "FILETIME" (StructFacts :size 8 :fields (list
+      (pair "dwLowDateTime" 0) (pair "dwHighDateTime" 4))))
+    (pair "__utimbuf64" (StructFacts :size 16 :fields (list
+      (pair "actime" 0) (pair "modtime" 8))))
+    (pair "sockaddr_in" (StructFacts :size 16 :fields (list
+      (pair "sin_family" 0) (pair "sin_port" 2) (pair "sin_addr" 4)))))
+
+fn windowsX8664Facts -> TripleFacts
+  (TripleFacts
+    :triple "windows-x86_64"
+    :verified true
+    :errnoAccessor "_errno"
+    :consts (list
+      (pair "O_RDONLY" 0) (pair "O_WRONLY" 1) (pair "O_RDWR" 2) (pair "O_APPEND" 8)
+      (pair "O_NOINHERIT" 128) (pair "O_CREAT" 256) (pair "O_TRUNC" 512) (pair "O_EXCL" 1024) (pair "O_BINARY" 32768)
+      (pair "SEEK_SET" 0) (pair "SEEK_CUR" 1) (pair "SEEK_END" 2)
+      (pair "EPERM" 1) (pair "ENOENT" 2) (pair "ESRCH" 3) (pair "EINTR" 4) (pair "EBADF" 9)
+      (pair "ECHILD" 10) (pair "EAGAIN" 11) (pair "ENOMEM" 12) (pair "EACCES" 13) (pair "EBUSY" 16)
+      (pair "EEXIST" 17) (pair "ENOTDIR" 20) (pair "EISDIR" 21) (pair "EINVAL" 22) (pair "ENOSPC" 28)
+      (pair "ESPIPE" 29) (pair "EROFS" 30) (pair "EPIPE" 32) (pair "ERANGE" 34) (pair "ENAMETOOLONG" 38)
+      (pair "ENOSYS" 40) (pair "ENOTEMPTY" 41) (pair "ELOOP" 114) (pair "EOVERFLOW" 132) (pair "EWOULDBLOCK" 140)
+      (pair "S_IFMT" 61440) (pair "S_IFDIR" 16384) (pair "S_IFREG" 32768) (pair "S_IFLNK" 40960)
+      (pair "PATH_MAX" 260) (pair "NAME_MAX" 255)
+      (pair "MEM_COMMIT" 4096) (pair "MEM_RESERVE" 8192) (pair "MEM_RELEASE" 32768)
+      (pair "PAGE_READWRITE" 4) (pair "INFINITE" 4294967295)
+      (pair "MOVEFILE_REPLACE_EXISTING" 1) (pair "FILE_ATTRIBUTE_DIRECTORY" 16)
+      (pair "FILE_ATTRIBUTE_REPARSE_POINT" 1024) (pair "ERROR_NO_MORE_FILES" 18)
+      (pair "LOCKFILE_FAIL_IMMEDIATELY" 1) (pair "LOCKFILE_EXCLUSIVE_LOCK" 2)
+      (pair "STARTF_USESTDHANDLES" 256) (pair "HANDLE_FLAG_INHERIT" 1)
+      (pair "CREATE_NO_WINDOW" 134217728) (pair "CREATE_NEW_PROCESS_GROUP" 512)
+      (pair "WAIT_OBJECT_0" 0) (pair "WAIT_TIMEOUT" 258) (pair "WAIT_FAILED" 4294967295)
+      (pair "STILL_ACTIVE" 259) (pair "PROCESS_TERMINATE" 1)
+      (pair "PROCESS_QUERY_LIMITED_INFORMATION" 4096) (pair "SYNCHRONIZE" 1048576)
+      (pair "GENERIC_READ" 2147483648) (pair "GENERIC_WRITE" 1073741824)
+      (pair "FILE_SHARE_READ" 1) (pair "FILE_SHARE_WRITE" 2)
+      (pair "OPEN_EXISTING" 3) (pair "CREATE_ALWAYS" 2)
+      (pair "AF_INET" 2) (pair "SOCK_STREAM" 1) (pair "SOMAXCONN" 2147483647))
+    :variadic (list (pair "_open" true) (pair "snprintf" true))
+    :structs (windowsStructs))
+
 fn libcFacts triple: String -> (Option TripleFacts)
   (cond
     ((= triple "darwin-arm64") (some (darwinArm64Facts)))
     ((= triple "linux-x86_64") (some (linuxX8664Facts)))
     ((= triple "linux-aarch64") (some (linuxAarch64Facts)))
+    ((= triple "windows-x86_64") (some (windowsX8664Facts)))
     ((= triple "wasm32-unknown-unknown") (some (wasm32Facts)))
     (else (none)))
 

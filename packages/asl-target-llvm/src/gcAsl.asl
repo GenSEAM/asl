@@ -322,6 +322,9 @@ fn fastAllocDefinitions keys: (HashMap String Bool) inline: Bool -> (List String
 fn gcFactNames -> (List String)
   (list "PROT_READ" "PROT_WRITE" "MAP_PRIVATE" "MAP_ANON" "CLOCK_MONOTONIC" "timespec.size" "timespec.tv_sec" "timespec.tv_nsec")
 
+fn windowsGcFactNames -> (List String)
+  (list "MEM_COMMIT" "MEM_RESERVE" "PAGE_READWRITE")
+
 fn factOf facts: libc/TripleFacts name: String -> (Option Int64)
   (match (stringIndexOf name ".")
     ((none) (libc/libcConst facts name))
@@ -340,26 +343,31 @@ fn gcFacts facts: libc/TripleFacts -> (Result GcCtx String)
 fn gcFactsFor facts: libc/TripleFacts target: target/TargetFacts -> (Result GcCtx String)
   (if (target/isWasm32 target)
     (ok (GcCtx :k (mapEmpty) :errno "" :target target :notrace false))
-    (let [(resolved (fold (fn [(acc (Result (Map String Int64) String)) (n String)] -> (Result (Map String Int64) String)
-                          (match acc
-                            ((err e) (err e))
-                            ((ok m) (match (factOf facts n)
-                                      ((some v) (ok (mapSet m n v)))
-                                      ((none) (err (str "libc.asl has no " n " for " facts.triple)))))))
-                        (ok (mapEmpty)) (gcFactNames)))]
-    (match resolved
-      ((err e) (err e))
-      ((ok m)
-        (cond
-          ((> (optionOr (mapGet m "timespec.size") 0) 32) (err (str "struct timespec exceeds 32 bytes on " facts.triple)))
-          ((stringEmpty? facts.errnoAccessor) (err (str "libc.asl names no errno accessor for " facts.triple)))
-          (else (ok (GcCtx :k m :errno facts.errnoAccessor :target target :notrace false))))))))
+    (let [(isWin (target/usesVirtualAlloc target))
+          (names (if isWin (windowsGcFactNames) (gcFactNames)))
+          (resolved (fold (fn [(acc (Result (Map String Int64) String)) (n String)] -> (Result (Map String Int64) String)
+                            (match acc
+                              ((err e) (err e))
+                              ((ok m) (match (factOf facts n)
+                                        ((some v) (ok (mapSet m n v)))
+                                        ((none) (err (str "libc.asl has no " n " for " facts.triple)))))))
+                          (ok (mapEmpty)) names))]
+      (match resolved
+        ((err e) (err e))
+        ((ok m)
+          (cond
+            ((and (not isWin) (> (optionOr (mapGet m "timespec.size") 0) 32)) (err (str "struct timespec exceeds 32 bytes on " facts.triple)))
+            ((stringEmpty? facts.errnoAccessor) (err (str "libc.asl names no errno accessor for " facts.triple)))
+            (else (ok (GcCtx :k m :errno facts.errnoAccessor :target target :notrace false))))))))
 
 fn fact c: GcCtx name: String -> Int64
   (optionOr (mapGet c.k name) 0)
 
 fn wasm? c: GcCtx -> Bool
   (target/isWasm32 c.target)
+
+fn win? c: GcCtx -> Bool
+  (target/usesVirtualAlloc c.target)
 
 fn freeName c: GcCtx -> String
   (if (wasm? c) "asl_wasm_free" "free")
@@ -600,6 +608,21 @@ fn failB label: String code: String fmt: String args: (List (List ty/SsaInstr)) 
                                           (k (str label ".cap") 1024) (ex (str label ".n") (i32) "snprintf" (listAppend (list (str label ".b") (str label ".cap") (str label ".f")) argNames))
                                           (ex (str label ".r") (i64) "gcFloorFail" (list (str label ".c") (str label ".b")))))))
 
+fn stderrFmt c: GcCtx pfx: String fmt: String args: (List String) -> (List ty/SsaInstr)
+  (if (win? c)
+    (appendAll
+      (list (ex (str pfx ".bi") (i64) "gcAslFailBuf" (list))
+            (i2p (str pfx ".b") (str pfx ".bi"))
+            (k (str pfx ".cap") 1024)
+            (ex (str pfx ".sn") (i32) "snprintf" (listAppend (list (str pfx ".b") (str pfx ".cap") fmt) args))
+            (ex (str pfx ".ln") (i64) "strlen" (list (str pfx ".b")))
+            (n32 (str pfx ".n") (str pfx ".ln"))
+            (k32 (str pfx ".fd") 2)
+            (ex (str pfx ".w") (i32) "_write" (list (str pfx ".fd") (str pfx ".b") (str pfx ".n")))))
+    (appendAll
+      (list (k32 (str pfx ".fd") 2)
+            (ex (str pfx ".w") (i32) "dprintf" (listAppend (list (str pfx ".fd") fmt) args)))))
+
 fn exitB c: GcCtx label: String code: Int64 -> ty/SsaBlock
   (retZero label (list (k32 (str label ".c") code) (ex (str label ".r") (i64) (exitName c) (list (str label ".c")))))
 
@@ -631,12 +654,20 @@ fn gcExterns c: GcCtx -> (List ty/SsaExtern)
         (list (t "calloc" (list (i64) (i64)) (ptr)) (t "realloc" (list (ptr) (i64)) (ptr)) (t "free" (list (ptr)) (i64))
               (t "memset" (list (ptr) (i32) (i64)) (ptr)) (t "memcpy" (list (ptr) (ptr) (i64)) (ptr)) (t "strlen" (list (ptr)) (i64)))
         (listAppend
-          (if (target/growsLinearMemory c.target)
-            (list (t "llvm.wasm.memory.grow.i32" (list (i32) (i32)) (i32)))
-            (list (t "mmap" (list (ptr) (i64) (i32) (i32) (i32) (i64)) (ptr)) (t "munmap" (list (ptr) (i64)) (i32))) )
-          (list (t "getenv" (list (ptr)) (ptr)) (t "strtod" (list (ptr) (ptr)) (f64)) (t "strtoull" (list (ptr) (ptr) (i32)) (i64))
-                (t c.errno (list) (ptr)) (t "clock_gettime" (list (i32) (ptr)) (i32)) (t "exit" (list (i32)) (i64))
-                (ty/ssaExternVariadic "dprintf" (list (i32) (ptr)) (i32)) (ty/ssaExternVariadic "snprintf" (list (ptr) (i64) (ptr)) (i32)) (ty/ssaExternVariadic "gcFloorFail" (list (ptr) (ptr)) (i64))))))))
+          (cond
+            ((target/growsLinearMemory c.target)
+              (list (t "llvm.wasm.memory.grow.i32" (list (i32) (i32)) (i32))))
+            ((win? c)
+              (list (t "VirtualAlloc" (list (ptr) (i64) (i32) (i32)) (ptr))))
+            (else
+              (list (t "mmap" (list (ptr) (i64) (i32) (i32) (i32) (i64)) (ptr)) (t "munmap" (list (ptr) (i64)) (i32)))))
+          (listAppend
+            (if (win? c)
+              (list (t "GetTickCount64" (list) (i64)) (t "_write" (list (i32) (ptr) (i32)) (i32)))
+              (list (t "clock_gettime" (list (i32) (ptr)) (i32)) (ty/ssaExternVariadic "dprintf" (list (i32) (ptr)) (i32))))
+            (list (t "getenv" (list (ptr)) (ptr)) (t "strtod" (list (ptr) (ptr)) (f64)) (t "strtoull" (list (ptr) (ptr) (i32)) (i64))
+                  (t c.errno (list) (ptr)) (t "exit" (list (i32)) (i64))
+                  (ty/ssaExternVariadic "snprintf" (list (ptr) (i64) (ptr)) (i32)) (ty/ssaExternVariadic "gcFloorFail" (list (ptr) (ptr)) (i64)))))))))
 
 fn helperDefinitions -> (List (Pair String String))
   (list (pair "declare tailcc i64 @gcAslState()"
@@ -684,17 +715,24 @@ fn helperDefinitions -> (List (Pair String String))
               "define internal tailcc i64 @gcAslFailBuf() {\n  %p = ptrtoint ptr @gcAsl.failBuf to i64\n  ret i64 %p\n}"))
 
 fn helperDefinitionsFor target: target/TargetFacts -> (List (Pair String String))
-  (if (target/isWasm32 target)
-    (map (fn [(d (Pair String String))] -> (Pair String String)
-           (if (= (pairFirst d) "declare tailcc i64 @gcAslState()")
-             (pair (pairFirst d) (stringReplace (pairSecond d) "define internal tailcc" "define tailcc"))
+  (cond
+    ((target/isWasm32 target)
+      (map (fn [(d (Pair String String))] -> (Pair String String)
+             (if (= (pairFirst d) "declare tailcc i64 @gcAslState()")
+               (pair (pairFirst d) (stringReplace (pairSecond d) "define internal tailcc" "define tailcc"))
+               (if (= (pairFirst d) "declare tailcc i64 @gcAslFinGuarded(i64, i64, i64)")
+                 (pair (pairFirst d) "define internal tailcc i64 @gcAslFinGuarded(i64 %f, i64 %a, i64 %g) {\n  %fp = inttoptr i64 %f to ptr\n  %ap = inttoptr i64 %a to ptr\n  call void %fp(ptr %ap)\n  ret i64 0\n}")
+                 d)))
+           (listAppend (filter (fn [(d (Pair String String))] -> Bool (!= (pairFirst d) "declare tailcc i64 @gcAslAtexitStats()")) (helperDefinitions))
+                       (list (pair "declare tailcc i64 @gcAslShadowTop()"
+                                   "define internal tailcc i64 @gcAslShadowTop() {\n  %v = load i64, ptr @asl_gc_shadow_top\n  ret i64 %v\n}")))))
+    ((target/usesVirtualAlloc target)
+      (map (fn [(d (Pair String String))] -> (Pair String String)
              (if (= (pairFirst d) "declare tailcc i64 @gcAslFinGuarded(i64, i64, i64)")
-               (pair (pairFirst d) "define internal tailcc i64 @gcAslFinGuarded(i64 %f, i64 %a, i64 %g) {\n  %fp = inttoptr i64 %f to ptr\n  %ap = inttoptr i64 %a to ptr\n  call void %fp(ptr %ap)\n  ret i64 0\n}")
-               d)))
-         (listAppend (filter (fn [(d (Pair String String))] -> Bool (!= (pairFirst d) "declare tailcc i64 @gcAslAtexitStats()")) (helperDefinitions))
-                     (list (pair "declare tailcc i64 @gcAslShadowTop()"
-                                 "define internal tailcc i64 @gcAslShadowTop() {\n  %v = load i64, ptr @asl_gc_shadow_top\n  ret i64 %v\n}"))))
-    (helperDefinitions))
+               (pair (pairFirst d) (stringReplace (pairSecond d) "call i32 @setjmp(ptr %jb)" "call i32 @_setjmp(ptr %jb, ptr null)"))
+               d))
+           (helperDefinitions)))
+    (else (helperDefinitions)))
 
 fn rootPushFn -> ty/SsaFunction
   (fun "rootPush" (list "v")
@@ -922,7 +960,7 @@ fn verifyDfsFn c: GcCtx -> ty/SsaFunction
           (blk "alloc0" (list (k "cap1" 1024) (sst "wc" (sDfsCap) "cap1") (k "nb" (* 1024 (frameBytes))) (sld "old" (sDfsStack)) (i2p "oldp" "old")
                               (ex "r0" (ptr) "realloc" (list "oldp" "nb")) (p2i "r0i" "r0") (sst "ws" (sDfsStack) "r0i") (cmpK "dead0" "eqInt" "r0i" 0))
             (br "dead0" "oom" "seed"))
-          (retZero "oom" (list (k32 "fd" 2) (cs "msg" "ERR_OOM\n") (ex "pr" (i32) "dprintf" (list "fd" "msg")) (k32 "code" 70) (ex "ex" (i64) (exitName c) (list "code"))))
+          (retZero "oom" (list (cs "msg" "ERR_OOM\n") (stderrFmt c "oom" "msg" (list)) (k32 "code" 70) (ex "ex" (i64) (exitName c) (list "code"))))
           (blk "seed" (list (st8K "g0" "start" 5 1) (cl "nc0" "numChildren" (list "start")) (sld "stk0" (sDfsStack)) (sld "sps" (sDfsSp)) (elem "f0" "stk0" "sps" (frameBytes))
                             (st "f0o" "f0" 0 "start") (stK "f0i" "f0" 8 0) (st "f0n" "f0" 16 "nc0") (addK "sps1" "sps" 1) (sst "wsp" (sDfsSp) "sps1"))
             (jmp "loop" (list)))
@@ -950,8 +988,8 @@ fn verifyDfsFn c: GcCtx -> ty/SsaFunction
           (blk "dbody" (list (elem "dat" "stk" "di" (frameBytes)) (ld "dobj" "dat" 0) (cmp "deq" "eqInt" "dobj" "obj")) (br "deq" "found" "dnext"))
           (blk "found" (list (sub "dd" "sp" "di")) (jmp "report" (list "dd")))
           (blk "dnext" (list (addK "di1" "di" -1)) (jmp "dloop" (list "di1")))
-          (blkp "report" (list "depth") (list (byteAtK "ctype" "ch" 32) (cl "tni" "typeName" (list "ctype")) (i2p "tn" "tni") (n32 "d32" "depth") (k32 "efd" 2)
-                                              (cs "cyc" "(:gcCycle :type %s :depth %d)\n") (ex "pc" (i32) "dprintf" (list "efd" "cyc" "tn" "d32")))
+          (blkp "report" (list "depth") (list (byteAtK "ctype" "ch" 32) (cl "tni" "typeName" (list "ctype")) (i2p "tn" "tni") (n32 "d32" "depth")
+                                              (cs "cyc" "(:gcCycle :type %s :depth %d)\n") (stderrFmt c "cyc" "cyc" (list "tn" "d32")))
             (jmp "raise" (list)))
           (failB "raise" "ERR_HEAP_CYCLE" "cycle of depth %d detected in %s" (list) (list "d32" "tn"))
           (retZero "done" (list))))
@@ -1031,9 +1069,24 @@ fn unmapFn -> ty/SsaFunction
           (retZero "done" (list))))
 
 fn freshPageFn c: GcCtx -> ty/SsaFunction
-  (if (target/growsLinearMemory c.target)
-    (freshGrowPageFn)
-    (freshMmapPageFn c))
+  (cond
+    ((target/growsLinearMemory c.target) (freshGrowPageFn))
+    ((win? c) (freshVirtualAllocPageFn c))
+    (else (freshMmapPageFn c)))
+
+fn freshVirtualAllocPageFn c: GcCtx -> ty/SsaFunction
+  (fun "freshPage" (list)
+    (list (blk "entry" (list (state) (sld "nx" (sFreshNext)) (sld "end" (sFreshEnd)) (cmp "have" "ltInt" "nx" "end")) (br "have" "take" "map"))
+          (blk "take" (list (addK "nx1" "nx" (pageSize)) (sst "w" (sFreshNext) "nx1")) (ret "nx"))
+          (blk "map" (list (k "len" (* (runPages) (pageSize))) (k "zero" 0) (i2p "nul" "zero")
+                           (k "mc" (fact c "MEM_COMMIT")) (k "mr" (fact c "MEM_RESERVE")) (bor "fl64" "mc" "mr") (n32 "fl" "fl64")
+                           (k "pr64" (fact c "PAGE_READWRITE")) (n32 "prot" "pr64")
+                           (ex "r" (ptr) "VirtualAlloc" (list "nul" "len" "fl" "prot")) (p2i "ri" "r") (cmpK "failed" "eqInt" "ri" 0))
+            (brA "failed" "oom" (list) "use" (list "ri")))
+          (failB "oom" "ERR_OOM" "out of memory allocating GC page" (list) (list))
+          (blkp "use" (list "base") (list (addK "b1" "base" (pageSize)) (sst "w1" (sFreshNext) "b1") (add "be" "base" "len") (sst "w2" (sFreshEnd) "be")
+                                          (sincK "pm" (sPagesMapped) (runPages)))
+            (ret "base"))))
 
 fn freshGrowPageFn -> ty/SsaFunction
   (fun "freshPage" (list)
@@ -1096,7 +1149,7 @@ fn freePageFn -> ty/SsaFunction
                                  (sst "w1" (sCachedPages) "p") (sld "cc" (sCachedCount)) (addK "cc1" "cc" 1) (sst "w2" (sCachedCount) "cc1")))))
 
 fn releaseCacheFn c: GcCtx -> ty/SsaFunction
-  (if (target/growsLinearMemory c.target)
+  (if (or (target/growsLinearMemory c.target) (win? c))
     (fun "releaseCache" (list "limit") (list (retZero "entry" (list))))
     (releaseMappedCacheFn))
 
@@ -1281,12 +1334,16 @@ fn scanConservativeFn -> ty/SsaFunction
           (retZero "done" (list))))
 
 fn monoNsFn c: GcCtx -> ty/SsaFunction
-  (if (wasm? c)
-    (fun "monoNs" (list) (list (blk "entry" (list (ex "t" (i64) (clockName) (list))) (ret "t"))))
-    (fun "monoNs" (list)
-    (list (blk "entry" (list (state) (addK "ts" "s" (* 8 (sTimespec))) (i2p "tsp" "ts") (k32 "clk" (fact c "CLOCK_MONOTONIC")) (ex "r" (i32) "clock_gettime" (list "clk" "tsp"))
-                             (ld "sec" "ts" (fact c "timespec.tv_sec")) (ld "nsec" "ts" (fact c "timespec.tv_nsec")) (mulK "sns" "sec" 1000000000) (add "t" "sns" "nsec"))
-            (ret "t")))))
+  (cond
+    ((wasm? c)
+      (fun "monoNs" (list) (list (blk "entry" (list (ex "t" (i64) (clockName) (list))) (ret "t")))))
+    ((win? c)
+      (fun "monoNs" (list) (list (blk "entry" (list (ex "ms" (i64) "GetTickCount64" (list)) (mulK "t" "ms" 1000000)) (ret "t")))))
+    (else
+      (fun "monoNs" (list)
+        (list (blk "entry" (list (state) (addK "ts" "s" (* 8 (sTimespec))) (i2p "tsp" "ts") (k32 "clk" (fact c "CLOCK_MONOTONIC")) (ex "r" (i32) "clock_gettime" (list "clk" "tsp"))
+                                 (ld "sec" "ts" (fact c "timespec.tv_sec")) (ld "nsec" "ts" (fact c "timespec.tv_nsec")) (mulK "sns" "sec" 1000000000) (add "t" "sns" "nsec"))
+                (ret "t"))))))
 
 fn beginFn -> ty/SsaFunction
   (fun "begin" (list)
@@ -1417,8 +1474,8 @@ fn mibOfFn c: GcCtx -> ty/SsaFunction
           (blk "good" (list) (ret "v"))
           (retZero "bad" (list))))
 
-fn envFailB label: String fmt: String text: String -> ty/SsaBlock
-  (retZero label (list (k32 (str label ".fd") 2) (cs (str label ".f") fmt) (i2p (str label ".t") text) (ex (str label ".p") (i32) "dprintf" (list (str label ".fd") (str label ".f") (str label ".t")))
+fn envFailB c: GcCtx label: String fmt: String text: String -> ty/SsaBlock
+  (retZero label (list (cs (str label ".f") fmt) (i2p (str label ".t") text) (stderrFmt c label (str label ".f") (list (str label ".t")))
                        (k32 (str label ".c") 2) (ex (str label ".x") (i64) "exit" (list (str label ".c")))))
 
 fn getenvI d: String name: String -> (List ty/SsaInstr)
@@ -1440,15 +1497,15 @@ fn initFn c: GcCtx -> ty/SsaFunction
                               (kf "lof" 0.25) (kf "hif" 64.0) (cmp "low" "ltFloat" "d" "lof") (cmp "high" "gtFloat" "d" "hif")
                               (cmpK "g1" "neInt" "ger" 0) (cmpK "g2" "neInt" "endc" 0) (notB "g3" "finite") (orB "gb1" "g1" "g2") (orB "gb2" "gb1" "g3") (orB "gb3" "gb2" "low") (orB "gbad" "gb3" "high"))
             (br "gbad" "gbad" "gok"))
-          (envFailB "gbad" "ERR_ENV: ASL_GC_GROWTH must be a number in [0.25, 64], got '%s'\n" "eg")
+          (envFailB c "gbad" "ERR_ENV: ASL_GC_GROWTH must be a number in [0.25, 64], got '%s'\n" "eg")
           (blk "gok" (list (ex "bits" (i64) "gcAslF64Bits" (list "d")) (sst "w3" (sGrowthBits) "bits")) (jmp "minMib" (list)))
           (blk "minMib" (list (getenvI "em" "ASL_GC_MIN_MIB") (cl "mp" "present" (list "em")) (cmpK "hasM" "neInt" "mp" 0)) (br "hasM" "mparse" "maxMib"))
           (blk "mparse" (list (cl "mv" "mibOf" (list "em")) (cmpK "mbad" "eqInt" "mv" 0)) (br "mbad" "mbad" "mok"))
-          (envFailB "mbad" "ERR_ENV: ASL_GC_MIN_MIB must be an integer in [1, 65536], got '%s'\n" "em")
+          (envFailB c "mbad" "ERR_ENV: ASL_GC_MIN_MIB must be an integer in [1, 65536], got '%s'\n" "em")
           (blk "mok" (list (shlK "mb" "mv" 20) (sst "w4" (sMinBytes) "mb")) (jmp "maxMib" (list)))
           (blk "maxMib" (list (getenvI "ex" "ASL_GC_MAX_MIB") (cl "xp" "present" (list "ex")) (cmpK "hasX" "neInt" "xp" 0)) (br "hasX" "xparse" "thresh"))
           (blk "xparse" (list (cl "xv" "mibOf" (list "ex")) (cmpK "xbad" "eqInt" "xv" 0)) (br "xbad" "xbad" "xok"))
-          (envFailB "xbad" "ERR_ENV: ASL_GC_MAX_MIB must be an integer in [1, 65536], got '%s'\n" "ex")
+          (envFailB c "xbad" "ERR_ENV: ASL_GC_MAX_MIB must be an integer in [1, 65536], got '%s'\n" "ex")
           (blk "xok" (list (shlK "xb" "xv" 20) (sst "w5" (sMaxBytes) "xb")) (jmp "thresh" (list)))
           (blk "thresh" (list (sld "maxb" (sMaxBytes)) (sld "minb" (sMinBytes)) (cmpK "capped" "neInt" "maxb" 0) (ult "smaller" "maxb" "minb") (andB "useMax" "capped" "smaller"))
             (brA "useMax" "first" (list "maxb") "first" (list "minb")))
@@ -1458,15 +1515,15 @@ fn initFn c: GcCtx -> ty/SsaFunction
 fn wasmInitFn -> ty/SsaFunction
   (fun "init" (list) (list (retZero "entry" (list))))
 
-fn printStatsFn -> ty/SsaFunction
+fn printStatsFn c: GcCtx -> ty/SsaFunction
   (fun "printStats" (list)
-    (list (retZero "entry" (list (state) (k32 "fd" 2) (cs "fmt" (statsFormat))
+    (list (retZero "entry" (list (state) (cs "fmt" (statsFormat))
                                  (sld "c" (sCollections)) (sld "oa" (sObjectsAllocated)) (sld "of" (sObjectsFreed)) (sld "ba" (sBytesAllocated)) (sld "bl" (sBytesLive))
                                  (sld "tn" (sTotalNs)) (sld "pf" (sPagesFreed)) (sld "pa" (sPagesAcquired))
-                                 (ex "r" (i32) "dprintf" (list "fd" "fmt" "c" "oa" "of" "ba" "bl" "tn" "pf" "pa"))
+                                 (stderrFmt c "st1" "fmt" (list "c" "oa" "of" "ba" "bl" "tn" "pf" "pa"))
                                  (cs "pfmt" (phasesFormat)) (sld "mn" (sMarkNs)) (sld "ln" (sSweepLargeNs)) (sld "sn" (sSweepPagesNs)) (sld "rn" (sReleaseNs))
                                  (sld "pm" (sPagesMapped)) (sld "pu" (sPagesUnmapped)) (sld "uc" (sUnmapCalls))
-                                 (ex "r2" (i32) "dprintf" (list "fd" "pfmt" "mn" "ln" "sn" "rn" "pm" "pu" "uc"))))))
+                                 (stderrFmt c "st2" "pfmt" (list "mn" "ln" "sn" "rn" "pm" "pu" "uc"))))))
 
 fn gcFunctions c: GcCtx -> (List ty/SsaFunction)
   (let [(all (tracedFunctions c))]
@@ -1500,8 +1557,8 @@ fn tracedFunctions c: GcCtx -> (List ty/SsaFunction)
     (list (list (rootPushFn) (rootPopFn) (registerProtoFn c) (markObjFn) (growMarkFn c) (markValFn) (drainFn) (markRootFn) (markPhaseFn c) (poolScanFn) (clearMarksFn)
                 (abortMarkFn) (numChildrenFn) (childAddrFn) (typeNameFn) (verifyDfsFn c) (verifyHeapFn) (pageSlotFn) (pageSetPutFn) (pageSetReserveFn c) (pageSetGetFn)
                 (pageSetDelFn))
-          (if (target/growsLinearMemory c.target) (list) (list (unmapFn)))
+          (if (or (target/growsLinearMemory c.target) (win? c)) (list) (list (unmapFn)))
           (list (freshPageFn c) (widenHeapFn) (newPageFn) (freePageFn) (releaseCacheFn c) (poolAllocFn) (allocFn) (allocRawFn) (allocConsFn) (allocPermFn c.notrace) (if c.notrace (allocLargeUntracedFn) (allocLargeFn))
                 (accountFn) (willAllocateFn) (freedObjectsFn) (failNextGrowFn) (findObjFn) (scanConservativeFn) (monoNsFn c) (beginFn) (stampFn) (sweepLargeFn c) (sweepPagesFn)
                 (sweepPhaseFn))
-          (if (wasm? c) (list (wasmInitFn)) (list (isOneFn) (presentFn) (mibOfFn c) (initFn c) (printStatsFn)))))
+          (if (wasm? c) (list (wasmInitFn)) (list (isOneFn) (presentFn) (mibOfFn c) (initFn c) (printStatsFn c)))))

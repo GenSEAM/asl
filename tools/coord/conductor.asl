@@ -2,7 +2,7 @@
   :x [progressPathOf progressFresh? stopNote! operatorStopped? stopStage! admitRegen! stubRow addedRefIds storeOnlyRefs! admitRefStubs! sliceRefused! originRedPath originOk! satisfiedSig satisfiedSig? satisfiedSigWith! satisfiedRes satisfiedSweep! satisfiedRecheck! satisfiedRecheckPath satisfiedClose! emptyWriteSig? batchVerdictsOwned tagChunks! bisectChunks zipPairs bisectAwait? heldAwait? retryVerdict? bisectTag soloConvert! docAutodrop! docAutodropAt! docAutodropOnce! preexistingOf trainPreexisting! admissionMaxParallelOf admitFull? admitLimitOf scaledEstimateS admitEstimateS! admitLimitFor! admitArgvFor! stageSecFor! killedReds admitResWith registerFiles admitRedPathsOf admitRedKeyOf admitBaseWait! admitBaseHold! redOnBase! admitSweep! wtGcSweep! admissionCounts failRes admissionRowOf admissionErrors admissionOn? admissionJobsOf admitScratchOf admitArgv admitLogPath admitRedPath admitRedNote! admissionLine admitResOf admitNote admitRounds! admitRedFix! admitFinish! admitDied! admitDeaths! admitDiedMax admitStage lanesIgnored! branchFiles! moveA! checkBaseFor! depBaseIn! holdDrain! holdUnit! holdUnitAt! repeatPark! repeatReset! releaseUnit! held? repeatCap! repeatRun repeatKeyOf repeatCapN ownFile? ownChanged? repeatCapReturn! requestHold! requestRelease! holdPath holdPendingPath holdPendingOf holdPendingAdd! holdPendingDrop! holdPendingUnits holdPendingApply! stopMerge! dedupeFamilies reviewFamiliesOf writeBaseGuard! devRepoProblems ledgerStoreProblems ledgerStoreOf cardsGenGate dropShBase! ownBase? ownsHeldByActive? ownsFreeFirst! sharedHeld! sharedLeases! closeStoreDone! deadlineRetryPath requeueIdsOf requeueCmd! pinnedTargets! headSha! ridingLeader? closeNow? closable? closeUnit! cherryApplied? admitSupersede! baseConfirmEach reviewCountable? reviewReasonKey vacuousMarkPath vacuousKey! vacuousMark! vacuousSeen? baseRedPaths baseRedFlaky! baseFlakyMax baseFlakyPath baseFlaky! docOwns ownsPackages cardOf docOwnsNote cardsRegen! needsReviewGreen? needsReviewUnavailable? graderUnavailableWriteSig withUnitTask formAfter pkgRootOf gateRunRetry! handoffFail! handoffPick! handoffTaskText cacheFault? blockVerdict docRowsCheckAt! docRowsCheckStepsAt! ledgerFindingsAt! workFixOwed? gatesFailureAt! failDebt! failHeadSave! failHeadPath infraGateSig? writerGates fixRoundTask repoHead! writeStopKey writeRepeatKey writeKept? writeCounts? poolLostSig? utf8Clip verdictSig spawnFailedSig repoClip mergeHoldWhy mergeVerdictRes! mergeCheckOpts mergeTimeoutOnly? mergeRetryOnce! receiptHead unverifiedItems timeoutItem? mergeRetryPath timeoutRes? porcelainPaths unquoteGit hubGuard! leonGuard! staleSig? staleField staleWake! unitHead! cdErrors repoPath gradeCommitsPath gradeCommitRecorded? ledgerForged! settleWt! worktreeValid? ownedStates! briefTask! writeResWith pinExtra leonReceiptSave! repoBrokenPath repoErr! repoGate! ledgerState! ledgerSig! seedGradeCommits! ledgerGuard receiptRowOf fail! finish! launch! step! stepAll! priorNote! providerRequeue! worktreesPath wtBase servedField servedAliasOf servedModel journalA! wipSave! gradeLand! staleOwnsFor! CUnit Res Pace Ctx RealCfg priorityDrain! priorityPath requestPriority! withPriority metaPrecheckSig! progressPathOf progressVerdict waitNote! beatIdle? progressRowAt runQueued? queueNote! launchedNote! vacuousBump! vacuousTwice? vacuousCountPath vacuousPark! recreateCleaned!
       cuDir cuPath journalPath escalationsPath runsDir runPath runRow renderCUnit parseCUnit readCUnits! writeCUnit! costText renderRes parseRes
       allowanceUnlimited fixedPace jobserverPace gateSig tickRepo! trainLimitFitOf checkBudgetFitOf checkBudgetFit trainLimitFit! trainSig stillRunning heavyPending deadlineSig? deadlineLeftS tierTotal yieldPath deadlinePath deadlineLeftPath deadlineFresh? deadlineForget! trainDeadline! deadlineWake! prePlanAttempt? newestAttemptText! trainTimeoutSig? trainTimeoutWhy trainTimesRow trainTimeout! deployColdWave? deployColdMin trainTimeoutPath trainTimeoutWake! mergeYield! mergeCountIn redWakeMax mergeFair! ageBonus headFirstAt wrAgeStepMin wrAgeBoundMin mergingCount runningCount mergeSigKey mergeFail! mergeFailsAfter mergeRedRoundsMax mergeRedRowOf mergeRedErrors mergeRedRounds mergeRedSuitesMax mergeRedErrMax MergeRed mergeRedOf mergeRedNote mergeRedPath mergeRedNote! withMergeRed mergeRedHistory newestTrainOut! mergeRedOrFail! redSameSig? mergeBasePath redTrainPath redSamePath redTrainRow! redTrainField! redSameNow! redSame! redSameBlock! redWake! redSuitesText mergeRedFixing? progressed? bpErrors bpMaxOf mergeHeld? bpHeldPath bpHeldText bpNote! ladderProblems startupProblemsIn stillRunning trainErrors trainArgv trainArgvAll admittedArgs admittedLogs! trainBatchOf soloBound wideUnit! batchable? batchableNow! batchPick batchGroup mainNames! additive! branchText! pkgDirOf additiveFiles? trainBatchAdditiveOf trainMergeWipOf wipHeld? wipHeldPath wipNote! mergeShared? rdRowOf rdErrors rdWaitS rdArbiter arbiterRung utf8HeadTail impossibleActOf arbiterRungLive lanesTextFor deferMarkPath arbiterMarkPath markAt! reviewDeferClear! deferMark! deferredRungIn legacyMark! reviewDeferBlock! reviewArbiter! reviewDeferSweep! batchPath passPath batchPlan! batchVerdicts batchRes checkBudgetLeft passRow passOf passengersOf! mergeBatchWith mergeBatchClocked monoSec! applyPassengers! baseRedSig? mergeCheckStepS baseHeld? baseHold! devRepoPath trainHead! trainKeepDefault trainKeepOf trainsDir dropTrains! closeOne! attemptFiles keepTrain! mergeBusy? surfaceReads! storeReadError! quarantinedIds quarantineRow! realCtx trainLimitSec writerNiced stageArgv! estimateSOf trainLimitOf trainEstimateS! trainLimitFor! stageSecDefault clampMergeCheckSec renamePairs ownsRemap! releaseQuarantined! unparseableIds! quarantineDir mergeRes mergeResWith mergeVerdictRes! mergeCheckWhy realMergeCheck! rulingVerdict baseRedLine baseRedReceiptPath baseRedNote! outsideOf mainRedPath mainRedLoadPath mainRedRow mainRedNote! aloneGreen! mainRedAfter!
-      requestClose! stoppedPath requestHalt! requestStart! stoppedHoldFor! stoppedHold! requestCloseAs! closeOutcomes closeOutcomeOk? ended? unmergedClose? closeOneAs! closeDrain! admitJobsFor admitJobsShare admitArgvJobs admitJobsNow! violationForms admitResOf failT! staleStateSweep! closePath depsMerged? depStalled? depBlockWhy ladderDupProblems configAlarm! configWatch! rejectOnce! gatewayConfig! gatewayTextFor gatewayLastGoodPath gatewayRejectedPath degradedPath configRejectedPath degradedText preflightSig preflightSig? preflightGateWhy preflightNative! preflightWrite! armOf writeArm armExtra withToolRoot! vacuousWrite? vacuousSig vacuousSig? requestRebrief! rebriefDrain! rebriefOne! rebriefPath requestRemodel! remodelRefusal remodelAliasKnown? landedSweep! triageOrder triageSkips? headFirst chainHeadAlarm! operatorFixPath requestOperatorFix! annotationOnly? operatorFixOne! operatorFixDrain! remodelProfilePath remodelProfileOf remodelProfileKnown? requestRemodelP! remodelDrain! remodelOne! remodelAliasOf remodelAliasPath remodelCfg inFlightState? ownedChanges! commitWrite! noEdits? blankSlate? vacuousAround! aheadGreen! baseGreen! baseGreenPath baseGreenNoteN gateInOwns? harnessPath? pinDrop! aheadRedPath reviewFailedSinceWriter? onBaseRun! onBaseEnter! onBaseHeal! attachOrAddIn! outsideOwned! writerOf! baseRef moveA! resolved! depBase! repoBase! aheadMarked? commitsPast? checkOne! gateTimeoutSig gateRowOf gateErrors gateCheckS gateTimeoutSig? gateDoneRes move! waitMore! parkedOf gateTimeoutRequeue! wakeRowsOf wakeErrors freeWake! blockSig reuseWt! baseNote! promoteDev! dispatchedModel unknownWriterFor reviewWriterOf! pickWriteProfile pickWriteProfileH pickWriteProfileX writeProfileFor stalledProfilesOf stalledProfilePath schedPace lightSlotsAt! rungCap hopsSince pfDefaultPatterns pfRowOf pfPatterns pfBackoffS pfMaxInRow pfErrors pfCfg providerFailSig? noCommits? providerHit? providerWaiting? pwLast offerBacklog! leadBacklogCap leadFresh? leadTtlMs nextRung! priorNote! tick! wake! status! drain! stopAll! gitOut gatesRes gatesResN docRowsCheck! redBaseRow redBaseHit redCached! redBefore! redBeforeRefusal refuseRes redOverlayPaths testPath? loadUnit! writeRes! realRes realLaunch attachOrAdd parkedRows! needRows! importCycle! ledgerPath offerStrong! lastTiers tiersOfRows offeredRung! offerPath freshBase! leonTokens leonCost dropRemotes! mergeEnv realPace settled? realCfg sigKey laneSnapshot refreshWake! availWake! availNames starvedAwait? AwaitScan AvailPlan awaitScan availPlan allowanceOf staggered wakeUpTo! availWakeSpent! deadAwait? startupProblemsFor stopPath requestStop! restartPath draining? requestRestart! drainWait? restartUntil! flyingIds! restart! loopOnce! runLoop! gatesStage p0Unit? derivedPath? rebaseDerived! rawHeld? fastlandCore! fastlandRun! requestBatchLand! batchLandDrain! batchLandPath FastlandRes offBasePath? offBaseOnly? hardWall launchNow! automationRejectedPath autoRegistry! autoState autoRun! autoRegistryWatch! autoStep! autoStatusRows landThreshold landInt landFinished landOldestMin landWhy landBatchPending? landBatchIds landBatchMember? landTriggerStep!
+      requestClose! stoppedPath requestHalt! requestStart! stoppedHoldFor! stoppedHold! requestCloseAs! closeOutcomes closeOutcomeOk? ended? unmergedClose? closeOneAs! closeDrain! admitJobsFor admitJobsShare admitArgvJobs admitJobsNow! violationForms admitResOf failT! staleStateSweep! closePath depsMerged? depStalled? depBlockWhy ladderDupProblems configAlarm! configWatch! rejectOnce! gatewayConfig! gatewayTextFor gatewayLastGoodPath gatewayRejectedPath automationRejectedPath autoRegistry! autoState autoRun! autoRegistryWatch! autoStep! autoStatusRows landThreshold landInt landFinished landOldestMin landWhy landBatchPending? landBatchIds landBatchMember? landTriggerStep! degradedPath configRejectedPath degradedText preflightSig preflightSig? preflightGateWhy preflightNative! preflightWrite! armOf writeArm armExtra withToolRoot! vacuousWrite? vacuousSig vacuousSig? requestRebrief! rebriefDrain! rebriefOne! rebriefPath requestRemodel! remodelRefusal remodelAliasKnown? landedSweep! triageOrder triageSkips? headFirst chainHeadAlarm! operatorFixPath requestOperatorFix! annotationOnly? operatorFixOne! operatorFixDrain! remodelProfilePath remodelProfileOf remodelProfileKnown? requestRemodelP! remodelDrain! remodelOne! remodelAliasOf remodelAliasPath remodelCfg inFlightState? ownedChanges! commitWrite! noEdits? blankSlate? vacuousAround! aheadGreen! baseGreen! baseGreenPath baseGreenNoteN gateInOwns? harnessPath? pinDrop! aheadRedPath reviewFailedSinceWriter? onBaseRun! onBaseEnter! onBaseHeal! attachOrAddIn! outsideOwned! writerOf! baseRef moveA! resolved! depBase! repoBase! aheadMarked? commitsPast? checkOne! gateTimeoutSig gateRowOf gateErrors gateCheckS gateTimeoutSig? gateDoneRes move! waitMore! parkedOf gateTimeoutRequeue! wakeRowsOf wakeErrors freeWake! blockSig reuseWt! baseNote! promoteDev! dispatchedModel unknownWriterFor reviewWriterOf! pickWriteProfile pickWriteProfileH pickWriteProfileX writeProfileFor stalledProfilesOf stalledProfilePath schedPace lightSlotsAt! rungCap hopsSince pfDefaultPatterns pfRowOf pfPatterns pfBackoffS pfMaxInRow pfErrors pfCfg providerFailSig? noCommits? providerHit? providerWaiting? pwLast offerBacklog! leadBacklogCap leadFresh? leadTtlMs nextRung! priorNote! tick! wake! status! drain! stopAll! gitOut gatesRes gatesResN docRowsCheck! redBaseRow redBaseHit redCached! redBefore! redBeforeRefusal refuseRes redOverlayPaths testPath? loadUnit! writeRes! realRes realLaunch advisorySevRank advisoryBlocks? advisoryRow advisoryVerdictOf advisoryVerdictForm advisoryReviewerArgv advisoryReview! advisoryStage attachOrAdd parkedRows! needRows! importCycle! ledgerPath offerStrong! lastTiers tiersOfRows offeredRung! offerPath freshBase! leonTokens leonCost dropRemotes! mergeEnv realPace      settled? realCfg sigKey laneSnapshot refreshWake! availWake! availNames starvedAwait? AwaitScan AvailPlan awaitScan availPlan allowanceOf staggered wakeUpTo! availWakeSpent! deadAwait? startupProblemsFor stopPath requestStop! restartPath draining? requestRestart! drainWait? restartUntil! flyingIds! restart! loopOnce! runLoop! gatesStage p0Unit? derivedPath? rebaseDerived!  rawHeld?  fastlandCore! fastlandRun! requestBatchLand! batchLandDrain! batchLandPath FastlandRes offBasePath? offBaseOnly? hardWall launchNow!
       stallProbes stallHooks stallStays? stallParked stallStreak stallParkSig stallKept stallResetRow? stallRunOf providerWaitTail? stallInfraWhy stallInfra! aheadRes aheadWriterOf servedAliasIn aheadWriter! reapLeases! leaseDead? holderPid laneDeadRows skipDead rememberDeadLanes! laneDeadPath laneDeadLive laneCause tickBeat! tickBeatPath pausePath paused? pauseNote! deployHeld? cuOf launchNow! runPath stopOf modelEscalatedSig modelEscalatedSig? writeFailSig parkModelEscalated! starvedOut? starvedRows starvedCap trimSlashes conductorLeaseSig? conductorStallSig? ladderHopSig? ladderHop! blockedStageIn impossibleWhy! impossibleRecheck! baseHead! impossibleSig? handoffBranches gateFiles retryBlocked! ladderHop! transientWhy! transientWhyIn! timingTmp blockedRetryMax retryBackoffS claimFreed? claimHolderGone? retryLast! retriesPath stallRequeue! stallElapsedMs starvedHeld? availPlanAt starvedWakeMin unitOfRow requeuePath requestRequeue! requeueDrain! depWake! wrRowOf wrCfg wrErrors wrMinFreeMb admitWriter? warmWait! writerHeld? slotHolder? freeSlots wrNeedToken? wrIdleMin writerHoldOf warmStill? warmHeldNow? writerWhy! readyWhy! holdNames readyHoldCounts! topHold! readyHoldText! idlePath idleNote! firstCallSeen? warmPath
       attemptsRowOf attemptsErrors attemptsMax writeCounted! fixCredit fixRoundsMax fixCounted! fixBoundSig writeBoundSig lastStopOf tokenCapSig tokensMax writeBound! stageInfraSig? infraCause? infraStreak infraOwnAfter cdFlag! retryWaitMs ownsGone! needsPlanWhy! needsPlanSweep! planWait newStamped reloadArchive! archiveName! archiveFailed! unbranched mergeRedFix! requeueOne! reloadPath requestReload! reloadOne! reloadDrain! unitDigest! countersReset! depWaitSig? depWaiting? depRootsOf waitsOn rootCounts rootsText rootsAll rootsFor rootCountsIn rootsTextIn rootRelease! flowStages flowRowOf flowErrors flowOn? flowOrderOf flowIdle? fixRound? flowClass flowClassOf flowHeldBy ownsHeldIds! fixOwed? flowNarrow? cleaned written flowHeldIn flowHeldPath flowHeldText fixOwed flowNote! flowStep! dwellStates ageS whyOf oldestOf stateRows dwellRowOf dwellErrors dwellBound dwellMarkPath dwellNote! claimWaitWhy! claimWaitIoSig? claimWaitMark! laneWake! readyDwellWhy! laneParkedSig? tierLiveIn? laneLive! laneAlwaysLive writerProfilesOf
       healEventOf healResume! healReseed! noMergeEvents healEvents! healSweep! healCheck! healEffect! staleCheck! dxRowIn doctorStage! unblockSweep! unblockOne! stateOf ledgersOfRow! rebriefLedger! ledgerDups! graderRetriesPath graderClear! graderUnavailableSig? graderRetries graderWaiting? graderRetry! limitCycleN failSigOf limitCycleRun limitCycleSweep! backlogCount backlogCap backlogHeld? backlogNote! stageTokensFree stageNoToken?
@@ -9015,6 +9015,112 @@ fn dedupeFamilies journalText: String rows: (List String) -> (List String)
                       (match (listLast prev) ((none) true) ((some l) (!= (pairSecond (reviewFamiliesOf l)) (pairSecond k)))))))
               rows)))
 
+; (:m :ref ADVISORY-REVIEW :do "the severity rank of a unit risk and of the :minSev threshold: low 1, med 2, high 3, anything else 0")
+fn advisorySevRank sev: String -> Int64
+  (cond ((= sev "high") 3) ((= sev "med") 2) ((= sev "low") 1) (else 0))
+
+; (:m :ref ADVISORY-REVIEW :do "a red advisory blocks only a unit whose risk is at or above :minSev (default high); a low or med unit records the red and proceeds")
+fn advisoryBlocks? risk: String minSev: String -> Bool
+  (>= (advisorySevRank risk) (advisorySevRank minSev))
+
+; (:m :ref ADVISORY-REVIEW :do "the one (:review ...) row of an advisory dispatch: skipped names the deadline waited, red carries the reviewer and its defects, green the reviewer; :deadlineS is always present so no skip is a silent default")
+fn advisoryRow unit: String state: String why: String deadlineS: Int64 reviewer: String defects: (List String) -> String
+  (str "(:review :unit " (st/q unit) " :state " state
+       (if (stringEmpty? why) "" (str " :why " (st/q why)))
+       " :deadlineS " (n deadlineS)
+       (if (stringEmpty? reviewer) "" (str " :reviewer " (st/q reviewer)))
+       (if (listEmpty? defects) "" (str " :defects " (st/qList defects)))
+       ")")
+
+; (:m :ref ADVISORY-REVIEW :do "the verdict of a reviewer argv's reply: the (:verdict ...) form it printed, none when the reply holds none or is an abstention")
+fn advisoryVerdictOf text: String -> (Option l/Verdict)
+  (let [(v (l/parseVerdict text "" "advisory"))]
+    (if (= v.outcome "abstain") (none) (some v)))
+
+; (:m :ref ADVISORY-REVIEW :do "the (:verdict ...) form an advisory stage prints for its caller: pass and fail carry the reviewer alias, an abstention prints nothing so the caller records a skip")
+fn advisoryVerdictForm v: l/Verdict -> String
+  (cond
+    ((= v.outcome "pass") (str "(:verdict :pass :defects () :model " (st/q v.model) ")"))
+    ((= v.outcome "fail") (str "(:verdict :fail :defects " (st/qList v.defects) " :model " (st/q v.model) ")"))
+    (else ""))
+
+; (:m :ref ADVISORY-REVIEW :do "the reviewer argv of an advisory dispatch: the registry row's :reviewer command when it names one (a custom consultant), else the advisory stage child that asks a lane of the existing lane table, wrapped in the hardWall the base's launchNow! gives a stage child")
+fn advisoryReviewerArgv rc: RealCfg dir: String u: st/Task r: au/AutoRow -> (List String)
+  (let [(deadlineS (optionOr (landInt r ":deadlineS") 60))]
+    (match (landThreshold r ":reviewer")
+      ((some cmd) (list cmd))
+      ((none) (hardWall (str rc.repo "/bin/asl") deadlineS (list (str rc.repo "/bin/asl") "run" (str rc.repo "/asl/tools/coord/conductor.asl") "stage" "advisory" u.id
+                    "--store" dir "--repo" rc.repo "--home" rc.home "--lanes" rc.lanes)))))
+
+; (:m :ref ADVISORY-REVIEW :do "one skipped (:review ...) row naming the deadline waited, so no skip is a silent default")
+fn ! advisorySkip! dir: String unit: String why: String deadlineS: Int64 -> (Result (Pair String String) String)
+  (let [(_ (cj/appendRow! (journalPath dir) (str (advisoryRow unit "skipped" why deadlineS "" (list)) "\n")))]
+    (ok (pair "skipped" why)))
+
+; (:m :ref ADVISORY-REVIEW :do "the advisory second opinion of the review stage: off writes nothing; act runs the reviewer argv bounded by :deadlineS (the real stage argv carries the hardWall launchNow! gives a stage child, the run itself is bounded by the fleet runner), reads its (:verdict ...) reply and writes one (:review ...) row: skipped with the deadline waited when no verdict came, red with the reviewer and defects, green with the reviewer; a red blocks only a unit at or above :minSev, every other outcome lets the unit proceed")
+fn ! advisoryReview! dir: String u: st/Task risk: String reg: au/Registry reviewerArgv: (List String) -> (Result (Pair String String) String)
+  (match (listFind (fn [(r au/AutoRow)] -> Bool (= r.id "advisoryReview")) reg.rows)
+    ((none) (ok (pair "off" "")))
+    ((some r)
+      (if (!= (autoState reg "advisoryReview") "act") (ok (pair "off" ""))
+        (let [(deadlineS (optionOr (landInt r ":deadlineS") 60))
+              (minSev (optionOr (landThreshold r ":minSev") "high"))
+              (run (fr/runOneLimited (fr/job reviewerArgv "." (fr/childEnv (list))) (fr/limits (max 1 deadlineS) 0)))
+              (verdict (advisoryVerdictOf run.out))]
+          (cond
+            ((= run.exit 124) (advisorySkip! dir u.id "timeout" deadlineS))
+            ((= run.exit 127) (advisorySkip! dir u.id "spawnFailed" deadlineS))
+            ((none? verdict) (advisorySkip! dir u.id "noVerdict" deadlineS))
+            (else
+              (let [(v (optionOr verdict (l/Verdict :outcome "abstain" :defects (list) :model "" :rung "advisory")))]
+                (cond
+                  ((= v.outcome "fail")
+                    (let [(_ (cj/appendRow! (journalPath dir) (str (advisoryRow u.id "red" "" deadlineS v.model v.defects) "\n")))]
+                      (ok (pair (if (advisoryBlocks? risk minSev) "blocked" "advisory") (stringJoin v.defects "; ")))))
+                  ((= v.outcome "pass")
+                    (let [(_ (cj/appendRow! (journalPath dir) (str (advisoryRow u.id "green" "" deadlineS v.model (list)) "\n")))]
+                      (ok (pair "green" ""))))
+                  (else (advisorySkip! dir u.id "noVerdict" deadlineS))))))))))
+
+; (:m :ref ADVISORY-REVIEW :do "the advisory stage child: asks one lane of the existing lane table, outside the writer's family, for a verdict on the same diff and brief the review stage used, and prints the (:verdict ...) form; no lane is a loud config refusal, never a silent pass")
+fn ! advisoryStage rc: RealCfg dir: String u: st/Task c: CUnit -> Res
+  (let [(gatewayText (readOr (str rc.home "/.asl/gateway.asn")))
+        (lanesText (readOr rc.lanes))
+        (usage (runPath dir u.id "advisoryUsage" "asn"))
+        (_ (pathRemove usage))
+        (diff (if (worktreeValid? c.wt) (gitOut c.wt (list "diff" (str (baseRef u) "...HEAD"))) (fr/Done :idx 0 :exit 128 :out "worktree gone" :ms 0 :verdict "exit")))
+        (riskRaw (stringTrim (readOr (str dir "/tasks/" u.id ".risk"))))
+        (risk (if (stringEmpty? riskRaw) "low" riskRaw))
+        (writer (reviewWriterOf! rc dir c gatewayText lanesText))
+        (rows (l/familyRows (rs/tableFor lanesText)))
+        (lanes (rs/lanesFor gatewayText lanesText (pacesNow rc)))
+        (pick (l/selectOne rows writer "free" lanes))]
+    (if (or (!= diff.exit 0) (stringEmpty? (stringTrim diff.out)))
+      (Res :tiers "" :ok 0 :wt "" :branch "" :model "" :tokens 0 :costMicro 0 :claimedGreen 0
+           :sig (if (!= diff.exit 0) (str "advisoryDiffUnreadable: git diff " (baseRef u) "...HEAD exit " (n diff.exit) " " (repoClip diff.out)) (str "advisoryDiffEmpty: no change past " (baseRef u)))
+           :ms 0 :exit 0 :asserts 0 :verdict "skipped")
+      (match pick
+        ((pickAwait lane why)
+          (let [(_ (rejectOnce! dir "advisoryReview" (str dir "/advisoryRejected.txt") "advisory" (list (str "no advisory lane: " why))))]
+            (Res :tiers "" :ok 0 :wt "" :branch "" :model "" :tokens 0 :costMicro 0 :claimedGreen 0
+                 :sig (str "advisoryNoLane: " why) :ms 0 :exit 0 :asserts 0 :verdict "skipped")))
+        ((pickOk ls)
+          (let [(lane (optionOr (listHead ls) (l/Lane :alias "" :tier "free" :allowance 0 :quality 0)))
+                (ru (l/ReviewUnit :id u.id :task (taskText dir u) :risk risk :closureChanged false :writerAlias writer :writerChannel u.channel
+                                  :startRung "R1" :fixesUsed 0 :prior (list)))
+                (prompt (l/reviewBrief ru diff.out (readOr (runPath dir u.id "receipt" "asn"))))
+                (call (rs/callModelFor! rc.repo usage (rs/costRows gatewayText lanesText)))
+                (reply (call lane.alias prompt))]
+            (match reply
+              ((err e)
+                (Res :tiers "" :ok 0 :wt "" :branch "" :model lane.alias :tokens 0 :costMicro 0 :claimedGreen 0
+                     :sig (str "advisoryCallFailed: " (repoClip e)) :ms 0 :exit 0 :asserts 0 :verdict "skipped"))
+              ((ok text)
+                (let [(v (l/parseVerdict text lane.alias "advisory"))]
+                  (Res :tiers "" :ok 0 :wt "" :branch "" :model v.model :tokens 0 :costMicro 0 :claimedGreen 0
+                       :sig (advisoryVerdictForm v) :ms 0 :exit 0 :asserts 0
+                       :verdict (if (= v.outcome "fail") "fail" (if (= v.outcome "pass") "pass" "skipped")))))))))))
+
 fn ! realReview rc: RealCfg dir: String u: st/Task c: CUnit -> Res
   (let [(gatewayText (gatewayTextFor dir rc.home))
         (lanesText (readOr rc.lanes))
@@ -9035,9 +9141,19 @@ fn ! realReview rc: RealCfg dir: String u: st/Task c: CUnit -> Res
       ((err e) (failRes (str "ladder: " e)))
       ((ok r)
         (let [(_ (map (fn [(row String)] -> Bool (ok? (cj/appendRow! (journalPath dir) row))) (dedupeFamilies (readOr (journalPath dir)) r.rows)))
-              (_ (match (rememberDeadLanes! dir rc.laneTtlSec (nowMs) r.rows) ((err e) (ok? (cj/appendRow! (journalPath dir) (str "(:laneDeadFailed :unit " (st/q u.id) " :why " (st/q e) ")\n")))) ((ok _) true)))]
-          (Res :tiers (tiersOfRows r.rows) :ok 0 :wt "" :branch "" :model r.models :tokens r.tokens :costMicro r.costMicro :claimedGreen 0 :sig r.sig :ms 0 :exit 0 :asserts 0
-               :verdict (rulingVerdict r.action)))))))
+              (_ (match (rememberDeadLanes! dir rc.laneTtlSec (nowMs) r.rows) ((err e) (ok? (cj/appendRow! (journalPath dir) (str "(:laneDeadFailed :unit " (st/q u.id) " :why " (st/q e) ")\n")))) ((ok _) true)))
+              (res (Res :tiers (tiersOfRows r.rows) :ok 0 :wt "" :branch "" :model r.models :tokens r.tokens :costMicro r.costMicro :claimedGreen 0 :sig r.sig :ms 0 :exit 0 :asserts 0
+                        :verdict (rulingVerdict r.action)))
+              (reg (autoRegistry! dir))
+              (advRow (listFind (fn [(x au/AutoRow)] -> Bool (= x.id "advisoryReview")) reg.rows))
+              (advArgv (match advRow ((some x) (advisoryReviewerArgv rc dir u x)) ((none) (list))))
+              (adv (if (= r.action "merge") (advisoryReview! dir u risk reg advArgv) (ok (pair "" ""))))]
+          (match adv
+            ((err e) (with res :sig (str res.sig " advisory: " e)))
+            ((ok pr)
+              (if (= (pairFirst pr) "blocked")
+                (with res :verdict "block" :sig (str "advisory: " (pairSecond pr)))
+                res))))))))
 
 ; (:m :ref COND3 :do "alias and tier allowances now: every lane alias, and each tier as the largest allowance of its lanes, so a unit parked on a tier name wakes too")
 fn ! laneSnapshot rc: RealCfg -> (List (Pair String Int64))
@@ -9416,6 +9532,7 @@ fn ! realRes rc: RealCfg dir: String stage: String u0: st/Task c: CUnit -> Res
     ((= stage "write") (writeRes rc dir u c))
     ((= stage "gates") (gatesStage rc dir u c))
     ((= stage "review") (realReview rc dir u c))
+    ((= stage "advisory") (advisoryStage rc dir u c))
     ((= stage "admit") (admitStage rc dir u c))
     ((= stage "merge") (mergeRes rc dir u c))
     (else (failRes (str "unknown stage " stage)))))
@@ -9447,7 +9564,9 @@ fn ! stageMain! args: (List String) dir: String -> Int64
       ((none) 2)
       ((some pr)
         (let [(res (realRes (realCfg args dir) dir stage (pairFirst pr) (pairSecond pr)))]
-          (match (writeRes! dir id stage res) ((ok _) 0) ((err _) 1)))))))
+          (if (= stage "advisory")
+            (do (if (stringEmpty? res.sig) () (println res.sig)) 0)
+            (match (writeRes! dir id stage res) ((ok _) 0) ((err _) 1))))))))
 
 ; (:m :ref CONDUCTOR :do "the real launch: bin/asl run conductor.asl stage ... with the options the child needs to rebuild its RealCfg")
 fn realLaunch args: (List String) dir: String -> (fn [String st/Task CUnit] -> (List String))

@@ -33,7 +33,7 @@
   (:f at Int64))
 
 fn knownIds -> (List String)
-  (list "loadGovernor" "landTrigger" "infraReturn" "backlogCap" "stageLiveness" "rescue" "deployAfterLand")
+  (list "loadGovernor" "landTrigger" "infraReturn" "backlogCap" "stageLiveness" "rescue" "deployAfterLand" "advisoryReview")
 
 fn allowedKeys -> (List String)
   (list ":id" ":on" ":dry" ":thresholds" ":method" ":date")
