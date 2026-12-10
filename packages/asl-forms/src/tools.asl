@@ -1,5 +1,5 @@
 (module asl-forms/tools
-  :x [ToolOp Registry loadRegistry! toolsStep! helpStep! visibleOps! unknownKeys! paramTypeOk? badTypes!]
+  :x [ToolOp Registry Builtin builtinUnion loadRegistry! toolsStep! helpStep! visibleOps! unknownKeys! paramTypeOk? badTypes!]
   :i [(asl-forms/kernel :a k) (asl-forms/search :a s) (asl-forms/similarity :a sm) (asl-proc/coreProcess :a cp) (asl-checker/types :a ty) (asl-ir/lower :a lo)])
 
 
@@ -320,7 +320,6 @@ fn realOr! p: String -> String
   (resultOr (realPath p) p)
 
 ; (:m :ref NATIVE-TOOLS-CATALOGUE :do "isTc used to compare ctx.ws to ctx.toolRoot by bare realpath equality, so :scope toolchain ops (crawl, search, research, manage, engine, lens, agent, intel, tree, observe, audit, doctor, note, target, pack) vanished from (:tools) whenever ASL_ROOT pointed at a different worktree of the very same toolchain checkout than ctx.toolRoot (ASL_CLI_ROOT) resolved to -- the exact shape of a dev shell with a global ASL_ROOT set to the main checkout while asl runs from a worktree. Added gitCommonDirAbs!/sameToolchainRepo? to also treat ws and toolRoot as the same repo when their git common dirs agree (true for a worktree and its main checkout), keeping the cheap bare-equality path first")
-
 fn ! absolutizeCommonDir dir: String raw: String -> String
   (realOr! (if (stringStartsWith? raw "/") raw (k/joinPath dir raw)))
 
@@ -540,16 +539,23 @@ fn checkerBuiltins t: String -> (List Builtin)
     (checkerRows (checkerNames body (stringToBytes body) 0 (list)) (list)))
 
 fn builtinUnion prelude: (List Builtin) checker: (List Builtin) registered: (List Builtin) absent: (List String) -> (List Builtin)
-  (let [(bound (fn [(c Builtin)] -> Bool (listAny? (fn [(r Builtin)] -> Bool (= c.name r.name)) registered)))
+  (let [(checkerByName (fold (fn [(m (Map String Builtin)) (c Builtin)] -> (Map String Builtin)
+                               (if (mapHas? m c.name) m (mapSet m c.name c)))
+                             (mapEmpty) checker))
+        (registeredNames (fold (fn [(m (Map String Bool)) (r Builtin)] -> (Map String Bool) (mapSet m r.name true)) (mapEmpty) registered))
+        (preludeNames (fold (fn [(m (Map String Bool)) (p Builtin)] -> (Map String Bool) (mapSet m p.name true)) (mapEmpty) prelude))
+        (absentSet (fold (fn [(m (Map String Bool)) (a String)] -> (Map String Bool) (mapSet m a true)) (mapEmpty) absent))
         (overlaid (map (fn [(p Builtin)] -> Builtin
-                         (match (listHead (filter (fn [(c Builtin)] -> Bool (= p.name c.name)) checker))
+                         (match (mapGet checkerByName p.name)
                            ((none) p)
                            ((some c) (Builtin :name p.name :sec p.sec :type c.type :doc p.doc)))) prelude))
-        (added (filter (fn [(c Builtin)] -> Bool (and (bound c) (not (listAny? (fn [(p Builtin)] -> Bool (= c.name p.name)) prelude)))) checker))
-        (union (listAppend overlaid added))]
+        (added (filter (fn [(c Builtin)] -> Bool (and (mapHas? registeredNames c.name) (not (mapHas? preludeNames c.name)))) checker))
+        (union (listAppend overlaid added))
+        (unionNames (fold (fn [(m (Map String Bool)) (e Builtin)] -> (Map String Bool) (mapSet m e.name true)) (mapEmpty) union))
+        (extras (filter (fn [(r Builtin)] -> Bool (not (mapHas? unionNames r.name))) registered))]
     (listSortBy (fn [(e Builtin)] -> String e.name)
-      (filter (fn [(e Builtin)] -> Bool (not (listContains? absent e.name)))
-        (listAppend union (filter (fn [(c Builtin)] -> Bool (not (listAny? (fn [(p Builtin)] -> Bool (= c.name p.name)) union))) registered)))))
+      (filter (fn [(e Builtin)] -> Bool (not (mapHas? absentSet e.name)))
+        (listAppend union extras))))
 
 fn helpBuiltin! ctx: s/KnowCtx id: Int64 needleRaw: String -> s/KnowOutcome
   (let [(path (k/joinPath (k/joinPath (k/joinPath ctx.toolRoot "asl") "prelude") "prelude.asn"))
