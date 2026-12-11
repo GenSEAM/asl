@@ -1,5 +1,5 @@
 (module aslSite/app/mascot
-  :x [tailMark leon iconSvg easterBackdrop leonTail]
+  :x [tailMark leon perch iconSvg easterBackdrop]
   :i [(asl-html/html :a h)])
 
 fn tailPath -> String
@@ -19,108 +19,65 @@ fn tailLogoSvg clsName: String gradId: String -> h/Node
 
 fn tailMark size: String -> h/Node
   (tailLogoSvg (str "cham " size) "tailGrad")
+fn shape klass: String d: String -> h/Node
+  (h/path [(h/cls klass) (h/attr "d" d)])
 
-fn lid cx: String cy: String rx: String ry: String -> h/Node
-  (h/ellipse [(h/cls "leon-lid") (h/attr "cx" cx) (h/attr "cy" cy) (h/attr "rx" rx) (h/attr "ry" ry)])
+fn dot klass: String cx: String cy: String r: String -> h/Node
+  (h/circle [(h/cls klass) (h/attr "cx" cx) (h/attr "cy" cy) (h/attr "r" r)])
 
-fn fmt x: Float64 -> String
-  (let [(scaled (if (>= x 0.0) (+ (* x 100.0) 0.5) (- (* x 100.0) 0.5)))
-        (r (optionOr (float64ToInt64 scaled) 0))
-        (s (stringFromFloat64 (/ (int64ToFloat64 r) 100.0)))]
-    (if (stringEndsWith? s ".0") (optionOr (stringSlice s 0 (- (stringLength s) 2)) s) s))
+fn toe cx: String cy: String rx: String ry: String -> h/Node
+  (h/ellipse [(h/cls "leon-skin") (h/attr "cx" cx) (h/attr "cy" cy) (h/attr "rx" rx) (h/attr "ry" ry)])
 
-fn segLength depth: Int64 -> Float64
-  (optionOr (listGet [66.0 60.0 54.0 49.0 44.0 39.0 35.0 31.0 27.0 23.0 19.0 15.0] (- depth 1)) 0.0)
+fn vineLeaf x: String y: String rot: String scale: String delay: String -> h/Node
+  (h/g [(h/attr "transform" (str "translate(" x " " y ") rotate(" rot ") scale(" scale ")"))]
+    [(h/g [(h/cls "vine-leaf") (h/attr "style" (str "animation-delay:-" delay "s"))]
+      [(shape "leaf" "M0 0 C6 -10 19 -14 32 -7 C27 3 13 9 0 0 Z")
+       (shape "leaf-vein" "M2 0 C12 -2 22 -4 30 -7")])])
 
-fn segW1 depth: Int64 -> Float64
-  (optionOr (listGet [37.0 34.5 32.0 29.0 26.0 23.0 20.0 17.0 14.0 11.0 8.0 5.0] (- depth 1)) 0.0)
+fn liana -> (List h/Node)
+  [(shape "liana" "M -14 26 C 38 58 70 148 150 150 C 214 152 262 112 336 104 C 380 99 420 86 470 92")
+   (shape "liana-hi" "M -10 22 C 40 54 72 142 150 144")
+   (shape "tendril" "M 262 118 C 270 132 284 134 286 124 C 287 118 280 117 279 122")
+   (shape "tendril" "M 404 92 C 412 104 426 104 426 95 C 426 90 420 90 419 94")
+   (shape "tendril" "M 30 52 C 22 66 30 78 38 72")
+   (vineLeaf "46" "70" "120" "1" "0")
+   (vineLeaf "300" "106" "-30" "1" "2.3")
+   (vineLeaf "238" "132" "64" ".8" "4.1")
+   (vineLeaf "446" "90" "-48" ".75" "5.6")]
 
-fn segW2 depth: Int64 -> Float64
-  (optionOr (listGet [34.5 32.0 29.0 26.0 23.0 20.0 17.0 14.0 11.0 8.0 5.0 3.0] (- depth 1)) 0.0)
+fn tailCurl -> String
+  "M 104 126 C 84 130 68 142 64 158 C 60 176 74 190 90 186 C 104 182 106 166 96 162 C 88 159 82 167 88 173"
 
-fn tailFillShape length: Float64 w1: Float64 w2: Float64 -> String
-  (str "M -3 " (fmt (- 0.0 w1))
-       " Q " (fmt (* length 0.5)) " " (fmt (- (- 0.0 (* length 0.09)) (* (+ w1 w2) 0.5)))
-       ", " (fmt length) " " (fmt (- 0.0 w2))
-       " C " (fmt (+ length (* w2 0.6))) " " (fmt (* (- 0.0 w2) 0.5))
-       ", " (fmt (+ length (* w2 0.6))) " " (fmt (* w2 0.5))
-       ", " (fmt length) " " (fmt w2)
-       " Q " (fmt (* length 0.5)) " " (fmt (- (* (+ w1 w2) 0.5) (* length 0.09)))
-       ", -3 " (fmt w1)
-       " C " (fmt (+ -3.0 (* w1 0.55))) " " (fmt (* w1 0.55))
-       ", " (fmt (+ -3.0 (* w1 0.55))) " " (fmt (* (- 0.0 w1) 0.55))
-       ", -3 " (fmt (- 0.0 w1))
-       " Z")
+fn leonBody -> (List h/Node)
+  [(h/g [(h/cls "leon-tail")] [(shape "tail-line" (tailCurl)) (shape "tail-skin" (tailCurl))])
+   (shape "leon-skin" "M 108 128 C 113 138 117 143 117 149 C 116 154 109 154 109 149 C 108 143 103 138 99 133 Z")
+   (shape "leon-skin" "M 164 124 C 174 130 184 138 188 146 C 190 152 183 155 180 150 C 176 143 168 138 158 134 Z")
+   (toe "186" "151" "5.5" "4") (toe "195" "150" "5" "3.8") (toe "113" "151" "5" "3.8") (toe "121" "151.5" "4.6" "3.6")
+   (shape "leon-skin" "M 98 118 C 104 94 146 80 184 92 C 198 100 200 126 186 136 C 170 145 128 146 108 138 C 101 134 97 127 98 118 Z")
+   (shape "leon-stripe" "M 124 97 C 127 107 127 122 124 132")
+   (shape "leon-stripe" "M 146 91 C 150 103 150 122 147 135")
+   (shape "leon-stripe" "M 166 90 C 170 102 170 120 168 133")
+   (shape "leon-crest" "M 104 104 Q 108 98 113 100 Q 117 94 123 95 Q 128 90 134 91 Q 139 86 146 88 Q 152 84 158 87 Q 164 85 170 89")
+   (shape "leon-skin" "M 174 98 C 168 74 176 50 190 41 C 210 46 238 62 253 80 C 263 91 265 103 255 109 C 239 119 212 125 194 121 C 181 117 176 109 174 98 Z")
+   (shape "leon-line" "M 190 42 C 194 56 200 66 206 70")
+   (h/ellipse [(h/cls "leon-blush") (h/attr "cx" "240") (h/attr "cy" "108") (h/attr "rx" "7") (h/attr "ry" "3.6")])
+   (shape "leon-line" "M 232 106 C 240 112 250 111 257 103")
+   (dot "leon-nostril" "257" "90" "1.5")
+   (dot "leon-skin" "221" "86" "19")
+   (h/g [(h/cls "leon-look")]
+     [(dot "leon-iris" "223" "86" "12.5") (dot "leon-pupil" "225" "87" "6") (dot "leon-shine" "219" "81" "3.4") (dot "leon-shine" "229" "92" "1.6")])
+   (dot "leon-lid" "221" "86" "19.5")]
 
-fn tailLineShape length: Float64 w1: Float64 w2: Float64 -> String
-  (str "M 0 " (fmt (- 0.0 w1))
-       " Q " (fmt (* length 0.5)) " " (fmt (- (- 0.0 (* length 0.09)) (* (+ w1 w2) 0.5)))
-       ", " (fmt length) " " (fmt (- 0.0 w2))
-       " C " (fmt (+ length (* w2 0.6))) " " (fmt (* (- 0.0 w2) 0.5))
-       ", " (fmt (+ length (* w2 0.6))) " " (fmt (* w2 0.5))
-       ", " (fmt length) " " (fmt w2)
-       " Q " (fmt (* length 0.5)) " " (fmt (- (* (+ w1 w2) 0.5) (* length 0.09)))
-       ", 0 " (fmt w1))
-
-fn tailMarkArc length: Float64 w1: Float64 w2: Float64 -> String
-  (str "M " (fmt (* length 0.25)) " " (fmt (- (* (- 0.0 w1) 0.35) (* length 0.03375)))
-       " Q " (fmt (* length 0.5)) " " (fmt (- (* (- 0.0 w1) 0.55) (* length 0.045)))
-       " " (fmt (* length 0.75)) " " (fmt (- (* (- 0.0 w2) 0.35) (* length 0.03375))))
-
-fn tailSegment depth: Int64 -> h/Node
-  (let [(length (segLength depth)) (w1 (segW1 depth)) (w2 (segW2 depth))]
-    (h/g [(h/cls (str "tail-seg tail-seg-" (stringFromInt64 depth)))]
-      (listAppend
-        [(h/path [(h/cls "tail-fill") (h/attr "d" (tailFillShape (+ length 4.0) w1 w2)) (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
-         (h/path [(h/cls "tail-line") (h/attr "d" (tailLineShape (+ length 4.0) w1 w2)) (h/attr "fill" "none") (h/attr "stroke" "#682044") (h/attr "stroke-width" (if (>= depth 7) "4" "5")) (h/attr "stroke-linecap" "round") (h/attr "stroke-linejoin" "round")])]
-        (listAppend
-          (if (and (>= depth 2) (<= depth 7))
-            [(h/path [(h/cls "tail-mark") (h/attr "d" (tailMarkArc length w1 w2)) (h/attr "stroke" "#F49ABB") (h/attr "stroke-width" "3") (h/attr "fill" "none")])]
-            [])
-          (if (< depth 12)
-            [(h/g [(h/attr "transform" (str "translate(" (fmt length) ",0)"))]
-               [(tailSegment (+ depth 1))])]
-            [])))))
-
-fn leonTail -> h/Node
-  (h/svg [(h/cls "leon-tail") (h/attr "viewBox" "0 0 640 640") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
-    [(h/g [(h/attr "transform" "translate(90,424) rotate(100)")]
-       [(h/ellipse [(h/cls "tail-root") (h/attr "cx" "-8") (h/attr "cy" "2") (h/attr "rx" "18") (h/attr "ry" "38") (h/attr "transform" "rotate(-8 -8 2)") (h/attr "fill" "#FFD8DF") (h/attr "stroke" "none")])
-        (tailSegment 1)])])
-
+; (:m :ref SITE-DESIGN :do "one vector scene, one viewBox: the liana and Leon scale together from a phone corner to a wide screen; colours come from theme tokens so both themes recolour him")
 fn leon -> h/Node
-  (h/div [(h/cls "leon")]
-    [(h/div [(h/cls "leon-swing")]
-      [(h/img [(h/cls "leon-art") (h/src "/leon-body.webp") (h/alt "Leon the chameleon, the AgentSlang mascot") (h/attr "width" "640") (h/attr "height" "640")])
-       (leonTail)
-       (h/svg [(h/cls "leon-lids") (h/attr "viewBox" "0 0 1024 1024") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
-         [(lid "574" "305" "80" "84")
-          (lid "814" "296" "33" "78")
-          (h/path [(h/cls "leon-lash") (h/attr "d" "M 512 338 Q 574 392 636 338")])
-          (h/path [(h/cls "leon-lash") (h/attr "d" "M 786 330 Q 811 372 836 330")])])])])
+  (h/svg [(h/cls "leon") (h/attr "viewBox" "0 0 320 210") (h/attr "role" "img") (h/attr "aria-label" "Leon the chameleon, the AgentSlang mascot, sitting on a liana") (h/attr "focusable" "false")]
+    [(h/g [(h/cls "leon-sway")] (listAppend (liana) (leonBody)))])
 
-fn branchLeaf scale: String rot: String -> h/Node
-  (h/g [(h/attr "transform" (str "rotate(" rot ") scale(" scale ")"))]
-    [(h/path [(h/cls "branch-leaf") (h/attr "d" "M0 0 C5 -9 16 -13 28 -7 C24 2 12 8 0 0 Z")])
-     (h/path [(h/cls "leaf-vein") (h/attr "d" "M1 0 C10 -1 19 -4 27 -7") (h/attr "stroke-width" ".8")])
-     (h/path [(h/cls "leaf-vein") (h/attr "d" "M8 -1 C7 -4 8 -7 10 -9 M14 -3 C14 0 15 2 17 3 M20 -5 C20 -8 21 -9 23 -10") (h/attr "stroke-width" ".65")])])
-
-fn cornerBranch -> h/Node
-  (h/svg [(h/cls "corner-branch-svg") (h/attr "viewBox" "0 0 200 120") (h/attr "aria-hidden" "true") (h/attr "focusable" "false")]
-    [(h/path [(h/cls "corner-branch") (h/attr "d" "M0 14 C18 18 40 37 61 54 C63 55.5 65 56 69 56.4 C88 59.5 108 67.5 127 74.5 C140 77.8 151 82 159 86 C149 84.2 139 82.1 127 79.7 C107 74 87 68 66 64 C43 52 23 31 0 22 Z")])
-     (h/path [(h/cls "branch-shade-dark") (h/attr "d" "M5 20 C27 31 45 50 66 60 C89 67 109 73 132 79") (h/attr "stroke-width" "1.4")])
-     (h/path [(h/cls "branch-shade-light") (h/attr "d" "M7 16 C26 23 43 40 58 50") (h/attr "stroke-width" ".8")])
-     (h/path [(h/cls "branch-tick") (h/attr "d" "M42 45 C40 50 37 54 34 58") (h/attr "stroke-width" "1.15")])
-     (h/path [(h/cls "branch-tick") (h/attr "d" "M71 64 C69 69 69 73 68 77") (h/attr "stroke-width" "1.15")])
-     (h/path [(h/cls "branch-tick") (h/attr "d" "M103 72 C103 77 107 81 110 84") (h/attr "stroke-width" "1.15")])
-     (h/path [(h/cls "branch-tick") (h/attr "d" "M132 80 C133 84 136 86 139 88") (h/attr "stroke-width" "1.15")])
-     (h/g [(h/attr "transform" "translate(34 58)")] [(branchLeaf ".85" "150")])
-     (h/g [(h/attr "transform" "translate(68 77)")] [(branchLeaf "1.05" "128")])
-     (h/g [(h/attr "transform" "translate(110 84)")] [(branchLeaf "1" "24")])
-     (h/g [(h/attr "transform" "translate(139 88)")] [(branchLeaf ".62" "-62")])])
+fn perch -> h/Node
+  (h/a [(h/href "/") (h/cls "chameleon-perch") (h/id "chameleon-perch") (h/attr "title" "AgentSlang · Leon the chameleon")] [(leon)])
 
 fn eggGroup side: String y: String x: String rot: String shapes: (List h/Node) -> h/Node
-  (h/g [(h/cls "egg-item") (h/attr "data-egg" side) (h/attr "data-y" y) (h/attr "data-x" x) (h/attr "data-r" rot) (h/attr "transform" (str "translate(" x "," y ") rotate(" rot ")" ))]
+  (h/g [(h/cls "egg-item") (h/attr "data-egg" side) (h/attr "transform" (str "translate(" x "," y ") rotate(" rot ")" ))]
     shapes)
 
 fn leftCycle offset: Int64 -> (List h/Node)
@@ -153,7 +110,7 @@ fn leftCycle offset: Int64 -> (List h/Node)
       (h/circle [(h/cls "egg-dash") (h/attr "cx" "0") (h/attr "cy" "-4") (h/attr "r" "8")])])]
 
 fn leftEggs -> (List h/Node)
-  (listAppend (leftCycle 0) (leftCycle 1560))
+  (listAppend (listAppend (leftCycle -1560) (leftCycle 0)) (listAppend (leftCycle 1560) (leftCycle 3120)))
 
 fn rightCycle offset: Int64 -> (List h/Node)
   [(eggGroup "R" (stringFromInt64 (+ offset 180)) "118" "16"
@@ -186,15 +143,13 @@ fn rightCycle offset: Int64 -> (List h/Node)
       (h/rect [(h/cls "egg-dash") (h/attr "x" "-6") (h/attr "y" "-8") (h/attr "width" "12") (h/attr "height" "16")])])]
 
 fn rightEggs -> (List h/Node)
-  (listAppend (rightCycle 0) (rightCycle 1560))
+  (listAppend (listAppend (rightCycle -1560) (rightCycle 0)) (listAppend (rightCycle 1560) (rightCycle 3120)))
 
+; (:m :ref SITE-DESIGN :do "four copies of one 1560-unit cycle: the bridge slides each stream by one CSS transform modulo the period, so a scroll repaints nothing and any viewport up to 3120 units tall stays filled")
 fn easterBackdrop -> h/Node
   (h/div [(h/cls "cosmic-bg") (h/id "easter-layer") (h/attr "aria-hidden" "true")]
-    [(h/a [(h/href "/") (h/cls "chameleon-perch") (h/id "chameleon-perch") (h/attr "title" "AgentSlang · Leon the chameleon")]
-       [(cornerBranch)
-        (leon)])
-     (h/svg [(h/cls "easter-stream left") (h/attr "viewBox" "0 0 180 1000") (h/attr "preserveAspectRatio" "xMinYMin slice") (h/attr "fill" "none")] (leftEggs))
-     (h/svg [(h/cls "easter-stream right") (h/attr "viewBox" "0 0 180 1000") (h/attr "preserveAspectRatio" "xMinYMin slice") (h/attr "fill" "none")] (rightEggs))])
+    [(h/svg [(h/cls "easter-stream left") (h/attr "viewBox" "0 0 180 4680") (h/attr "data-period" "1560") (h/attr "fill" "none")] (leftEggs))
+     (h/svg [(h/cls "easter-stream right") (h/attr "viewBox" "0 0 180 4680") (h/attr "data-period" "1560") (h/attr "fill" "none")] (rightEggs))])
 
 fn iconSvg -> h/Node
   (tailLogoSvg "cham small" "favTailGrad")

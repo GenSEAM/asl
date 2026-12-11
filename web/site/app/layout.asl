@@ -104,5 +104,6 @@ fn document here: Route pageTitle: String description: String content: (List h/N
        [(h/a [(h/href "#content") (h/cls "skip")] [(h/text "Skip to content")])
         (mascot/easterBackdrop)
         (topBar here)
+        (mascot/perch)
         (h/mainEl [(h/id "content")] content)
         (footBar)])])

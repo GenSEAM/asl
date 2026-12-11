@@ -59,24 +59,30 @@ function environment() {
   return BigInt((light ? 1 : 0) + (stored ? 2 : 0));
 }
 
-// Leon sits on the corner branch at the top left, positioned purely by CSS; he breathes and blinks.
-// The decorative eggs drift with the scroll.
+// Leon sits on the liana in the top-left corner, drawn and animated by CSS alone.
+// The decorative streams drift with the scroll: one transform per stream, wrapped at its
+// period, so a scroll frame moves two composited layers and repaints nothing.
 const still = matchMedia('(prefers-reduced-motion: reduce)');
+const streams = [...document.querySelectorAll('.easter-stream')];
+let periods = [];
+const measure = () => {
+  periods = streams.map((el) => el.getBoundingClientRect().height * Number(el.dataset.period) / el.viewBox.baseVal.height);
+};
 
 function tick() {
-  const calm = still.matches, sy = window.scrollY || document.documentElement.scrollTop || 0, drift = calm ? 0 : sy * 0.65;
-  document.querySelectorAll('[data-egg]').forEach((el) => {
-    const ey = Number(el.dataset.y), ex = Number(el.dataset.x), er = Number(el.dataset.r), vy = ((ey - drift) % 3120 + 3120) % 3120 - 160;
-    el.setAttribute('transform', `translate(${ex.toFixed(1)},${vy.toFixed(1)}) rotate(${er.toFixed(1)})`); el.style.opacity = '0.82';
+  const drift = still.matches ? 0 : (window.scrollY || 0) * 0.65;
+  streams.forEach((el, i) => {
+    const p = periods[i];
+    if (p > 0) el.style.transform = `translate3d(0,${(-(drift % p)).toFixed(1)}px,0)`;
   });
 }
 let queued = false;
 function frame() { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; tick(); }); }
-['scroll', 'resize', 'load'].forEach((ev) => window.addEventListener(ev, frame, { passive: true }));
-document.addEventListener('scroll', frame, { passive: true, capture: true });
-tick();
+window.addEventListener('scroll', frame, { passive: true });
+['resize', 'load'].forEach((ev) => window.addEventListener(ev, () => { measure(); frame(); }, { passive: true }));
+measure(); tick();
 
-const source = fetch('/site.wasm?v=07813e46b7e3');
+const source = fetch('/site.wasm?v=94357a10fd11');
 const { instance } = await (WebAssembly.instantiateStreaming
   ? WebAssembly.instantiateStreaming(source, imports)
   : source.then((r) => r.arrayBuffer()).then((b) => WebAssembly.instantiate(b, imports)));
