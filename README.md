@@ -17,15 +17,33 @@ AgentSlang is three things, in the order the evidence supports them:
 - **`asl`, the toolbelt.** `asl '<form> <form> ...'` reads, searches and edits files in any git repository; the forms of one call run as one batch, and edits are staged, inspected with `(:diff)`, then flushed or discarded.
 - **ASL, the language.** Source (`.asl`) and data (`.asn`) files are S-expressions with balanced delimiters. Whether models write it as reliably as a mainstream language is untested (see below).
 
-## Status (2026-11-13)
+## Status by block (2026-12-10)
 
-Pre-release. There are no binaries, and a plain clone of this repository does not build its CLI today (see Quickstart); the toolchain builds and runs inside the development workspace.
+Maturity levels, one label per block: **active development** = changing most days, interfaces move; **alpha** = works on the maintainers' own runs, gaps known, not for outside use; **beta** = works and is gated, rough edges for outside users; **preview** = demonstrated, not gated against regressions; **prototype** = emits or runs on fixtures only; **frozen** = deliberately not worked; **absent** = not built. No block is labelled stable: nothing here has a recorded clean-machine install or a release receipt. There are no prebuilt binaries, and a plain clone of this repository did not build its CLI when last checked (2026-11-13, see Quickstart). The toolchain builds and runs inside the development workspace.
 
-- **Self-hosted.** The compiler (`asl1`) is written in ASL and compiles itself through LLVM IR (`asl-target-llvm`). The C host interpreter was deleted on 2026-10-13; `host/` holds a build script and tests, no C. The runtime archive `libaslrt.a` is ASL lowered to LLVM IR and compiled by clang.
-- **Targets that ship:** native code and `wasm32-unknown-unknown`, both through LLVM. [aslang.dev](https://aslang.dev) is built that way from [`web/`](web/).
-- **Seeds** are tracked for `arm64-apple-darwin`, `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` ([`seed/seed.asn`](seed/seed.asn)). The gates are run on macOS; Linux is not gated yet.
-- **Experimental:** `asl-target-js` and `asl-html` produce runnable output on their fixtures; the Python, Go, Swift, C, shell and WAT targets are prototypes or frozen. Foreign functions, package fetching and releases are missing ([`ROADMAP.md`](ROADMAP.md)).
-- What works, is partial, is absent or lies is listed per capability in [`grammar/capabilities.asn`](grammar/capabilities.asn).
+| Block | Status | Note |
+|---|---|---|
+| Compiler (`asl1`, self-hosted, LLVM native) | active development | Written in ASL, compiles itself through `asl-target-llvm`; the C host interpreter is gone (deleted 2026-10-13), `host/` holds a build script and tests, no C. |
+| WebAssembly (`wasm32-unknown-unknown`) | preview | Same LLVM backend, script-driven; `foreign` is rejected on wasm. Builds the aslang.dev `site.wasm`. |
+| Runtime and memory (RC modes, GC) | alpha | `libaslrt.a` is ASL lowered to LLVM IR; reference counting and a GC runtime seed exist, with few recent commits and known gaps. |
+| `asl` CLI toolbelt (read, query, edit, flush batch forms) | beta | `(:query)`, `(:edit)`, `(:diff)`, `(:flush)`, `(:discard)` and batches are marked works in `grammar/capabilities.asn`; several other forms there are absent or lie. |
+| Checker and diagnostics | alpha | `asl check` covers balance, names, arity, enums and types; the error catalogue [`docs/errors.md`](docs/errors.md) explains each code and its fix (coverage still growing). |
+| Standard packages | alpha | Many packages, mostly in active use by the workspace itself; interfaces still change, SQL rendering is an unsafe prototype and nothing executes it. |
+| Leon agent and harness | active development | The agent that writes and grades units in this workspace; runs on the maintainers' server, not packaged for outside installs. |
+| Gateway (model routing) | active development | Routing, profiles and provider health for Leon; configured per deployment, not packaged. |
+| Fleet tooling (train, queue, deploy) | active development | Parallel units, integration batches and deploys; the checks and trains now run on a Linux x86_64 server. |
+| Other targets: JS, Python, Go | prototype | Work on their fixtures; foreign functions are rejected on all three, except a JS glue form. |
+| Other targets: Swift, shell | prototype | `capabilities.asn` marks both as lying (bodies are not lowered); not usable. |
+| Other targets: C, WAT | frozen | Not worked on; C output is syntax-checked only. |
+| Foreign functions | alpha | In-process C calls on a native LLVM build (`foreign`, `:linkLibraries`); the declared signature is trusted, not checked. |
+| Editor support and LSP | absent | No LSP yet; a minimal one over check and query is a planned row. |
+| Packaging, releases, install | prototype | Tags `v0.0.1` to `v0.0.9` are snapshots with no receipt, tarball or npm package; local path dependencies only; the install script is in `dist/`, not proven on a clean machine. |
+| Platforms: macOS arm64 | beta | Seed tracked; the main development and release machine. |
+| Platforms: Linux x86_64, aarch64 | alpha | Seeds tracked; x86_64 is where checks and trains run, no clean-machine install or fixpoint receipt recorded. aarch64 is a seed only. |
+| Platforms: Windows | frozen | `x86_64-pc-windows-msvc` seed is kept valid and regenerated; no support. |
+| aslang.dev site | preview | Built from [`web/`](web/) with ASL compiled to wasm; changes occasionally. |
+
+What works, is partial, is absent or lies is listed per capability in [`grammar/capabilities.asn`](grammar/capabilities.asn); the plan is in [`ROADMAP.md`](ROADMAP.md).
 
 ## What is measured and what is not
 
